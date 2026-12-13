@@ -452,11 +452,12 @@ void QWoTermWidget::resetProperty(QVariantMap mdata, bool force)
     }else{
         m_term->setDragTextMode(QKxTermItem::DTM_NotDefined);
     }
+    bool hasNewCopyPaste = mdata.contains("rkeyDirectPaste");
     bool rkeyCopy = mdata.value("rkeyCopy", false).toBool();
-    bool rkeyPaste = mdata.value("rkeyPaste", false).toBool();
-    bool rkeyDirectPaste = mdata.contains("rkeyDirectPaste")
-            ? mdata.value("rkeyDirectPaste").toBool()
-            : (!rkeyCopy && !rkeyPaste);
+    bool rkeyPaste = hasNewCopyPaste ? mdata.value("rkeyPaste", false).toBool() : false;
+    bool rkeyDirectPaste = hasNewCopyPaste
+            ? mdata.value("rkeyDirectPaste", false).toBool()
+            : (!rkeyCopy);
     if(rkeyDirectPaste) {
         m_rkeyMode = ERKM_DirectPaste;
     }else if(rkeyCopy) {
@@ -466,7 +467,7 @@ void QWoTermWidget::resetProperty(QVariantMap mdata, bool force)
     }else{
         m_rkeyMode = ERKM_NotDefined;
     }
-    m_selectCopy = mdata.value("selectCopy", true).toBool();
+    m_selectCopy = hasNewCopyPaste ? mdata.value("selectCopy", true).toBool() : true;
 
 
     QString path = QWoSetting::terminalBackgroundImage();
