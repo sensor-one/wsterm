@@ -54,8 +54,8 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
     , m_target(target)
     , m_gid(gid)
     , m_bexit(false)
-    , m_rkeyMode(ERKM_NotDefined)
-    , m_selectCopy(false)
+    , m_rkeyMode(ERKM_DirectPaste)
+    , m_selectCopy(true)
     , m_ttype(ttype)
 {
     static int idx = 0;
@@ -80,7 +80,7 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
         if(!m_selectCopy) {
             return;
         }
-        timer->start(300);
+        timer->start(150);
     });
 }
 
@@ -454,14 +454,19 @@ void QWoTermWidget::resetProperty(QVariantMap mdata, bool force)
     }
     bool rkeyCopy = mdata.value("rkeyCopy", false).toBool();
     bool rkeyPaste = mdata.value("rkeyPaste", false).toBool();
-    if(rkeyCopy) {
+    bool rkeyDirectPaste = mdata.contains("rkeyDirectPaste")
+            ? mdata.value("rkeyDirectPaste").toBool()
+            : (!rkeyCopy && !rkeyPaste);
+    if(rkeyDirectPaste) {
+        m_rkeyMode = ERKM_DirectPaste;
+    }else if(rkeyCopy) {
         m_rkeyMode = ERKM_Copy;
     }else if(rkeyPaste) {
         m_rkeyMode = ERKM_CopyPaste;
     }else{
         m_rkeyMode = ERKM_NotDefined;
     }
-    m_selectCopy = mdata.value("selectCopy", false).toBool();
+    m_selectCopy = mdata.value("selectCopy", true).toBool();
 
 
     QString path = QWoSetting::terminalBackgroundImage();
@@ -637,6 +642,22 @@ bool QWoTermWidget::handleWoEvent(QEvent *ev)
     return false;
 }
 
+bool QWoTermWidget::handleRightClickAction(QContextMenuEvent *ev)
+{
+    if(ev == nullptr || m_rkeyMode == ERKM_NotDefined) {
+        return false;
+    }
+    if(ev->reason() != QContextMenuEvent::Mouse
+       || (ev->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) != Qt::NoModifier) {
+        return false;
+    }
+    if(m_rkeyMode == ERKM_DirectPaste) {
+        m_term->tryToPaste();
+        return true;
+    }
+    return copyWhenOverSelectionText(ev->pos(), m_rkeyMode == ERKM_CopyPaste);
+}
+
 bool QWoTermWidget::eventFilter(QObject *obj, QEvent *ev)
 {
     QEvent::Type type = ev->type();
@@ -645,6 +666,13 @@ bool QWoTermWidget::eventFilter(QObject *obj, QEvent *ev)
             m_gsTermWidget = this;
             if(m_implementWidget) {
                 m_implementWidget->setLastFocusWidget(this);
+            }
+        }
+    }else if(type == QEvent::MouseButtonRelease) {
+        if(obj == m_term && m_selectCopy) {
+            QMouseEvent *me = static_cast<QMouseEvent*>(ev);
+            if(me->button() == Qt::LeftButton) {
+                QTimer::singleShot(0, this, SLOT(onTimeoutToSelectCopy()));
             }
         }
     }

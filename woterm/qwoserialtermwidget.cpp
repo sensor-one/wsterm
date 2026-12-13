@@ -58,6 +58,9 @@ QWoSerialTermWidget::~QWoSerialTermWidget()
 
 void QWoSerialTermWidget::contextMenuEvent(QContextMenuEvent *ev)
 {
+    if(handleRightClickAction(ev)) {
+        return;
+    }
     QMenu menu(this);
     m_menu = &menu;
     QAction* m_copy = menu.addAction(tr("Copy"));

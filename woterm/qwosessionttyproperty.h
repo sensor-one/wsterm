@@ -30,6 +30,7 @@ class QKxTermWidget;
 class QKxTermItem;
 class QTimer;
 class QComboBox;
+class QCheckBox;
 class QToolButton;
 class QKxPositionItem;
 
@@ -132,6 +133,7 @@ private:
     QPointer<QComboBox> m_comboBackspace;
     QPointer<QComboBox> m_comboDelete;
     QPointer<QLabel> m_lblMappedKeyHint;
+    QPointer<QCheckBox> m_chkRKeyDirectPaste;
     QPointer<QKxTermWidget> m_preview;
     QPointer<QKxTermItem> m_term;
     QPointer<QFontCleanDelegate> m_delegate;

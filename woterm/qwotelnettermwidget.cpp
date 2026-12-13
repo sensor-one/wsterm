@@ -400,10 +400,8 @@ void QWoTelnetTermWidget::resizeEvent(QResizeEvent *ev)
 
 void QWoTelnetTermWidget::contextMenuEvent(QContextMenuEvent *ev)
 {
-    if(m_rkeyMode != ERKM_NotDefined) {
-        if(copyWhenOverSelectionText(ev->pos(), m_rkeyMode == ERKM_CopyPaste)) {
-            return;
-        }
+    if(handleRightClickAction(ev)) {
+        return;
     }
     if(m_menu == nullptr) {
         m_menu = new QMenu(this);

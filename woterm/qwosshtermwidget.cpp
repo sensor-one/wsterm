@@ -568,10 +568,8 @@ void QWoSshTermWidget::resizeEvent(QResizeEvent *ev)
 
 void QWoSshTermWidget::contextMenuEvent(QContextMenuEvent *ev)
 {
-    if(m_rkeyMode != ERKM_NotDefined) {
-        if(copyWhenOverSelectionText(ev->pos(), m_rkeyMode == ERKM_CopyPaste)) {
-            return;
-        }
+    if(handleRightClickAction(ev)) {
+        return;
     }
 
     QKxTermItem *term = termItem();

@@ -45,6 +45,7 @@
 #include <QGroupBox>
 #include <QFormLayout>
 #include <QLabel>
+#include <QCheckBox>
 
 #define BUTTON_REMOVE_SIZE      (10)
 #define BUTTON_MARGIN           (3)
@@ -258,14 +259,24 @@ QWoSessionTTYProperty::QWoSessionTTYProperty(ETTYType type, QWidget *parent)
     }
 
     {
-        QObject::connect(ui->chkRKeyCopyPaste, &QRadioButton::clicked, this, [=](){
-            if(ui->chkRKeyCopyPaste->isChecked()) {
+        m_chkRKeyDirectPaste = new QCheckBox(tr("Right click to paste clipboard (Ctrl+Right click for menu)."), ui->groupBox_3);
+        ui->verticalLayout_5->insertWidget(3, m_chkRKeyDirectPaste);
+        QObject::connect(m_chkRKeyDirectPaste, &QAbstractButton::clicked, this, [=](){
+            if(m_chkRKeyDirectPaste->isChecked()) {
                 ui->chkRKeyCopy->setChecked(false);
+                ui->chkRKeyCopyPaste->setChecked(false);
             }
         });
-        QObject::connect(ui->chkRKeyCopy, &QRadioButton::clicked, this, [=](){
+        QObject::connect(ui->chkRKeyCopyPaste, &QAbstractButton::clicked, this, [=](){
+            if(ui->chkRKeyCopyPaste->isChecked()) {
+                ui->chkRKeyCopy->setChecked(false);
+                m_chkRKeyDirectPaste->setChecked(false);
+            }
+        });
+        QObject::connect(ui->chkRKeyCopy, &QAbstractButton::clicked, this, [=](){
             if(ui->chkRKeyCopy->isChecked()) {
                 ui->chkRKeyCopyPaste->setChecked(false);
+                m_chkRKeyDirectPaste->setChecked(false);
             }
         });
     }
@@ -573,16 +584,20 @@ void QWoSessionTTYProperty::setCustom(const QVariantMap &_mdata)
         ui->chkDragToInput->setChecked(checked);
     }
     {
-        bool checked = mdata.value("selectCopy", false).toBool();
+        bool checked = mdata.value("selectCopy", true).toBool();
         ui->chkSelectToCopy->setChecked(checked);
     }
     {
-        bool checked = mdata.value("rkeyCopy", false).toBool();
-        ui->chkRKeyCopy->setChecked(checked);
-    }
-    {
-        bool checked = mdata.value("rkeyPaste", false).toBool();
-        ui->chkRKeyCopyPaste->setChecked(checked);
+        bool rkeyCopy = mdata.value("rkeyCopy", false).toBool();
+        bool rkeyPaste = mdata.value("rkeyPaste", false).toBool();
+        bool rkeyDirectPaste = mdata.contains("rkeyDirectPaste")
+                ? mdata.value("rkeyDirectPaste").toBool()
+                : (!rkeyCopy && !rkeyPaste);
+        ui->chkRKeyCopy->setChecked(rkeyCopy);
+        ui->chkRKeyCopyPaste->setChecked(rkeyPaste);
+        if(m_chkRKeyDirectPaste) {
+            m_chkRKeyDirectPaste->setChecked(rkeyDirectPaste);
+        }
     }
 
     {
@@ -1021,6 +1036,7 @@ QVariantMap QWoSessionTTYProperty::save()
     mvar.insert("historyLength", lineSize);
     mvar.insert("rkeyCopy", ui->chkRKeyCopy->isChecked());
     mvar.insert("rkeyPaste", ui->chkRKeyCopyPaste->isChecked());
+    mvar.insert("rkeyDirectPaste", m_chkRKeyDirectPaste ? m_chkRKeyDirectPaste->isChecked() : false);
     mvar.insert("dragPaste", ui->chkDragCopyPaste->isChecked());
     mvar.insert("dragInput", ui->chkDragToInput->isChecked());
     mvar.insert("selectCopy", ui->chkSelectToCopy->isChecked());
@@ -1093,15 +1109,19 @@ void QWoSessionTTYProperty::initDefault()
         ui->chkDragToInput->setChecked(checked);
     }    
     {
-        bool checked = mdata.value("rkeyCopy", false).toBool();
-        ui->chkRKeyCopy->setChecked(checked);
+        bool rkeyCopy = mdata.value("rkeyCopy", false).toBool();
+        bool rkeyPaste = mdata.value("rkeyPaste", false).toBool();
+        bool rkeyDirectPaste = mdata.contains("rkeyDirectPaste")
+                ? mdata.value("rkeyDirectPaste").toBool()
+                : (!rkeyCopy && !rkeyPaste);
+        ui->chkRKeyCopy->setChecked(rkeyCopy);
+        ui->chkRKeyCopyPaste->setChecked(rkeyPaste);
+        if(m_chkRKeyDirectPaste) {
+            m_chkRKeyDirectPaste->setChecked(rkeyDirectPaste);
+        }
     }
     {
-        bool checked = mdata.value("rkeyPaste", false).toBool();
-        ui->chkRKeyCopyPaste->setChecked(checked);
-    }
-    {
-        bool checked = mdata.value("selectCopy", false).toBool();
+        bool checked = mdata.value("selectCopy", true).toBool();
         ui->chkSelectToCopy->setChecked(checked);
     }
 

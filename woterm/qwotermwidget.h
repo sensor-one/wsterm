@@ -57,7 +57,8 @@ public:
     enum ERightKeyMode {
         ERKM_NotDefined,
         ERKM_Copy,
-        ERKM_CopyPaste
+        ERKM_CopyPaste,
+        ERKM_DirectPaste
     };
 
 public:
@@ -105,6 +106,7 @@ protected:
 protected:
     void initDefault();
     Q_INVOKABLE void initCustom();
+    bool handleRightClickAction(QContextMenuEvent *ev);
 protected slots:
     void onResetTermSize();
     void onCleanHistory();
