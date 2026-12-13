@@ -215,9 +215,9 @@ bool QWoSshConf::restore(const QString &dbBackup)
     try {
         QFile::remove(m_dbFile);
         SQLite::Database db(m_dbFile.toUtf8(), SQLite::OPEN_READWRITE|SQLite::OPEN_CREATE);
-        int err = db.backup(dbBackup.toUtf8(), db.Load);
+        db.backup(dbBackup.toUtf8(), db.Load);
         resetLater();
-        return err == SQLite::OK;
+        return true;
     } catch (...) {
         qDebug() << "SQLite initialize failed";
     }
@@ -897,8 +897,8 @@ bool QWoSshConf::backup(const QString &dbBackup)
             return false;
         }
         QFile::remove(dbBackup);
-        int err = db.backup(dbBackup.toUtf8(), db.Save);
-        return err == SQLite::OK;
+        db.backup(dbBackup.toUtf8(), db.Save);
+        return true;
     } catch (...) {
         qWarning() << "QWoSshConf::backup" << m_dbFile;
     }
@@ -1031,6 +1031,23 @@ bool QWoSshConf::renameServerGroup(const QString &nameNew, const QString &nameOl
     return false;
 }
 
+bool QWoSshConf::moveServerToGroup(const QString &name, const QString &groupName)
+{
+    if(!m_hosts.contains(name) || groupName.isEmpty()) {
+        return false;
+    }
+    if(m_hosts[name].group == groupName) {
+        return true;
+    }
+    if(!groupNameList().contains(groupName)) {
+        updateGroup(groupName, 0);
+    }
+    m_hosts[name].group = groupName;
+    bool ok = save(m_hosts[name]);
+    resetLater();
+    return ok;
+}
+
 bool QWoSshConf::modify(const HostInfo &hi)
 {
     m_hosts.insert(hi.name, hi);
@@ -1125,12 +1142,84 @@ bool QWoSshConf::exists(const QString &name) const
     return m_hosts.contains(name);
 }
 
+bool QWoSshConf::existsAny(const QString &name) const
+{
+    return m_hosts.contains(name) || m_tempHosts.contains(name);
+}
+
+QString QWoSshConf::registerTempHost(const HostInfo &hi)
+{
+    HostInfo copy = hi;
+    QString baseName = copy.name.trimmed();
+    if(baseName.isEmpty()) {
+        if(!copy.user.isEmpty() && !copy.host.isEmpty()) {
+            baseName = QString("%1@%2:%3").arg(copy.user).arg(copy.host).arg(copy.port);
+        }else if(!copy.host.isEmpty()) {
+            baseName = QString("%1:%2").arg(copy.host).arg(copy.port);
+        }else{
+            baseName = QStringLiteral("QuickSession");
+        }
+    }
+    baseName.replace(';', '_');
+    QString finalName = baseName;
+    int suffix = 2;
+    while(m_hosts.contains(finalName) || m_tempHosts.contains(finalName)) {
+        finalName = QString("%1 #%2").arg(baseName).arg(suffix++);
+    }
+    copy.name = finalName;
+
+    if(!copy.identityFile.isEmpty() && copy.identityContent.isEmpty()) {
+        QMap<QString, IdentifyInfo> all = QWoIdentify::loadFromSqlite();
+        QString keyName = copy.identityFile;
+        if(keyName.startsWith("woterm:")) {
+            keyName = QWoUtils::pathToName(keyName.mid(7));
+        }
+        if(all.contains(keyName)) {
+            copy.identityContent = QString::fromUtf8(all.value(keyName).prvKey);
+        }else if(QFile::exists(copy.identityFile)) {
+            QFile f(copy.identityFile);
+            if(f.open(QFile::ReadOnly)) {
+                copy.identityContent = QString::fromUtf8(f.readAll());
+            }
+        }
+    }
+
+    m_tempHosts.insert(copy.name, copy);
+    return copy.name;
+}
+
+bool QWoSshConf::isTempHost(const QString &name) const
+{
+    return m_tempHosts.contains(name);
+}
+
+void QWoSshConf::removeTempHost(const QString &name)
+{
+    m_tempHosts.remove(name);
+}
+
+bool QWoSshConf::promoteTempHost(const QString &tempName, const HostInfo &savedInfo)
+{
+    if(!modifyOrAppend(savedInfo)) {
+        return false;
+    }
+    if(tempName != savedInfo.name) {
+        m_tempHosts.remove(tempName);
+    }else{
+        m_tempHosts.remove(tempName);
+    }
+    return true;
+}
+
 void QWoSshConf::updatePassword(const QString &name, const QString &password)
 {
     if(m_hosts.contains(name)) {
         HostInfo &hi = m_hosts[name];
         hi.password = password;
         save(hi);
+    }else if(m_tempHosts.contains(name)) {
+        HostInfo &hi = m_tempHosts[name];
+        hi.password = password;
     }
 }
 
@@ -1222,7 +1311,13 @@ void QWoSshConf::onResetLater()
 }
 
 HostInfo QWoSshConf::find(const QString &name) const {
-    return m_hosts.value(name);
+    if(m_hosts.contains(name)) {
+        return m_hosts.value(name);
+    }
+    if(m_tempHosts.contains(name)) {
+        return m_tempHosts.value(name);
+    }
+    return HostInfo();
 }
 
 QVariant QWoSshConf::qmlFind(const QString &name) const
@@ -1281,6 +1376,11 @@ bool QWoSshConf::find(const QString &name, HostInfo *pinfo) const
 {
     if(m_hosts.contains(name)) {
         HostInfo hi = m_hosts.value(name);
+        *pinfo = hi;
+        return true;
+    }
+    if(m_tempHosts.contains(name)) {
+        HostInfo hi = m_tempHosts.value(name);
         *pinfo = hi;
         return true;
     }

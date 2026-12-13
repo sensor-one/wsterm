@@ -401,3 +401,133 @@ QKxBubbleSyncWidget {
     padding: 5px;
     border: 1px solid lightGray;
 }
+
+/* WindTerm-aligned Session Manager & Quick Connect styles */
+QToolBar QPushButton#btnQuickConnect {
+    max-height: 24px;
+    min-height: 24px;
+    padding-left: 4px;
+    padding-right: 24px;
+    padding-top: 0px;
+    padding-bottom: 0px;
+}
+
+QToolButton#btnNewTab {
+    background-color: rgb(0,36,88);
+    border: 1px solid rgb(40,80,140);
+    border-radius: 3px;
+    padding: 2px 14px 2px 6px;
+}
+
+QToolButton#btnNewTab:hover {
+    background-color: rgba(128,128,128,128);
+    border: 1px solid rgb(90,130,190);
+}
+
+QToolButton#sessionToolBtn {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    padding: 2px 4px;
+}
+
+QToolButton#sessionToolBtn:hover {
+    background-color: rgba(128,128,128,90);
+    border: 1px solid rgb(60,100,160);
+}
+
+QToolButton#sessionToolBtn:checked {
+    background-color: rgba(40,95,180,180);
+    border: 1px solid rgb(90,150,230);
+}
+
+QToolButton#sessionFilterPill, QToolButton#quickProtoBtn {
+    background-color: rgb(0,22,54);
+    border: 1px solid rgb(35,70,120);
+    border-radius: 3px;
+    padding: 2px 8px;
+}
+
+QToolButton#sessionFilterPill:hover, QToolButton#quickProtoBtn:hover {
+    background-color: rgb(10,45,100);
+    border: 1px solid rgb(80,125,190);
+}
+
+QToolButton#sessionFilterPill:checked, QToolButton#quickProtoBtn:checked {
+    background-color: rgb(20,80,165);
+    border: 1px solid rgb(100,160,240);
+    color: rgb(240,245,255);
+}
+
+QPushButton#btnQuickConnectPrimary {
+    background-color: rgb(20,80,165);
+    border: 1px solid rgb(100,160,240);
+    border-radius: 3px;
+    padding: 2px 14px;
+    color: rgb(240,245,255);
+}
+
+QPushButton#btnQuickConnectPrimary:hover {
+    background-color: rgb(35,100,195);
+}
+
+QWidget#sessionManagerQuickPane {
+    border-left: 1px solid rgb(35,70,120);
+}
+
+QWidget#sessionManagerQuickPane QScrollArea {
+    background: transparent;
+    border: 0px;
+}
+
+QWidget#quickConnectHeader {
+    background-color: rgb(0,18,45);
+    border-bottom: 1px solid rgb(35,70,120);
+}
+
+QLabel#quickSectionTitle {
+    font-weight: bold;
+    color: rgb(225,235,250);
+}
+
+QTabWidget#sessionSideTabs > QWidget {
+    border: 0px;
+}
+
+QWidget#tabBarStrip {
+    background-color: rgb(0,22,56);
+    border-bottom: 1px solid rgb(35,70,120);
+}
+
+QToolButton#btnSessionConnectPrimary {
+    background-color: rgb(20,90,185);
+    border: 1px solid rgb(95,155,235);
+    border-radius: 4px;
+    padding: 2px 10px;
+    color: #ffffff;
+    font-weight: 600;
+}
+
+QStatusBar#windStatusBar {
+    background-color: rgb(14,72,152);
+    color: #ffffff;
+    border-top: 1px solid rgb(55,115,195);
+}
+
+QStatusBar#windStatusBar::item {
+    border: 0px;
+}
+
+QStatusBar#windStatusBar QLabel#statusBarInfo,
+QStatusBar#windStatusBar QLabel#statusBarCount,
+QStatusBar#windStatusBar QToolButton#statusBarBtn {
+    background: transparent;
+    color: #f0f6ff;
+    border: 0px;
+    padding: 1px 7px;
+}
+
+QStatusBar#windStatusBar QToolButton#statusBarBtn:hover {
+    background-color: rgba(255, 255, 255, 36);
+    border-radius: 3px;
+}

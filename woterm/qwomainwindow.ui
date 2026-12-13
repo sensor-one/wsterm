@@ -44,6 +44,7 @@
      <property name="title">
       <string>&amp;Open</string>
      </property>
+     <addaction name="actionSessionManagerTab"/>
      <addaction name="actionOpenRemote"/>
      <addaction name="actionOpenLocal"/>
      <addaction name="actionOpenSerialport"/>
@@ -64,6 +65,7 @@
      <addaction name="actionOpenLogFile"/>
      <addaction name="actionOpenLogDirectory"/>
     </widget>
+    <addaction name="actionQuickConnect"/>
     <addaction name="actionSessionNew"/>
     <addaction name="menuOpen"/>
     <addaction name="menuRecent"/>
@@ -87,6 +89,7 @@
     </property>
     <addaction name="actionToolBar"/>
     <addaction name="actionSessionList"/>
+    <addaction name="actionSessionManagerTab"/>
    </widget>
    <widget class="QMenu" name="menuTool">
     <property name="title">
@@ -562,6 +565,36 @@
   <action name="actionMigrate">
    <property name="text">
     <string>Migrate from other...</string>
+   </property>
+  </action>
+  <action name="actionQuickConnect">
+   <property name="icon">
+    <iconset>
+     <normaloff>../private/skins/black/connect.png</normaloff>../private/skins/black/connect.png</iconset>
+   </property>
+   <property name="text">
+    <string>Quick Connect...</string>
+   </property>
+   <property name="shortcut">
+    <string notr="true">Alt+Q</string>
+   </property>
+   <property name="shortcutContext">
+    <enum>Qt::WindowShortcut</enum>
+   </property>
+  </action>
+  <action name="actionSessionManagerTab">
+   <property name="icon">
+    <iconset>
+     <normaloff>../private/skins/black/manage.png</normaloff>../private/skins/black/manage.png</iconset>
+   </property>
+   <property name="text">
+    <string>Session Manager Tab</string>
+   </property>
+   <property name="shortcut">
+    <string notr="true">Alt+S</string>
+   </property>
+   <property name="shortcutContext">
+    <enum>Qt::WindowShortcut</enum>
    </property>
   </action>
  </widget>

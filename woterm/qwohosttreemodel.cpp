@@ -135,7 +135,18 @@ QVariant QWoHostTreeModel::data(const QModelIndex &index, int role) const
         }
         const HostInfo& hi = v.value<HostInfo>();
         QString hp = QString("%1:%2").arg(hi.host).arg(hi.port);
-        QString filter=hi.name+hp+hi.memo+hi.name+hi.memo;
+        QString proto;
+        switch(hi.type) {
+        case SshWithSftp: proto = "ssh sftp"; break;
+        case SftpOnly: proto = "sftp"; break;
+        case Telnet: proto = "telnet"; break;
+        case RLogin: proto = "rlogin"; break;
+        case Mstsc: proto = "rdp mstsc"; break;
+        case Vnc: proto = "vnc"; break;
+        case SerialPort: proto = "serial"; break;
+        default: break;
+        }
+        QString filter = hi.name + " " + hp + " " + hi.user + " " + hi.group + " " + proto + " " + hi.memo;
         v.setValue(filter);
         return v;
     }else if(role == Qt::DecorationRole) {

@@ -12,6 +12,7 @@
 #include "qwoloadingwidget.h"
 
 #include <QPainter>
+#include <QPainterPath>
 #include <QApplication>
 #include <QMouseEvent>
 

@@ -31,9 +31,14 @@
 #include "qwosessionproperty.h"
 #include "qwoplaybookwidget.h"
 #include "qwoplaybookwidgetimpl.h"
+#include "qwosessionmanagertab.h"
+#include "qworecenthistory.h"
+#include "qwohostlistmodel.h"
+#include "qwohosttreemodel.h"
 
 #include <QTabBar>
 #include <QResizeEvent>
+#include <QMouseEvent>
 #include <QtGlobal>
 #include <QSplitter>
 #include <QDebug>
@@ -57,7 +62,9 @@ QWoShower::QWoShower(QTabBar *tab, QWidget *parent)
     : QStackedWidget (parent)
     , m_tab(tab)
     , m_implCount(0)
+    , m_sessionManagerRaw(nullptr)
 {
+    m_manageico = QIcon("../private/skins/black/manage.png");
     m_jsico = QIcon("../private/skins/black/javascript.png");
     m_bookico = QIcon("../private/skins/black/js.png");
     m_ptyico = QIcon("../private/skins/black/console.png");
@@ -82,6 +89,203 @@ QWoShower::~QWoShower()
             wfloat->close();
         }
     }
+}
+
+bool QWoShower::openSessionManagerTab(bool focusQuickConnect)
+{
+    if(m_sessionManagerTab) {
+        for(int i = 0; i < m_tab->count(); ++i) {
+            QVariant v = m_tab->tabData(i);
+            if(v.value<QWoShowerWidget*>() == m_sessionManagerTab.data()) {
+                m_tab->setCurrentIndex(i);
+                setCurrentWidget(m_sessionManagerTab);
+                m_sessionManagerTab->refreshAll();
+                if(focusQuickConnect) {
+                    m_sessionManagerTab->focusQuickConnect();
+                }
+                return true;
+            }
+        }
+    }
+
+    QWoSessionManagerTab *mgr = new QWoSessionManagerTab(m_tab, this);
+    mgr->setProperty("ETabLimitType", ELT_SESSION_MANAGER);
+    mgr->bindRecentHistory(m_recentHistory);
+    mgr->setActiveTargets(activeSessionTargets());
+
+    QObject::connect(mgr, &QWoSessionManagerTab::readyToConnect, this, [=](const QString& target, int type) {
+        QMetaObject::invokeMethod(QWoMainWindow::instance(), "onSessionReadyToConnect",
+                                  Qt::QueuedConnection, Q_ARG(QString, target), Q_ARG(int, type));
+    });
+    QObject::connect(mgr, &QWoSessionManagerTab::readyToConnectBatch, this, [=](const QStringList& targets, bool samePage) {
+        if(samePage) {
+            openTargetsInSameTab(targets);
+        }else{
+            openTargetsInDifferentTabs(targets);
+        }
+    });
+    QObject::connect(mgr, SIGNAL(openLocalShellRequested()), this, SLOT(onOpenLocalSession()));
+    QObject::connect(mgr, SIGNAL(openSerialPortRequested()), this, SLOT(onOpenSerialPortSession()));
+    QObject::connect(mgr, &QWoSessionManagerTab::activateSessionTabRequested, this, [=](const QString& target) {
+        activateTabByTarget(target);
+    });
+
+    m_sessionManagerTab = mgr;
+    m_sessionManagerRaw = mgr;
+    createTab(mgr, m_manageico, tr("Sessions"), 0);
+    if(focusQuickConnect) {
+        mgr->focusQuickConnect();
+    }
+    return true;
+}
+
+QWoSessionManagerTab *QWoShower::sessionManagerTab() const
+{
+    return m_sessionManagerTab;
+}
+
+void QWoShower::bindRecentHistory(QWoRecentHistory *recent)
+{
+    m_recentHistory = recent;
+    if(m_sessionManagerTab) {
+        m_sessionManagerTab->bindRecentHistory(recent);
+    }
+}
+
+QStringList QWoShower::activeSessionTargets() const
+{
+    QStringList list;
+    for(int i = 0; i < m_tab->count(); ++i) {
+        QVariant v = m_tab->tabData(i);
+        QWoShowerWidget *w = v.value<QWoShowerWidget*>();
+        if(w && w->showerType() != QWoShowerWidget::eSessionManager) {
+            QString t = w->targetName();
+            if(!t.isEmpty() && !list.contains(t)) {
+                list.append(t);
+            }
+        }
+    }
+    return list;
+}
+
+bool QWoShower::activateTabByTarget(const QString &target)
+{
+    if(target.isEmpty()) {
+        return false;
+    }
+    for(int i = 0; i < m_tab->count(); ++i) {
+        QVariant v = m_tab->tabData(i);
+        QWoShowerWidget *w = v.value<QWoShowerWidget*>();
+        if(w && w->showerType() != QWoShowerWidget::eSessionManager && w->targetName() == target) {
+            m_tab->setCurrentIndex(i);
+            setCurrentWidget(w);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool QWoShower::openHostByTarget(const QString &target)
+{
+    HostInfo hi = QWoSshConf::instance()->find(target);
+    if(!hi.isValid()) {
+        return false;
+    }
+    switch(hi.type) {
+    case SshWithSftp:
+        return openSsh(target);
+    case SftpOnly:
+        return openSftp(target);
+    case Telnet:
+        return openTelnet(target);
+    case RLogin:
+        return openRLogin(target);
+    case Mstsc:
+        return openMstsc(target);
+    case Vnc:
+        return openVnc(target);
+    case SerialPort:
+        return openSerialPort();
+    default:
+        return false;
+    }
+}
+
+bool QWoShower::openTargetsInDifferentTabs(const QStringList &targets)
+{
+    bool anyOpened = false;
+    for(int i = 0; i < targets.size(); ++i) {
+        if(openHostByTarget(targets.at(i))) {
+            anyOpened = true;
+        }
+    }
+    return anyOpened;
+}
+
+bool QWoShower::openTargetsInSameTab(const QStringList &targets)
+{
+    if(targets.isEmpty()) {
+        return false;
+    }
+    QList<QPointer<QWoTermWidgetImpl>> termImpls;
+    for(int i = 0; i < targets.size(); ++i) {
+        const QString &t = targets.at(i);
+        HostInfo hi = QWoSshConf::instance()->find(t);
+        if(!hi.isValid()) {
+            continue;
+        }
+        bool isTerm = (hi.type == SshWithSftp || hi.type == Telnet || hi.type == RLogin);
+        if(!openHostByTarget(t)) {
+            break;
+        }
+        if(isTerm) {
+            int curIdx = m_tab->currentIndex();
+            if(curIdx >= 0) {
+                QWoTermWidgetImpl *impl = m_tab->tabData(curIdx).value<QWoTermWidgetImpl*>();
+                if(impl) {
+                    termImpls.append(impl);
+                }
+            }
+        }
+    }
+    if(termImpls.size() > 1) {
+        QPointer<QWoShower> that(this);
+        QTimer::singleShot(180, this, [=]() {
+            if(that == nullptr) {
+                return;
+            }
+            QWoTermWidgetImpl *primary = termImpls.first();
+            if(primary == nullptr) {
+                return;
+            }
+            for(int i = 1; i < termImpls.size(); ++i) {
+                QWoTermWidgetImpl *other = termImpls.at(i);
+                if(other == nullptr || other == primary) {
+                    continue;
+                }
+                QList<QPointer<QWoTermWidget>> terms = other->termAll();
+                for(int k = 0; k < terms.size(); ++k) {
+                    QWoTermWidget *tw = terms.at(k);
+                    if(tw == nullptr) {
+                        continue;
+                    }
+                    tw->detachWidget();
+                    primary->attachBy(tw);
+                }
+                if(other->termCount() == 0) {
+                    detachAndCloseWidget(other);
+                }
+            }
+            for(int t = 0; t < m_tab->count(); ++t) {
+                if(m_tab->tabData(t).value<QWoShowerWidget*>() == primary) {
+                    m_tab->setCurrentIndex(t);
+                    setCurrentWidget(primary);
+                    break;
+                }
+            }
+        });
+    }
+    return !targets.isEmpty();
 }
 
 bool QWoShower::openPlayBook(const QString& name, const QString &path)
@@ -349,7 +553,26 @@ void QWoShower::setBackgroundColor(const QColor &clr)
 void QWoShower::mergeFromRightTab()
 {
     int idx = m_tab->currentIndex();
-    if (idx < 0 || idx >= m_tab->count()) {
+    if(idx < 0 || idx >= m_tab->count()) {
+        return;
+    }
+    QWoShowerWidget *w = m_tab->tabData(idx).value<QWoShowerWidget*>();
+    mergeFromRightTabFor(w);
+}
+
+void QWoShower::mergeFromRightTabFor(QWoShowerWidget *targetImpl)
+{
+    if(targetImpl == nullptr) {
+        return;
+    }
+    int idx = -1;
+    for(int i = 0; i < m_tab->count(); ++i) {
+        if(m_tab->tabData(i).value<QWoShowerWidget*>() == targetImpl) {
+            idx = i;
+            break;
+        }
+    }
+    if(idx < 0 || idx >= m_tab->count()) {
         return;
     }
     if(idx == m_tab->count() - 1) {
@@ -357,24 +580,33 @@ void QWoShower::mergeFromRightTab()
         return;
     }
 
-    QVariant vImpl = m_tab->tabData(idx);
-    QWoTermWidgetImpl *impl = vImpl.value<QWoTermWidgetImpl*>();
+    QWoTermWidgetImpl *impl = qobject_cast<QWoTermWidgetImpl*>(targetImpl);
     if(impl == nullptr) {
         QKxMessageBox::information(this, tr("Merge information"), tr("Current tab is not a text terminal tab."));
         return;
     }
 
-    QVariant vImplRight = m_tab->tabData(idx+1);
-    QWoTermWidgetImpl *implRight = vImplRight.value<QWoTermWidgetImpl*>();
-    if(implRight == nullptr) {
+    QWoShowerWidget *rightWidget = m_tab->tabData(idx + 1).value<QWoShowerWidget*>();
+    QWoTermWidgetImpl *implRight = qobject_cast<QWoTermWidgetImpl*>(rightWidget);
+    if(implRight == nullptr || implRight == impl) {
         QKxMessageBox::information(this, tr("Merge information"), tr("Cannot merge because the right tab is not a text terminal."));
         return;
     }
+
     QList<QPointer<QWoTermWidget>> terms = implRight->termAll();
+    if(terms.isEmpty()) {
+        detachAndCloseWidget(implRight);
+        return;
+    }
     if(impl->termCount() + terms.length() > 8) {
         QKxMessageBox::information(this, tr("Merge information"), tr("The number of merging has exceeded 8 and cannot be continued."));
         return;
     }
+
+    // Ensure the target tab is active and laid out before attaching split panes
+    m_tab->setCurrentIndex(idx);
+    setCurrentWidget(impl);
+
     for(auto it = terms.begin(); it != terms.end(); it++) {
         QWoTermWidget *term = *it;
         if(term == nullptr) {
@@ -383,21 +615,48 @@ void QWoShower::mergeFromRightTab()
         term->detachWidget();
         impl->attachBy(term);
     }
+
     if(implRight->termCount() == 0) {
-        implRight->deleteLater();
+        detachAndCloseWidget(implRight);
     }
-    m_tab->setCurrentIndex(idx);
+
+    // Re-locate impl in m_tab after removing implRight
+    for(int i = 0; i < m_tab->count(); ++i) {
+        if(m_tab->tabData(i).value<QWoShowerWidget*>() == impl) {
+            m_tab->setCurrentIndex(i);
+            setCurrentWidget(impl);
+            break;
+        }
+    }
 }
 
 void QWoShower::seperateToRightTab()
 {
     int idx = m_tab->currentIndex();
-    if (idx < 0 || idx >= m_tab->count()) {
+    if(idx < 0 || idx >= m_tab->count()) {
+        return;
+    }
+    QWoShowerWidget *w = m_tab->tabData(idx).value<QWoShowerWidget*>();
+    seperateToRightTabFor(w);
+}
+
+void QWoShower::seperateToRightTabFor(QWoShowerWidget *targetImpl)
+{
+    if(targetImpl == nullptr) {
+        return;
+    }
+    int idx = -1;
+    for(int i = 0; i < m_tab->count(); ++i) {
+        if(m_tab->tabData(i).value<QWoShowerWidget*>() == targetImpl) {
+            idx = i;
+            break;
+        }
+    }
+    if(idx < 0 || idx >= m_tab->count()) {
         return;
     }
 
-    QVariant vImpl = m_tab->tabData(idx);
-    QWoTermWidgetImpl *impl = vImpl.value<QWoTermWidgetImpl*>();
+    QWoTermWidgetImpl *impl = qobject_cast<QWoTermWidgetImpl*>(targetImpl);
     if(impl == nullptr) {
         QKxMessageBox::information(this, tr("Seperation information"), tr("Current tab is not a text terminal tab."));
         return;
@@ -414,7 +673,7 @@ void QWoShower::seperateToRightTab()
     }
     QString targetName = impl->targetName();
     auto it = std::find_if(all.begin(), all.end(), [=](const QWoTermWidget* term) {
-        return term->target() == targetName;
+        return term != nullptr && term->target() == targetName;
     });
     if(it != all.end()) {
         all.erase(it);
@@ -440,9 +699,11 @@ void QWoShower::seperateToRightTab()
         }
     }
     if(impl->termCount() == 0) {
-        impl->deleteLater();
+        detachAndCloseWidget(impl);
+    }else{
+        m_tab->setCurrentIndex(idx);
+        setCurrentWidget(impl);
     }
-    m_tab->setCurrentIndex(idx);
 }
 
 int QWoShower::tabCount()
@@ -465,21 +726,46 @@ void QWoShower::syncGeometry(QWidget *widget)
 
 void QWoShower::paintEvent(QPaintEvent *event)
 {
+    Q_UNUSED(event);
     QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setRenderHint(QPainter::TextAntialiasing, true);
     QRect rt(0, 0, width(), height());
-    p.fillRect(rt, QColor(Qt::black));
-    QFont ft = p.font();
-    ft.setPixelSize(100);
-    ft.setBold(true);
-    p.setFont(ft);
-    QPen pen = p.pen();
-    pen.setStyle(Qt::DotLine);
-    pen.setColor(Qt::lightGray);
-    QBrush brush = pen.brush();
-    brush.setStyle(Qt::Dense6Pattern);
-    pen.setBrush(brush);
-    p.setPen(pen);
-    p.drawText(rt, Qt::AlignCenter, "WoTerm");
+    p.fillRect(rt, QColor(30, 30, 30));
+
+    // Subtle WindTerm-style empty canvas branding & keyboard shortcut hints
+    int cy = height() / 2;
+    QFont titleFont = p.font();
+    titleFont.setPixelSize(34);
+    titleFont.setBold(true);
+    p.setFont(titleFont);
+    p.setPen(QColor(82, 86, 94));
+    p.drawText(QRect(0, cy - 86, width(), 44), Qt::AlignCenter, QStringLiteral("WoTerm"));
+
+    QFont subFont = p.font();
+    subFont.setPixelSize(13);
+    subFont.setBold(false);
+    p.setFont(subFont);
+    p.setPen(QColor(125, 130, 140));
+    p.drawText(QRect(0, cy - 34, width(), 24), Qt::AlignCenter,
+               tr("Alt+S  Session Manager    •    Alt+Q  Quick Connect    •    Double-Click  Open Sessions"));
+
+    QFont tipFont = p.font();
+    tipFont.setPixelSize(12);
+    p.setFont(tipFont);
+    p.setPen(QColor(92, 97, 106));
+    p.drawText(QRect(0, cy + 4, width(), 22), Qt::AlignCenter,
+               tr("Tip: Use the '+' button on the tab bar or the left Session Manager panel to connect."));
+}
+
+void QWoShower::mouseDoubleClickEvent(QMouseEvent *event)
+{
+    if(m_tab->count() == 0 && event->button() == Qt::LeftButton) {
+        openSessionManagerTab(false);
+        event->accept();
+        return;
+    }
+    QStackedWidget::mouseDoubleClickEvent(event);
 }
 
 bool QWoShower::eventFilter(QObject *obj, QEvent *ev)
@@ -499,13 +785,55 @@ bool QWoShower::eventFilter(QObject *obj, QEvent *ev)
     return false;
 }
 
+void QWoShower::detachAndCloseWidget(QWoShowerWidget *target)
+{
+    if(target == nullptr) {
+        return;
+    }
+    QObject *rawObj = static_cast<QObject*>(target);
+    bool wasTracked = m_widgetTargets.contains(rawObj);
+    QString targetName = m_widgetTargets.take(rawObj);
+    bool isSessionMgr = (rawObj == m_sessionManagerRaw || target == m_sessionManagerTab.data());
+    if(isSessionMgr) {
+        m_sessionManagerTab = nullptr;
+        m_sessionManagerRaw = nullptr;
+    }else if(wasTracked && m_implCount > 0) {
+        m_implCount--;
+    }
+
+    for(int i = 0; i < m_tab->count(); ++i) {
+        QVariant v = m_tab->tabData(i);
+        if(v.value<QWoShowerWidget*>() == target) {
+            removeWidget(target);
+            m_tab->removeTab(i);
+            break;
+        }
+    }
+
+    if(!targetName.isEmpty() && QWoSshConf::instance()->isTempHost(targetName)) {
+        if(!isTargetReferencedElsewhere(targetName, target)) {
+            QWoSshConf::instance()->removeTempHost(targetName);
+        }
+    }
+
+    target->hide();
+    target->deleteLater();
+    notifyActiveTargetsChanged();
+}
+
 void QWoShower::closeSession(int idx, bool force)
 {
-    if(idx >= m_tab->count()) {
+    if(idx < 0 || idx >= m_tab->count()) {
         return;
     }
     QVariant v = m_tab->tabData(idx);
     QWoShowerWidget *target = v.value<QWoShowerWidget*>();
+    if(target == nullptr) {
+        return;
+    }
+    if(target->showerType() == QWoShowerWidget::eSessionManager) {
+        force = true;
+    }
     if(!force) {
         QMap<QString, QString> wmsg = target->collectUnsafeCloseMessage();
         QString msg = tr("Close Or Not");
@@ -523,7 +851,7 @@ void QWoShower::closeSession(int idx, bool force)
             return ;
         }
     }
-    target->deleteLater();
+    detachAndCloseWidget(target);
 }
 
 void QWoShower::closeTab(int idx)
@@ -536,13 +864,19 @@ void QWoShower::closeOtherTabs(int idx)
     if(idx < 0 || idx >= m_tab->count()) {
         return;
     }
+    QList<QWoShowerWidget*> targets;
     for(int i = 0; i < m_tab->count(); i++) {
         if(idx == i) {
             continue;
         }
         QVariant v = m_tab->tabData(i);
         QWoShowerWidget *target = v.value<QWoShowerWidget*>();
-        target->deleteLater();
+        if(target != nullptr) {
+            targets.append(target);
+        }
+    }
+    for(int i = 0; i < targets.size(); ++i) {
+        detachAndCloseWidget(targets.at(i));
     }
 }
 
@@ -551,10 +885,16 @@ void QWoShower::closeLeftTabs(int idx)
     if(idx < 0 || idx >= m_tab->count()) {
         return;
     }
+    QList<QWoShowerWidget*> targets;
     for(int i = 0; i < idx; i++) {
         QVariant v = m_tab->tabData(i);
         QWoShowerWidget *target = v.value<QWoShowerWidget*>();
-        target->deleteLater();
+        if(target != nullptr) {
+            targets.append(target);
+        }
+    }
+    for(int i = 0; i < targets.size(); ++i) {
+        detachAndCloseWidget(targets.at(i));
     }
 }
 
@@ -563,30 +903,44 @@ void QWoShower::closeRightTabs(int idx)
     if(idx < 0 || idx >= m_tab->count()) {
         return;
     }
+    QList<QWoShowerWidget*> targets;
     for(int i = idx+1; i < m_tab->count(); i++) {
         QVariant v = m_tab->tabData(i);
         QWoShowerWidget *target = v.value<QWoShowerWidget*>();
-        target->deleteLater();
+        if(target != nullptr) {
+            targets.append(target);
+        }
+    }
+    for(int i = 0; i < targets.size(); ++i) {
+        detachAndCloseWidget(targets.at(i));
     }
 }
 
 void QWoShower::closeAllTabs()
 {
+    QList<QWoShowerWidget*> targets;
     for(int i = 0; i < m_tab->count(); i++) {
         QVariant v = m_tab->tabData(i);
         QWoShowerWidget *target = v.value<QWoShowerWidget*>();
-        target->deleteLater();
+        if(target != nullptr) {
+            targets.append(target);
+        }
+    }
+    for(int i = 0; i < targets.size(); ++i) {
+        detachAndCloseWidget(targets.at(i));
     }
 }
 
 void QWoShower::createTab(QWoShowerWidget *impl, const QIcon&icon, const QString& tabName, int pos)
 {
     addWidget(impl);
+    m_widgetTargets.insert(impl, impl->targetName());
     int idx = m_tab->insertTab(pos, icon, tabName);
     m_tab->setCurrentIndex(idx);
     m_tab->setTabData(idx, QVariant::fromValue(impl));
     QObject::connect(impl, SIGNAL(destroyed(QObject*)), this, SLOT(onTabWidgetDestroy(QObject*)), Qt::UniqueConnection);
     setCurrentWidget(impl);
+    notifyActiveTargetsChanged();
     qDebug() << "tabCount" << m_tab->count() << ",implCount" << count();
 }
 
@@ -607,19 +961,34 @@ bool QWoShower::tabMouseButtonPress(QMouseEvent *ev)
         QMenu menu(impl);
         m_tabMenu = &menu;
         m_tabMenu->setProperty(TAB_TARGET_IMPL, QVariant::fromValue(impl));
+        if(impl->showerType() != QWoShowerWidget::eSessionManager) {
+            menu.addAction(QIcon("../private/skins/black/copy.png"), tr("Duplicate Tab (Ctrl+Shift+D)"), this, SLOT(onNewTheSameSession()));
+            ELimitType limitType = static_cast<ELimitType>(impl->property("ETabLimitType").toInt());
+            if(limitType == ELT_SSH) {
+                menu.addAction(QIcon("../private/skins/black/sftp.png"), tr("Open SFTP Tab"), this, SLOT(onOpenSftpForTabSession()));
+            }
+            menu.addSeparator();
+        }
         menu.addAction(tr("Close this tab"), this, SLOT(onCloseThisTabSession()));
         menu.addAction(tr("Close other tab"), this, SLOT(onCloseOtherTabSession()));
-        if(impl->isRemoteSession()) {
-            menu.addAction(tr("New same session"), this, SLOT(onNewTheSameSession()));
-            menu.addAction(tr("Copy host address"), this, SLOT(onCopyTabSessionAddress()));
+        if(impl->showerType() != QWoShowerWidget::eSessionManager) {
+            menu.addSeparator();
+            if(impl->isRemoteSession()) {
+                menu.addAction(tr("Copy host address"), this, SLOT(onCopyTabSessionAddress()));
+                if(QWoSshConf::instance()->isTempHost(impl->targetName())) {
+                    menu.addAction(QIcon("../private/skins/black/save.png"), tr("Save as Session..."), this, SLOT(onSaveTempTabSession()));
+                }
+            }
+            menu.addAction(tr("Edit this session"), this, SLOT(onEditThisTabSession()));
+            menu.addAction(tr("Float this tab"), this, SLOT(onFloatThisTabSession()));
+            menu.addAction(tr("Show full screen"), impl, SLOT(onShowFullScreen()));
+            impl->handleTabContextMenu(&menu);
         }
-        menu.addAction(tr("Edit this session"), this, SLOT(onEditThisTabSession()));
-        menu.addAction(tr("Float this tab"), this, SLOT(onFloatThisTabSession()));
-        menu.addAction(tr("Show full screen"), impl, SLOT(onShowFullScreen()));
-        impl->handleTabContextMenu(&menu);
         menu.exec(QCursor::pos());
     }else if(ev->buttons().testFlag(Qt::LeftButton)){
-        m_tabDragWidget = impl;
+        if(impl->showerType() != QWoShowerWidget::eSessionManager) {
+            m_tabDragWidget = impl;
+        }
     }
     return false;
 }
@@ -658,18 +1027,32 @@ void QWoShower::onTabCurrentChanged(int idx)
 
 void QWoShower::onTabWidgetDestroy(QObject *it)
 {
-    QWidget *target = qobject_cast<QWidget*>(it);
-    m_implCount--;
+    QWidget *target = static_cast<QWidget*>(it);
+    bool wasTracked = m_widgetTargets.contains(it);
+    QString destroyedTargetName = m_widgetTargets.take(it);
+    bool isSessionMgr = (it == m_sessionManagerRaw || it == static_cast<QObject*>(m_sessionManagerTab.data()));
+    if(isSessionMgr) {
+        m_sessionManagerTab = nullptr;
+        m_sessionManagerRaw = nullptr;
+    }else if(wasTracked && m_implCount > 0) {
+        m_implCount--;
+    }
     for(int i = 0; i < m_tab->count(); i++) {
         QVariant v = m_tab->tabData(i);
-        QWidget *impl = v.value<QWidget *>();
-        if(target == impl) {            
+        QWoShowerWidget *impl = v.value<QWoShowerWidget *>();
+        if(static_cast<QObject*>(impl) == it) {
             removeWidget(target);
             m_tab->removeTab(i);
             break;
         }
     }
+    if(!destroyedTargetName.isEmpty() && QWoSshConf::instance()->isTempHost(destroyedTargetName)) {
+        if(!isTargetReferencedElsewhere(destroyedTargetName, target)) {
+            QWoSshConf::instance()->removeTempHost(destroyedTargetName);
+        }
+    }
     onCleanNilFloatWindow();
+    notifyActiveTargetsChanged();
     qDebug() << "onTabWidgetDestroy: tabCount" << m_tab->count() << ",implCount" << count();
 }
 
@@ -686,12 +1069,12 @@ void QWoShower::onCloseThisTabSession()
         return;
     }
     QVariant vimpl = m_tabMenu->property(TAB_TARGET_IMPL);
-    QWidget *impl = vimpl.value<QWidget*>();
+    QWoShowerWidget *impl = vimpl.value<QWoShowerWidget*>();
     if(impl == nullptr) {
         QKxMessageBox::warning(this, tr("alert"), tr("failed to find impl infomation"));
         return;
     }
-    impl->deleteLater();
+    detachAndCloseWidget(impl);
 }
 
 void QWoShower::onCloseOtherTabSession()
@@ -700,43 +1083,104 @@ void QWoShower::onCloseOtherTabSession()
         return;
     }
     QVariant vimpl = m_tabMenu->property(TAB_TARGET_IMPL);
-    QWidget *impl = vimpl.value<QWidget*>();
+    QWoShowerWidget *impl = vimpl.value<QWoShowerWidget*>();
     if(impl == nullptr) {
         QKxMessageBox::warning(this, tr("alert"), tr("failed to find impl infomation"));
         return;
     }
+    QList<QWoShowerWidget*> targets;
     for(int i = 0; i < m_tab->count(); i++) {
         QVariant v = m_tab->tabData(i);
-        QWidget *target = v.value<QWidget *>();
-        if(target != impl) {
-            target->deleteLater();
+        QWoShowerWidget *target = v.value<QWoShowerWidget *>();
+        if(target != nullptr && target != impl) {
+            targets.append(target);
         }
     }
+    for(int i = 0; i < targets.size(); ++i) {
+        detachAndCloseWidget(targets.at(i));
+    }
+}
+
+bool QWoShower::duplicateTab(int idx)
+{
+    if(idx < 0 || idx >= m_tab->count()) {
+        return false;
+    }
+    QWoShowerWidget *impl = m_tab->tabData(idx).value<QWoShowerWidget*>();
+    return duplicateSession(impl);
+}
+
+bool QWoShower::duplicateCurrentTab()
+{
+    return duplicateTab(m_tab ? m_tab->currentIndex() : -1);
+}
+
+bool QWoShower::duplicateSession(QWoShowerWidget *impl)
+{
+    if(impl == nullptr || impl->showerType() == QWoShowerWidget::eSessionManager) {
+        return false;
+    }
+
+    int origIdx = -1;
+    for(int i = 0; i < m_tab->count(); ++i) {
+        if(m_tab->tabData(i).value<QWoShowerWidget*>() == impl) {
+            origIdx = i;
+            break;
+        }
+    }
+
+    QString target = impl->targetName();
+    ELimitType t = static_cast<ELimitType>(impl->property("ETabLimitType").toInt());
+    bool ok = false;
+    if(t == ELT_LOCALSHELL) {
+        ok = openLocalShell();
+    }else if(t == ELT_SSH) {
+        ok = openSsh(target);
+    }else if(t == ELT_SFTP) {
+        ok = openSftp(target);
+    }else if(t == ELT_TELNET) {
+        ok = openTelnet(target);
+    }else if(t == ELT_RLOGIN) {
+        ok = openRLogin(target);
+    }else if(t == ELT_RDP) {
+        ok = openMstsc(target);
+    }else if(t == ELT_VNC) {
+        ok = openVnc(target);
+    }else if(t == ELT_SERIALPORT) {
+        ok = openSerialPort();
+    }
+
+    if(ok && origIdx >= 0) {
+        int newIdx = m_tab->currentIndex();
+        if(newIdx >= 0 && newIdx != origIdx + 1 && origIdx + 1 < m_tab->count()) {
+            m_tab->moveTab(newIdx, origIdx + 1);
+            m_tab->setCurrentIndex(origIdx + 1);
+        }
+    }
+    return ok;
 }
 
 void QWoShower::onNewTheSameSession()
 {
+    if(m_tabMenu == nullptr) {
+        return;
+    }
     QVariant vimpl = m_tabMenu->property(TAB_TARGET_IMPL);
     QWoShowerWidget *impl = vimpl.value<QWoShowerWidget*>();
-    QString target = impl->targetName();
-    ELimitType t = static_cast<ELimitType>(impl->property("ETabLimitType").toInt());
-    if(t == ELT_LOCALSHELL) {
-        openLocalShell();
-    }else if(t == ELT_SSH) {
-        openSsh(target);
-    }else if(t == ELT_SFTP) {
-        openSftp(target);
-    }else if(t == ELT_TELNET) {
-        openTelnet(target);
-    }else if(t == ELT_RLOGIN) {
-        openRLogin(target);
-    }else if(t == ELT_RDP) {
-        openMstsc(target);
-    }else if(t == ELT_VNC) {
-        openVnc(target);
-    }else if(t == ELT_SERIALPORT) {
-        openSerialPort();
+    duplicateSession(impl);
+}
+
+void QWoShower::onOpenSftpForTabSession()
+{
+    if(m_tabMenu == nullptr) {
+        return;
     }
+    QVariant vimpl = m_tabMenu->property(TAB_TARGET_IMPL);
+    QWoShowerWidget *impl = vimpl.value<QWoShowerWidget*>();
+    if(impl == nullptr) {
+        return;
+    }
+    openSftp(impl->targetName());
 }
 
 void QWoShower::onCopyTabSessionAddress()
@@ -756,6 +1200,30 @@ void QWoShower::onEditThisTabSession()
     QVariant vimpl = m_tabMenu->property(TAB_TARGET_IMPL);
     QWoShowerWidget *impl = vimpl.value<QWoShowerWidget*>();
     impl->handleCustomProperties();
+}
+
+void QWoShower::onSaveTempTabSession()
+{
+    if(m_tabMenu == nullptr) {
+        return;
+    }
+    QVariant vimpl = m_tabMenu->property(TAB_TARGET_IMPL);
+    QWoShowerWidget *impl = vimpl.value<QWoShowerWidget*>();
+    if(impl == nullptr) {
+        return;
+    }
+    QString target = impl->targetName();
+    HostInfo hi = QWoSshConf::instance()->find(target);
+    if(!hi.isValid()) {
+        return;
+    }
+    QWoSessionProperty dlg(this);
+    dlg.setHostInfo(hi, true);
+    int ret = dlg.exec();
+    if(ret == QWoSessionProperty::Save || ret == QWoSessionProperty::Connect) {
+        QWoHostListModel::instance()->refreshList();
+        QWoHostTreeModel::instance()->refreshList();
+    }
 }
 
 void QWoShower::onFloatThisTabSession()
@@ -799,6 +1267,7 @@ void QWoShower::floatSession(QWoShowerWidget *impl, bool full)
     }
     m_floats.append(wfloat);
     emit floatChanged(impl, true);
+    notifyActiveTargetsChanged();
 }
 
 void QWoShower::forceToCloseTopLevelWidget(QWidget *child)
@@ -840,18 +1309,51 @@ void QWoShower::onTabContextMenu(QMouseEvent *ev)
 {
     if(ev->buttons() & Qt::RightButton) {
         QMenu menu;
-        menu.addAction(QIcon("../private/skins/black/nodes.png"), tr("Open remote session"), this, SLOT(onOpenRemoteSession()));
+        menu.addAction(QIcon("../private/skins/black/connect.png"), tr("Quick Connect..."), this, SLOT(onOpenQuickConnect()));
+        menu.addAction(QIcon("../private/skins/black/manage.png"), tr("Session Manager"), this, SLOT(onOpenRemoteSession()));
+        menu.addSeparator();
         menu.addAction(QIcon("../private/skins/black/console.png"), tr("Open local session"), this, SLOT(onOpenLocalSession()));
+        menu.addAction(QIcon("../private/skins/black/serialport.png"), tr("Open serialport session"), this, SLOT(onOpenSerialPortSession()));
         menu.exec(QCursor::pos());
     }
 }
 
 void QWoShower::onOpenRemoteSession()
 {
-    QMetaObject::invokeMethod(QWoMainWindow::instance(), "onOpenRemoteSession", Qt::QueuedConnection);
+    openSessionManagerTab(false);
 }
 
 void QWoShower::onOpenLocalSession()
 {
     openLocalShell();
+}
+
+void QWoShower::onOpenSerialPortSession()
+{
+    openSerialPort();
+}
+
+void QWoShower::onOpenQuickConnect()
+{
+    emit openQuickConnectRequested();
+}
+
+void QWoShower::notifyActiveTargetsChanged()
+{
+    QStringList targets = activeSessionTargets();
+    if(m_sessionManagerTab && static_cast<QObject*>(m_sessionManagerTab.data()) == m_sessionManagerRaw) {
+        m_sessionManagerTab->setActiveTargets(targets);
+    }
+    emit activeTargetsChanged(targets);
+}
+
+bool QWoShower::isTargetReferencedElsewhere(const QString &target, QWidget *exclude) const
+{
+    for(int i = 0; i < m_tab->count(); ++i) {
+        QWoShowerWidget *w = m_tab->tabData(i).value<QWoShowerWidget*>();
+        if(w && w != exclude && w->targetName() == target) {
+            return true;
+        }
+    }
+    return false;
 }

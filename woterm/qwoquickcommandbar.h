@@ -1,0 +1,101 @@
+/*******************************************************************************************
+*
+* Copyright (C) 2022 Guangzhou AoYiDuo Network Technology Co.,Ltd. All Rights Reserved.
+*
+* Contact: http://www.aoyiduo.com
+*
+*   this file is used under the terms of the Apache License, Version 2.0
+* more information follow the website: https://www.apache.org/licenses/LICENSE-2.0.txt
+*
+*******************************************************************************************/
+
+#pragma once
+
+#include <QWidget>
+#include <QPointer>
+#include <QList>
+#include <QVariantMap>
+
+class QHBoxLayout;
+class QComboBox;
+class QScrollArea;
+class QToolButton;
+
+struct QuickCommandStep {
+    int delayMs;
+    QByteArray payload;
+
+    QuickCommandStep(int d = 0, const QByteArray& p = QByteArray())
+        : delayMs(d), payload(p) {}
+};
+
+struct QuickCommandItem {
+    QString id;
+    QString label;
+    QString command;
+    QString group;
+    QString color;
+    bool appendEnter;
+    bool sendToAllPanes;
+    bool parseEscapes;
+
+    QuickCommandItem()
+        : group(QStringLiteral("Default"))
+        , appendEnter(true)
+        , sendToAllPanes(false)
+        , parseEscapes(true)
+    {}
+
+    QVariantMap toVariantMap() const;
+    static QuickCommandItem fromVariantMap(const QVariantMap& m);
+};
+
+class QWoQuickCommandBar : public QWidget
+{
+    Q_OBJECT
+public:
+    explicit QWoQuickCommandBar(QWidget *parent = nullptr);
+    virtual ~QWoQuickCommandBar();
+
+    QList<QuickCommandItem> items() const;
+    void reload();
+
+    static QByteArray buildPayload(const QuickCommandItem& item);
+    static QList<QuickCommandStep> buildSteps(const QuickCommandItem& item);
+    static bool hasDelayedSteps(const QuickCommandItem& item);
+
+public slots:
+    void openAddDialog();
+    void openManageDialog();
+
+signals:
+    void sendCommandRequested(const QByteArray& payload, bool sendToAllPanes);
+    void sendCommandSequenceRequested(const QString& label, const QList<QuickCommandStep>& steps, bool sendToAllPanes);
+    void closeRequested();
+
+private slots:
+    void onGroupChanged(int index);
+    void onButtonContextMenu(const QPoint& pos);
+
+private:
+    void buildUi();
+    void loadFromSettings();
+    void saveToSettings();
+    void refreshGroups();
+    void rebuildButtons();
+    bool showEditDialog(QuickCommandItem *item, bool isNew);
+    int findIndexById(const QString& id) const;
+    QStringList allGroups() const;
+    void seedDefaultCommands();
+
+private:
+    QList<QuickCommandItem> m_items;
+    QString m_currentGroup;
+    QPointer<QComboBox> m_comboGroup;
+    QPointer<QScrollArea> m_scrollArea;
+    QPointer<QWidget> m_btnContainer;
+    QPointer<QHBoxLayout> m_btnLayout;
+    QPointer<QToolButton> m_btnAdd;
+    QPointer<QToolButton> m_btnManage;
+    QPointer<QToolButton> m_btnClose;
+};

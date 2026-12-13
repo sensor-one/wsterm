@@ -101,9 +101,66 @@ bool QWoSessionProperty::setSession(const QString &name)
     return true;
 }
 
+void QWoSessionProperty::setHostInfo(const HostInfo &hi, bool isNew)
+{
+    m_name = isNew ? QString() : hi.name;
+    setWindowTitle(isNew ? tr("Session[New]") : tr("Session[%1]").arg(hi.name));
+    m_props = hi.props;
+
+    if(!hi.group.isEmpty()) {
+        setGroup(hi.group);
+    }
+    ui->name->setText(hi.name);
+    ui->host->setText(hi.host);
+    if(hi.port > 0) {
+        ui->port->setText(QString::number(hi.port));
+    }
+    ui->loginName->setText(hi.user);
+    ui->password->setText(hi.password);
+    ui->identify->setText(hi.identityFile);
+    if(!hi.password.isEmpty()) {
+        ui->loginType->setCurrentIndex(1);
+    }else if(!hi.identityFile.isEmpty()){
+        ui->loginType->setCurrentIndex(2);
+    }else{
+        ui->loginType->setCurrentIndex(0);
+    }
+    ui->memo->setPlainText(hi.memo);
+    ui->command->setText(hi.script);
+    ui->proxyJump->setText(hi.proxyJump);
+
+    if(hi.type == SshWithSftp) {
+        ui->type->setCurrentText("SshWithSftp");
+    }else if(hi.type == SftpOnly) {
+        ui->type->setCurrentText("SftpOnly");
+    }else if(hi.type == Telnet) {
+        ui->type->setCurrentText("Telnet");
+    }else if(hi.type == RLogin) {
+        ui->type->setCurrentText("RLogin");
+    }else if(hi.type == Mstsc) {
+        ui->type->setCurrentText("Rdp/Mstsc");
+    }else if(hi.type == Vnc) {
+        ui->type->setCurrentText("Vnc");
+    }
+}
+
 void QWoSessionProperty::setName(const QString &name)
 {
     ui->name->setText(name);
+}
+
+void QWoSessionProperty::setGroup(const QString &group)
+{
+    if(group.isEmpty()) {
+        return;
+    }
+    QStringList names = QWoSshConf::instance()->groupNameList();
+    if(!names.contains(group)) {
+        names.append(group);
+        QStringListModel *model = new QStringListModel(names, ui->groupBox);
+        ui->groupBox->setModel(model);
+    }
+    ui->groupBox->setCurrentText(group);
 }
 
 void QWoSessionProperty::setHostPort(const QString &hp)

@@ -36,6 +36,7 @@ QWoTermWidgetImpl::QWoTermWidgetImpl(const QString& target, int gid, QTabBar *ta
     : QWoShowerWidget(target, eTerm, parent)
     , m_gid(gid)
     , m_tab(tab)
+    , m_closing(false)
 {
     QVBoxLayout *layout = new QVBoxLayout(this);
     layout->setMargin(0);
@@ -68,7 +69,11 @@ QWoTermWidgetImpl::QWoTermWidgetImpl(const QString& target, int gid, QTabBar *ta
 
 QWoTermWidgetImpl::~QWoTermWidgetImpl()
 {
-
+    m_closing = true;
+    if(m_termRoot) {
+        m_termRoot->disconnect(this);
+        m_termRoot->removeEventFilter(this);
+    }
 }
 
 void QWoTermWidgetImpl::joinToVertical(const QString &target)
@@ -108,6 +113,14 @@ void QWoTermWidgetImpl::attachBy(QWoTermWidget *term)
         if(v > vmin) {
             vmin = v;
             termHit = term;
+        }
+    }
+    if(termHit == nullptr) {
+        for(auto it = m_terms.begin(); it != m_terms.end(); ++it) {
+            if(*it != nullptr) {
+                termHit = *it;
+                break;
+            }
         }
     }
     if(termHit == nullptr) {
@@ -271,8 +284,15 @@ void QWoTermWidgetImpl::addAssistant(QWidget *w, bool first)
 
 void QWoTermWidgetImpl::onRootSplitterDestroy()
 {
-    close();
-    deleteLater();
+    if(m_closing) {
+        return;
+    }
+    m_closing = true;
+    if(QWoShower *shower = QWoMainWindow::shower()) {
+        shower->detachAndCloseWidget(this);
+    }else{
+        deleteLater();
+    }
 }
 
 void QWoTermWidgetImpl::onUnionInputArrived(const QString &cmd)
@@ -288,12 +308,12 @@ void QWoTermWidgetImpl::onUnionInputArrived(const QString &cmd)
 
 void QWoTermWidgetImpl::onMergeTheRightTabTriggered()
 {
-    QMetaObject::invokeMethod(QWoMainWindow::shower(), "mergeFromRightTab", Qt::QueuedConnection);
+    QMetaObject::invokeMethod(QWoMainWindow::shower(), "mergeFromRightTabFor", Qt::QueuedConnection, Q_ARG(QWoShowerWidget*, this));
 }
 
 void QWoTermWidgetImpl::onSeperateChildWindowTriggered()
 {
-    QMetaObject::invokeMethod(QWoMainWindow::shower(), "seperateToRightTab", Qt::QueuedConnection);
+    QMetaObject::invokeMethod(QWoMainWindow::shower(), "seperateToRightTabFor", Qt::QueuedConnection, Q_ARG(QWoShowerWidget*, this));
 }
 
 void QWoTermWidgetImpl::init()
@@ -303,6 +323,7 @@ void QWoTermWidgetImpl::init()
     if(term == nullptr) {
         term = createTermWidget(m_target, m_gid, m_termRoot);
     }else{
+        term->setImplementWidget(this);
         QMetaObject::invokeMethod(term, "addToTermImpl", Qt::QueuedConnection);
     }
     m_termRoot->addWidget(term);
@@ -390,7 +411,7 @@ bool QWoTermWidgetImpl::event(QEvent *e)
 
 void QWoTermWidgetImpl::resetUnionInput()
 {
-    if(m_input == nullptr) {
+    if(m_input == nullptr || m_termRoot == nullptr) {
         return;
     }
     QRect rt = m_termRoot->rect();

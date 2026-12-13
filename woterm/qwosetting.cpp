@@ -235,15 +235,6 @@ QString QWoSetting::languageTypeAsBCP47Field()
 {
     QString name = QWoSetting::value("language/fileName").toString();
     if(name.isEmpty()) {
-        QLocale local;
-        QStringList langs = local.uiLanguages();
-        if(!langs.isEmpty()) {
-            QString lang = langs.at(0);
-            lang = lang.split('-').at(0);
-            if(lang == "zh") {
-                return lang;
-            }
-        }
         return "en";
     }
     QString bcp47Field = name.mid(name.length() - 5, 2);
@@ -277,18 +268,7 @@ QString QWoSetting::languageFileName()
         name = name.mid(pos+1);
     }
     if(name.isEmpty()) {
-        QLocale local;
-        QStringList langs = local.uiLanguages();
-        if(!langs.isEmpty()) {
-            QString lang = langs.at(0);
-            lang = lang.split('-').at(0);
-            QString path = QString("woterm_%1.qm").arg(lang.toLower());
-            QMap<QString,QString> langs = allLanguages();
-            if(langs.values().contains(path)) {
-                return path;
-            }
-        }
-        return QString("woterm_en.qm");;
+        return QString("woterm_en.qm");
     }
     return name;
 }
@@ -736,4 +716,94 @@ QString QWoSetting::terminalBackgroundImagePosition()
 void QWoSetting::setTerminalBackgroundImagePosition(const QString &pos)
 {
     QWoSetting::setValue("terminal/backgroundImagePosition", pos);
+}
+
+QStringList QWoSetting::favoriteSessions()
+{
+    return QWoSetting::value("sessionManager/favorites").toStringList();
+}
+
+void QWoSetting::setFavoriteSessions(const QStringList &names)
+{
+    QWoSetting::setValue("sessionManager/favorites", names);
+}
+
+bool QWoSetting::isFavoriteSession(const QString &name)
+{
+    return favoriteSessions().contains(name);
+}
+
+void QWoSetting::toggleFavoriteSession(const QString &name)
+{
+    if(name.isEmpty()) {
+        return;
+    }
+    QStringList favs = favoriteSessions();
+    if(favs.contains(name)) {
+        favs.removeAll(name);
+    }else{
+        favs.prepend(name);
+    }
+    setFavoriteSessions(favs);
+}
+
+QVariantList QWoSetting::quickConnectHistory()
+{
+    return QWoSetting::value("quickConnect/history").toList();
+}
+
+void QWoSetting::addQuickConnectHistory(const QVariantMap &entry)
+{
+    if(entry.isEmpty()) {
+        return;
+    }
+    QVariantList list = quickConnectHistory();
+    QString proto = entry.value("protocol").toString();
+    QString host = entry.value("host").toString();
+    int port = entry.value("port").toInt();
+    QString user = entry.value("user").toString();
+    QString serialPort = entry.value("serialPort").toString();
+
+    for(int i = list.size() - 1; i >= 0; --i) {
+        QVariantMap item = list.at(i).toMap();
+        if(item.value("protocol").toString() == proto
+                && item.value("host").toString() == host
+                && item.value("port").toInt() == port
+                && item.value("user").toString() == user
+                && item.value("serialPort").toString() == serialPort) {
+            list.removeAt(i);
+        }
+    }
+    QVariantMap safeEntry = entry;
+    safeEntry.remove("password");
+    list.prepend(safeEntry);
+    while(list.size() > 30) {
+        list.removeLast();
+    }
+    QWoSetting::setValue("quickConnect/history", list);
+}
+
+void QWoSetting::clearQuickConnectHistory()
+{
+    QWoSetting::setValue("quickConnect/history", QVariantList());
+}
+
+bool QWoSetting::quickConnectSaveByDefault()
+{
+    return QWoSetting::value("quickConnect/saveByDefault", false).toBool();
+}
+
+void QWoSetting::setQuickConnectSaveByDefault(bool on)
+{
+    QWoSetting::setValue("quickConnect/saveByDefault", on);
+}
+
+bool QWoSetting::showSessionManagerOnStartup()
+{
+    return QWoSetting::value("sessionManager/showOnStartup", true).toBool();
+}
+
+void QWoSetting::setShowSessionManagerOnStartup(bool on)
+{
+    QWoSetting::setValue("sessionManager/showOnStartup", on);
 }

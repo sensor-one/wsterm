@@ -393,12 +393,18 @@ void QWoTermWidget::splitWidget(const QString& target, int gid, bool vertical)
 
 bool QWoTermWidget::attachWidget(QWoTermWidget *term, bool vertical)
 {
+    if(term == nullptr) {
+        return false;
+    }
     QSplitter *splitParent = qobject_cast<QSplitter*>(parent());
     if(splitParent == nullptr) {
         return false;
     }
 
     QWoTermWidgetImpl *impl = findTermImpl();
+    if(impl == nullptr) {
+        return false;
+    }
     impl->updateEnable(false);
     int cnt = splitParent->count();
     QSplitter *splitter = splitParent;
@@ -416,14 +422,12 @@ bool QWoTermWidget::attachWidget(QWoTermWidget *term, bool vertical)
     }
     splitter->setOrientation(vertical ? Qt::Vertical : Qt::Horizontal);
     term->setParent(splitter);
+    term->setImplementWidget(impl);
     splitter->addWidget(term);
-    QObject *obj = term->parent();
-    QWidget *obj2 = term->parentWidget();
-    Q_ASSERT(obj == splitter && obj2 == splitter);
     term->show();
-    int width = splitter->width();
+    int span = qMax(200, vertical ? splitter->height() : splitter->width());
     QList<int> ls;
-    ls << width / 2 << width / 2;
+    ls << span / 2 << span / 2;
     splitter->setSizes(ls);
     impl->updateEnable(true);
     impl->addToList(term);
@@ -432,14 +436,13 @@ bool QWoTermWidget::attachWidget(QWoTermWidget *term, bool vertical)
 
 void QWoTermWidget::detachWidget()
 {
-    m_bexit = true;
     removeFromTermImpl();
     QSplitter *splitParent = qobject_cast<QSplitter*>(parent());
+    setParent(nullptr);
     if(splitParent == nullptr) {
         return;
     }
-    int cnt = splitParent->count();
-    if(cnt == 1) {
+    if(splitParent->count() == 0) {
         splitParent->deleteLater();
         splitParent = qobject_cast<QSplitter*>(splitParent->parent());
         while(splitParent != nullptr) {
@@ -450,7 +453,6 @@ void QWoTermWidget::detachWidget()
             splitParent = qobject_cast<QSplitter*>(splitParent->parent());
         }
     }
-    setParent(nullptr);
 }
 
 QWoTermWidget::ETermType QWoTermWidget::termType() const

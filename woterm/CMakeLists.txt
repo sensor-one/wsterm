@@ -80,6 +80,10 @@ set(SOURCE_FILES
     qwosftpnamedialog.cpp
     qwosessionlist.cpp
     qwosessionmanage.cpp
+    qwosessionmanagertab.cpp
+    qwoquickconnectwidget.cpp
+    qwoquickconnectdialog.cpp
+    qwoquickcommandbar.cpp
     qwosessionproperty.cpp
     qwosessionrdpproperty.cpp
     qwosessionvncproperty.cpp
@@ -266,6 +270,10 @@ set(HEADER_FILES
     qwosftpnamedialog.h
     qwosessionlist.h
     qwosessionmanage.h
+    qwosessionmanagertab.h
+    qwoquickconnectwidget.h
+    qwoquickconnectdialog.h
+    qwoquickcommandbar.h
     qwosessionproperty.h
     qwosessionrdpproperty.h
     qwosessionvncproperty.h

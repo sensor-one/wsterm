@@ -58,6 +58,9 @@
 #include "qkxver.h"
 #include "version.h"
 #include "qwotunnelserver.h"
+#include "qwoquickconnectdialog.h"
+#include "qwoquickconnectwidget.h"
+#include "qwoquickcommandbar.h"
 
 #include "qwotermwidgetimpl.h"
 
@@ -66,6 +69,7 @@
 #include <QCloseEvent>
 #include <QMenuBar>
 #include <QVBoxLayout>
+#include <QHBoxLayout>
 #include <QTabBar>
 #include <QToolBar>
 #include <QPushButton>
@@ -79,6 +83,9 @@
 #include <QProcess>
 #include <QInputDialog>
 #include <QToolButton>
+#include <QLabel>
+#include <QStatusBar>
+#include <QShortcut>
 #include <QSslSocket>
 #include <QSpacerItem>
 #include <QWindow>
@@ -86,6 +93,8 @@
 QWoMainWindow::QWoMainWindow(QWidget *parent)
     : QMainWindow(parent)
     , ui(new Ui::QWoMainWindow)
+    , m_quickSeqToken(0)
+    , m_quickSeqIndex(0)
 {
     ui->setupUi(this);
     setMinimumSize(QSize(800, 600));
@@ -121,6 +130,7 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     initMenuBar();
     initToolBar();
     initStatusBar();
+    initTabShortcuts();
 
     m_recent = new QWoRecentHistory(this);
     QObject::connect(m_recent, SIGNAL(readyToConnect(QString,int)), this, SLOT(onSessionReadyToConnect(QString,int)));
@@ -128,29 +138,83 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     m_sessionDock = new QKxDockWidget(tr("Session Manager"), this);
     m_sessionDock->setObjectName("Session Manager");
     m_sessionDock->setFloating(false);
+    m_sessionDock->setMinimumWidth(220);
     m_sessionDock->setFeatures(QDockWidget::DockWidgetMovable|QDockWidget::DockWidgetClosable);
     m_sessionDock->setAllowedAreas(Qt::LeftDockWidgetArea|Qt::RightDockWidgetArea);
     addDockWidget(Qt::LeftDockWidgetArea, m_sessionDock);
     m_sessions = new QWoSessionList(m_sessionDock);
+    m_sessions->bindRecentHistory(m_recent);
     m_sessionDock->setWidget(m_sessions);
-    m_sessionDock->setVisible(false);
+    m_sessionDock->setVisible(true);
+    QObject::connect(m_sessionDock, &QDockWidget::visibilityChanged, this, [=](bool vis) {
+        if(m_btnStatusDock) {
+            m_btnStatusDock->setChecked(vis);
+        }
+    });
 
     QWoWidget *central = new QWoWidget(this);
     setCentralWidget(central);
 
-    m_tab = new QTabBar(this);
+    QWidget *tabBarStrip = new QWidget(central);
+    tabBarStrip->setObjectName("tabBarStrip");
+    tabBarStrip->setFixedHeight(32);
+    QHBoxLayout *tabBarLayout = new QHBoxLayout(tabBarStrip);
+    tabBarLayout->setContentsMargins(4, 2, 6, 0);
+    tabBarLayout->setSpacing(4);
+
+    m_tab = new QTabBar(tabBarStrip);
+    m_tab->setObjectName("mainTabBar");
     m_tab->setMovable(true);
     m_tab->setTabsClosable(true);
     m_tab->setExpanding(false);
+    m_tab->setDrawBase(false);
+    m_tab->setElideMode(Qt::ElideRight);
     m_tab->setUsesScrollButtons(true);
+    m_tab->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+
+    m_btnNewTab = new QToolButton(tabBarStrip);
+    m_btnNewTab->setObjectName("btnNewTab");
+    m_btnNewTab->setIcon(QIcon("../private/skins/black/add2.png"));
+    m_btnNewTab->setIconSize(QSize(13, 13));
+    m_btnNewTab->setToolTip(tr("Session Manager Tab / Quick Connect (Alt+S / Alt+Q)"));
+    m_btnNewTab->setPopupMode(QToolButton::MenuButtonPopup);
+    m_btnNewTab->setFixedHeight(25);
+    m_newTabMenu = new QMenu(m_btnNewTab);
+    QObject::connect(m_newTabMenu, SIGNAL(aboutToShow()), this, SLOT(onNewTabMenuAboutToShow()));
+    m_btnNewTab->setMenu(m_newTabMenu);
+    QObject::connect(m_btnNewTab, SIGNAL(clicked()), this, SLOT(onOpenSessionManagerTab()));
+
+    tabBarLayout->addWidget(m_tab, 0);
+    tabBarLayout->addWidget(m_btnNewTab, 0, Qt::AlignVCenter);
+    tabBarLayout->addStretch(1);
 
     QObject::connect(m_tab, SIGNAL(currentChanged(int)), this, SLOT(onTabCurrentChanged(int)));
 
 
     m_shower = new QWoShower(m_tab, this);
+    m_shower->bindRecentHistory(m_recent);
 
     QObject::connect(m_shower, SIGNAL(tabEmpty()), this, SLOT(onShouldAppExit()));
-    QObject::connect(m_shower, SIGNAL(openSessionManage()), this, SLOT(onActionOpenRemoteTriggered()));
+    QObject::connect(m_shower, SIGNAL(openSessionManage()), this, SLOT(onActionSessionManagerTabTriggered()));
+    QObject::connect(m_shower, SIGNAL(openQuickConnectRequested()), this, SLOT(onQuickConnect()));
+    QObject::connect(m_shower, SIGNAL(activeTargetsChanged(QStringList)), this, SLOT(onActiveTargetsChanged(QStringList)));
+
+    m_quickCmdBar = new QWoQuickCommandBar(central);
+    bool showQuickCmdBar = QWoSetting::value("quickCommandBar/visible", true).toBool();
+    m_quickCmdBar->setVisible(showQuickCmdBar);
+    QObject::connect(m_quickCmdBar, SIGNAL(sendCommandRequested(QByteArray,bool)),
+                     this, SLOT(onSendQuickCommand(QByteArray,bool)));
+    QObject::connect(m_quickCmdBar, &QWoQuickCommandBar::sendCommandSequenceRequested,
+                     this, &QWoMainWindow::onSendQuickCommandSequence);
+    QObject::connect(m_quickCmdBar, &QWoQuickCommandBar::closeRequested, this, [=]() {
+        onToggleQuickCommandBar(false);
+    });
+    if(m_btnStatusQuickCmds) {
+        m_btnStatusQuickCmds->setChecked(showQuickCmdBar);
+    }
+    if(m_actQuickCmdBar) {
+        m_actQuickCmdBar->setChecked(showQuickCmdBar);
+    }
 
     QVBoxLayout *layout = new QVBoxLayout(central);
     central->setLayout(layout);
@@ -158,10 +222,16 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     layout->setMargin(0);
     setContentsMargins(0,0,0,0);
 
-    layout->addWidget(m_tab);
-    layout->addWidget(m_shower);
+    layout->addWidget(tabBarStrip);
+    layout->addWidget(m_shower, 1);
+    layout->addWidget(m_quickCmdBar);
 
     QObject::connect(m_sessions, SIGNAL(readyToConnect(QString,int)), this, SLOT(onSessionReadyToConnect(QString,int)));
+    QObject::connect(m_sessions, SIGNAL(readyToConnectBatch(QStringList,bool)), this, SLOT(onSessionsReadyToConnect(QStringList,bool)));
+    QObject::connect(m_sessions, SIGNAL(openQuickConnectRequested(QString)), this, SLOT(onQuickConnectWithUri(QString)));
+    QObject::connect(m_sessions, SIGNAL(openLocalShellRequested()), this, SLOT(onOpenLocalSession()));
+    QObject::connect(m_sessions, SIGNAL(openSerialPortRequested()), this, SLOT(onOpenSerialPort()));
+    QObject::connect(m_sessions, SIGNAL(activateSessionTabRequested(QString)), this, SLOT(onActivateSessionTab(QString)));
 
 
     restoreLastState();
@@ -187,6 +257,9 @@ QWoShower *QWoMainWindow::shower()
 
 void QWoMainWindow::updateHistory(const QString &target, int type)
 {
+    if(QWoSshConf::instance()->isTempHost(target)) {
+        return;
+    }
     m_recent->update(target, type);
 }
 
@@ -214,6 +287,42 @@ void QWoMainWindow::onNewSession()
     }
 }
 
+void QWoMainWindow::onQuickConnect()
+{
+    onQuickConnectWithUri(QString());
+}
+
+void QWoMainWindow::onQuickConnectWithUri(const QString &uri)
+{
+    QWoQuickConnectDialog dlg(this);
+    if(!uri.isEmpty()) {
+        dlg.setInitialInput(uri);
+    }
+    QObject::connect(&dlg, SIGNAL(readyToConnect(QString,int)), this, SLOT(onSessionReadyToConnect(QString,int)));
+    QObject::connect(&dlg, SIGNAL(openLocalShellRequested()), this, SLOT(onOpenLocalSession()));
+    QObject::connect(&dlg, SIGNAL(openSerialPortRequested()), this, SLOT(onOpenSerialPort()));
+    dlg.exec();
+}
+
+void QWoMainWindow::onQuickConnectWithProtocol(int openType)
+{
+    if(openType == EOT_PTY) {
+        onOpenLocalSession();
+        return;
+    }
+    QWoQuickConnectDialog dlg(this);
+    dlg.setProtocol(openType);
+    QObject::connect(&dlg, SIGNAL(readyToConnect(QString,int)), this, SLOT(onSessionReadyToConnect(QString,int)));
+    QObject::connect(&dlg, SIGNAL(openLocalShellRequested()), this, SLOT(onOpenLocalSession()));
+    QObject::connect(&dlg, SIGNAL(openSerialPortRequested()), this, SLOT(onOpenSerialPort()));
+    dlg.exec();
+}
+
+void QWoMainWindow::onOpenSessionManagerTab()
+{
+    m_shower->openSessionManagerTab(false);
+}
+
 void QWoMainWindow::onJavascriptRunner()
 {
 
@@ -223,6 +332,7 @@ void QWoMainWindow::onOpenRemoteSession()
 {
     QWoSessionManage dlg(this);
     QObject::connect(&dlg, SIGNAL(readyToConnect(QString,int)), this, SLOT(onSessionReadyToConnect(QString,int)));
+    QObject::connect(&dlg, SIGNAL(readyToConnect(QStringList,bool)), this, SLOT(onSessionsReadyToConnect(QStringList,bool)));
     int retVal = dlg.exec();
     if(retVal == QWoSessionProperty::Save || retVal == QWoSessionProperty::Connect) {
         QWoHostListModel::instance()->refreshList();
@@ -271,9 +381,37 @@ void QWoMainWindow::onSessionReadyToConnect(const QString &target, int type)
     case EOT_VNC:
         m_shower->openVnc(target);
         break;
+    case EOT_SERIALPORT:
+        m_shower->openSerialPort();
+        break;
+    case EOT_PTY:
+        m_shower->openLocalShell();
+        break;
     default:
         break;
     }
+}
+
+void QWoMainWindow::onSessionsReadyToConnect(const QStringList &targets, bool samePage)
+{
+    if(samePage) {
+        m_shower->openTargetsInSameTab(targets);
+    }else{
+        m_shower->openTargetsInDifferentTabs(targets);
+    }
+}
+
+void QWoMainWindow::onActivateSessionTab(const QString &target)
+{
+    m_shower->activateTabByTarget(target);
+}
+
+void QWoMainWindow::onActiveTargetsChanged(const QStringList &targets)
+{
+    if(m_sessions) {
+        m_sessions->setActiveTargets(targets);
+    }
+    updateStatusBarInfo();
 }
 
 void QWoMainWindow::onAppStart()
@@ -377,6 +515,9 @@ void QWoMainWindow::onAppStart()
     if(QWoSetting::serialportOnAppStart()) {
         QMetaObject::invokeMethod(this, "onOpenSerialPort", Qt::QueuedConnection);
     }
+    if(m_shower->tabCount() == 0 && QWoSetting::showSessionManagerOnStartup()) {
+        QMetaObject::invokeMethod(this, "onOpenSessionManagerTab", Qt::QueuedConnection);
+    }
 
     if(QWoSetting::allowToSetWindowOpacity()) {
         bool turnOn = QWoSetting::windownOpacityEnable();
@@ -401,10 +542,92 @@ void QWoMainWindow::onButtonAssistClicked(QToolButton *btn)
     QRect rt = btn->rect();
     QPoint pt = btn->mapToGlobal(rt.bottomLeft());
     QMenu menu(this);
-    menu.addAction(QIcon("../private/skins/black/nodes.png"), tr("Open remote session"), this, SLOT(onOpenRemoteSession()));
+    menu.addAction(QIcon("../private/skins/black/manage.png"), tr("Session Manager Tab"), this, SLOT(onOpenSessionManagerTab()));
+    menu.addAction(QIcon("../private/skins/black/connect.png"), tr("Quick Connect..."), this, SLOT(onQuickConnect()));
+    menu.addSeparator();
+    menu.addAction(QIcon("../private/skins/black/nodes.png"), tr("Open remote session dialog"), this, SLOT(onOpenRemoteSession()));
     menu.addAction(QIcon("../private/skins/black/console.png"), tr("Open local session"), this, SLOT(onOpenLocalSession()));
     menu.addAction(QIcon("../private/skins/black/serialport.png"), tr("Open serialport session"), this, SLOT(onOpenSerialPort()));
     menu.exec(pt);
+}
+
+void QWoMainWindow::onQuickConnectAssistClicked(QToolButton *btn)
+{
+    QRect rt = btn->rect();
+    QPoint pt = btn->mapToGlobal(rt.bottomLeft());
+    QMenu menu(this);
+    menu.addAction(QIcon("../private/skins/black/connect.png"), tr("Quick Connect... (Alt+Q)"), this, SLOT(onQuickConnect()));
+    menu.addAction(QIcon("../private/skins/black/manage.png"), tr("Session Manager Tab (Alt+S)"), this, [=]() {
+        m_shower->openSessionManagerTab(true);
+    });
+    menu.addSeparator();
+    menu.addAction(QIcon("../private/skins/black/ssh2.png"), tr("Quick SSH..."), this, [=]() { onQuickConnectWithProtocol(EOT_SSH); });
+    menu.addAction(QIcon("../private/skins/black/sftp.png"), tr("Quick SFTP..."), this, [=]() { onQuickConnectWithProtocol(EOT_SFTP); });
+    menu.addAction(QIcon("../private/skins/black/telnet.png"), tr("Quick Telnet..."), this, [=]() { onQuickConnectWithProtocol(EOT_TELNET); });
+    menu.addAction(QIcon("../private/skins/black/rlogin.png"), tr("Quick RLogin..."), this, [=]() { onQuickConnectWithProtocol(EOT_RLOGIN); });
+    menu.addAction(QIcon("../private/skins/black/mstsc2.png"), tr("Quick RDP..."), this, [=]() { onQuickConnectWithProtocol(EOT_MSTSC); });
+    menu.addAction(QIcon("../private/skins/black/vnc2.png"), tr("Quick VNC..."), this, [=]() { onQuickConnectWithProtocol(EOT_VNC); });
+    menu.addAction(QIcon("../private/skins/black/serialport.png"), tr("Quick SerialPort..."), this, [=]() { onQuickConnectWithProtocol(EOT_SERIALPORT); });
+    menu.addAction(QIcon("../private/skins/black/console.png"), tr("Local Shell"), this, SLOT(onOpenLocalSession()));
+
+    QVariantList hist = QWoSetting::quickConnectHistory();
+    if(!hist.isEmpty()) {
+        menu.addSeparator();
+        QMenu *histMenu = menu.addMenu(QIcon("../private/skins/black/history.png"), tr("Recent Quick Connects"));
+        int maxItems = qMin(hist.size(), 10);
+        for(int i = 0; i < maxItems; ++i) {
+            QVariantMap entry = hist.at(i).toMap();
+            int openType = entry.value("openType", EOT_SSH).toInt();
+            QString label = entry.value("display").toString();
+            if(label.isEmpty()) {
+                label = entry.value("host").toString();
+            }
+            histMenu->addAction(QIcon(QWoQuickConnectWidget::protocolIconPath(openType)), label, this, [=]() {
+                QWoQuickConnectDialog dlg(this);
+                dlg.populateFromHistoryEntry(entry);
+                QObject::connect(&dlg, SIGNAL(readyToConnect(QString,int)), this, SLOT(onSessionReadyToConnect(QString,int)));
+                QObject::connect(&dlg, SIGNAL(openLocalShellRequested()), this, SLOT(onOpenLocalSession()));
+                QObject::connect(&dlg, SIGNAL(openSerialPortRequested()), this, SLOT(onOpenSerialPort()));
+                dlg.exec();
+            });
+        }
+    }
+    menu.exec(pt);
+}
+
+void QWoMainWindow::onNewTabMenuAboutToShow()
+{
+    if(m_newTabMenu == nullptr) {
+        return;
+    }
+    m_newTabMenu->clear();
+    m_newTabMenu->addAction(QIcon("../private/skins/black/connect.png"), tr("Quick Connect... (Alt+Q)"), this, SLOT(onQuickConnect()));
+    m_newTabMenu->addAction(QIcon("../private/skins/black/manage.png"), tr("Session Manager Tab (Alt+S)"), this, SLOT(onOpenSessionManagerTab()));
+    m_newTabMenu->addAction(QIcon("../private/skins/black/add2.png"), tr("New Session... (Alt+N)"), this, SLOT(onNewSession()));
+    m_newTabMenu->addSeparator();
+    m_newTabMenu->addAction(QIcon("../private/skins/black/console.png"), tr("Local Shell (Alt+L)"), this, SLOT(onOpenLocalSession()));
+    m_newTabMenu->addAction(QIcon("../private/skins/black/serialport.png"), tr("SerialPort"), this, SLOT(onOpenSerialPort()));
+
+    QStringList favs = QWoSetting::favoriteSessions();
+    if(!favs.isEmpty()) {
+        m_newTabMenu->addSeparator();
+        QMenu *favMenu = m_newTabMenu->addMenu(QIcon("../private/skins/black/mark.png"), tr("Favorites"));
+        for(int i = 0; i < favs.size(); ++i) {
+            HostInfo hi = QWoSshConf::instance()->find(favs.at(i));
+            if(!hi.isValid()) {
+                continue;
+            }
+            int openType = QWoQuickConnectWidget::hostTypeToOpenType(hi.type);
+            favMenu->addAction(QIcon(QWoQuickConnectWidget::protocolIconPath(openType)), hi.name, this, [=]() {
+                onSessionReadyToConnect(hi.name, openType);
+            });
+        }
+    }
+
+    if(m_recent && !m_recent->recentList().isEmpty()) {
+        QMenu *recMenu = m_newTabMenu->addMenu(QIcon("../private/skins/black/history.png"), tr("Recent Sessions"));
+        m_recent->buildMenu(recMenu);
+    }
 }
 
 void QWoMainWindow::onRecentMenuAboutToShow()
@@ -458,17 +681,259 @@ void QWoMainWindow::onTabSeperateButtonClicked()
 
 void QWoMainWindow::onTabCurrentChanged(int idx)
 {
-    /*
-    QVariant vImpl = m_tab->tabData(idx);
-    QWoTermWidgetImpl *impl = vImpl.value<QWoTermWidgetImpl*>();
-    if(impl == nullptr) {
-        m_btnTabMerge->setEnabled(false);
-        m_btnTabSeperate->setEnabled(false);
+    Q_UNUSED(idx);
+    updateStatusBarInfo();
+}
+
+void QWoMainWindow::onSwitchToNextTab()
+{
+    if(m_tab == nullptr || m_tab->count() <= 1) {
         return;
     }
-    m_btnTabMerge->setEnabled(true);
-    m_btnTabSeperate->setEnabled(impl->termCount() > 1);
-    */
+    int next = (m_tab->currentIndex() + 1) % m_tab->count();
+    m_tab->setCurrentIndex(next);
+}
+
+void QWoMainWindow::onSwitchToPrevTab()
+{
+    if(m_tab == nullptr || m_tab->count() <= 1) {
+        return;
+    }
+    int count = m_tab->count();
+    int prev = (m_tab->currentIndex() - 1 + count) % count;
+    m_tab->setCurrentIndex(prev);
+}
+
+void QWoMainWindow::onSwitchToTabIndex(int index)
+{
+    if(m_tab == nullptr || m_tab->count() == 0) {
+        return;
+    }
+    int count = m_tab->count();
+    int target = (index < 0) ? (count - 1) : index;
+    if(target >= 0 && target < count) {
+        m_tab->setCurrentIndex(target);
+    }
+}
+
+void QWoMainWindow::onDuplicateCurrentTab()
+{
+    if(m_shower) {
+        m_shower->duplicateCurrentTab();
+    }
+}
+
+void QWoMainWindow::onSendQuickCommand(const QByteArray &payload, bool sendToAllPanes)
+{
+    if(payload.isEmpty()) {
+        return;
+    }
+    QWoShowerWidget *w = activeShowerWidget();
+    if(w == nullptr) {
+        return;
+    }
+    QWoTermWidgetImpl *impl = qobject_cast<QWoTermWidgetImpl*>(w);
+    if(impl != nullptr) {
+        QList<QPointer<QWoTermWidget>> terms = impl->termAll();
+        if(terms.isEmpty()) {
+            return;
+        }
+        if(sendToAllPanes) {
+            QWoTermWidget *focusTarget = nullptr;
+            for(int i = 0; i < terms.size(); ++i) {
+                QWoTermWidget *t = terms.at(i);
+                if(t != nullptr) {
+                    t->sendInput(payload);
+                    if(focusTarget == nullptr) {
+                        focusTarget = t;
+                    }
+                }
+            }
+            if(focusTarget) {
+                focusTarget->setFocus();
+            }
+        }else{
+            QWoTermWidget *target = nullptr;
+            QWoTermWidget *lastFocus = QWoTermWidget::lastFocusTermWidget();
+            for(int i = 0; i < terms.size(); ++i) {
+                if(terms.at(i) == lastFocus && lastFocus != nullptr) {
+                    target = lastFocus;
+                    break;
+                }
+            }
+            if(target == nullptr) {
+                target = terms.first();
+            }
+            if(target != nullptr) {
+                target->sendInput(payload);
+                target->setFocus();
+            }
+        }
+        return;
+    }
+    QWoTermWidget *tw = w->findChild<QWoTermWidget*>();
+    if(tw != nullptr) {
+        tw->sendInput(payload);
+        tw->setFocus();
+    }
+}
+
+void QWoMainWindow::onSendQuickCommandSequence(const QString &label, const QList<QuickCommandStep> &steps, bool sendToAllPanes)
+{
+    if(steps.isEmpty()) {
+        return;
+    }
+    QWoShowerWidget *w = activeShowerWidget();
+    if(w == nullptr) {
+        return;
+    }
+
+    // Snapshot target terminal(s) at trigger time so switching tabs mid-delay never sends to wrong host
+    QList<QPointer<QWoTermWidget>> targets;
+    QWoTermWidgetImpl *impl = qobject_cast<QWoTermWidgetImpl*>(w);
+    if(impl != nullptr) {
+        QList<QPointer<QWoTermWidget>> terms = impl->termAll();
+        if(terms.isEmpty()) {
+            return;
+        }
+        if(sendToAllPanes) {
+            targets = terms;
+        }else{
+            QWoTermWidget *target = nullptr;
+            QWoTermWidget *lastFocus = QWoTermWidget::lastFocusTermWidget();
+            for(int i = 0; i < terms.size(); ++i) {
+                if(terms.at(i) == lastFocus && lastFocus != nullptr) {
+                    target = lastFocus;
+                    break;
+                }
+            }
+            if(target == nullptr) {
+                target = terms.first();
+            }
+            if(target != nullptr) {
+                targets.append(target);
+            }
+        }
+    }else{
+        QWoTermWidget *tw = w->findChild<QWoTermWidget*>();
+        if(tw != nullptr) {
+            targets.append(tw);
+        }
+    }
+
+    if(targets.isEmpty()) {
+        return;
+    }
+
+    quint64 token = ++m_quickSeqToken;
+    m_quickSeqLabel = label;
+    m_quickSeqSteps = steps;
+    m_quickSeqIndex = 0;
+    m_quickSeqOwner = w;
+    m_quickSeqTargets = targets;
+
+    if(m_btnStopQuickSeq) {
+        m_btnStopQuickSeq->setVisible(true);
+    }
+
+    onRunNextQuickCommandStep(token);
+}
+
+void QWoMainWindow::onRunNextQuickCommandStep(quint64 token)
+{
+    if(token != m_quickSeqToken) {
+        return;
+    }
+    if(m_quickSeqIndex >= m_quickSeqSteps.size()) {
+        m_quickSeqSteps.clear();
+        m_quickSeqTargets.clear();
+        if(m_btnStopQuickSeq) {
+            m_btnStopQuickSeq->setVisible(false);
+        }
+        updateStatusBarInfo();
+        return;
+    }
+
+    bool anyAlive = false;
+    for(int t = 0; t < m_quickSeqTargets.size(); ++t) {
+        if(m_quickSeqTargets.at(t) != nullptr) {
+            anyAlive = true;
+            break;
+        }
+    }
+    if(!anyAlive) {
+        onCancelQuickCommandSequence();
+        return;
+    }
+
+    const QuickCommandStep step = m_quickSeqSteps.at(m_quickSeqIndex);
+    int stepNum = m_quickSeqIndex + 1;
+    int total = m_quickSeqSteps.size();
+
+    auto dispatchStep = [=]() {
+        if(token != m_quickSeqToken) {
+            return;
+        }
+        QWoTermWidget *focusTarget = nullptr;
+        for(int t = 0; t < m_quickSeqTargets.size(); ++t) {
+            QWoTermWidget *tw = m_quickSeqTargets.at(t);
+            if(tw != nullptr) {
+                if(!step.payload.isEmpty()) {
+                    tw->sendInput(step.payload);
+                }
+                if(focusTarget == nullptr) {
+                    focusTarget = tw;
+                }
+            }
+        }
+        if(focusTarget != nullptr && activeShowerWidget() == m_quickSeqOwner) {
+            focusTarget->setFocus();
+        }
+        m_quickSeqIndex++;
+        onRunNextQuickCommandStep(token);
+    };
+
+    if(step.delayMs > 0) {
+        if(m_lblStatusTab) {
+            double sec = step.delayMs / 1000.0;
+            m_lblStatusTab->setText(
+                QStringLiteral("  ") + tr("Quick \"%1\" [%2/%3] — waiting %4s...")
+                .arg(m_quickSeqLabel).arg(stepNum).arg(total).arg(QString::number(sec, 'f', 1)));
+        }
+        QTimer::singleShot(step.delayMs, this, dispatchStep);
+    }else{
+        dispatchStep();
+    }
+}
+
+void QWoMainWindow::onCancelQuickCommandSequence()
+{
+    ++m_quickSeqToken;
+    m_quickSeqSteps.clear();
+    m_quickSeqTargets.clear();
+    m_quickSeqIndex = 0;
+    if(m_btnStopQuickSeq) {
+        m_btnStopQuickSeq->setVisible(false);
+    }
+    updateStatusBarInfo();
+}
+
+void QWoMainWindow::onToggleQuickCommandBar(bool visible)
+{
+    if(m_quickCmdBar) {
+        m_quickCmdBar->setVisible(visible);
+    }
+    QWoSetting::setValue("quickCommandBar/visible", visible);
+    if(m_btnStatusQuickCmds) {
+        m_btnStatusQuickCmds->blockSignals(true);
+        m_btnStatusQuickCmds->setChecked(visible);
+        m_btnStatusQuickCmds->blockSignals(false);
+    }
+    if(m_actQuickCmdBar) {
+        m_actQuickCmdBar->blockSignals(true);
+        m_actQuickCmdBar->setChecked(visible);
+        m_actQuickCmdBar->blockSignals(false);
+    }
 }
 
 void QWoMainWindow::onPlaybookButtonClicked()
@@ -516,6 +981,16 @@ void QWoMainWindow::onTunnelAssistButtonClicked(QToolButton *btn)
 void QWoMainWindow::onActionNewTriggered()
 {
     onNewSession();
+}
+
+void QWoMainWindow::onActionQuickConnectTriggered()
+{
+    onQuickConnect();
+}
+
+void QWoMainWindow::onActionSessionManagerTabTriggered()
+{
+    onOpenSessionManagerTab();
 }
 
 void QWoMainWindow::onActionOpenRemoteTriggered()
@@ -740,6 +1215,45 @@ void QWoMainWindow::onFilterEditArrived(const QString &name)
     if(retVal == QWoSessionProperty::Save || retVal == QWoSessionProperty::Connect) {
         QWoHostListModel::instance()->refreshList();
     }
+}
+
+void QWoMainWindow::onFilterQuickConnectArrived(const QString &uri)
+{
+    HostInfo hi;
+    int openType = EOT_SSH;
+    if(!QWoQuickConnectWidget::parseQuickUri(uri, hi, openType)) {
+        onQuickConnectWithUri(uri);
+        return;
+    }
+    if(openType == EOT_PTY) {
+        onOpenLocalSession();
+        return;
+    }
+    if(openType == EOT_SERIALPORT) {
+        onOpenSerialPort();
+        return;
+    }
+    // If enough info is present to connect directly (like WindTerm quick address bar), connect as temp session immediately
+    bool needUser = (openType == EOT_SSH || openType == EOT_SFTP);
+    if(!hi.host.isEmpty() && (!needUser || !hi.user.isEmpty())) {
+        QVariantMap entry;
+        entry.insert("openType", openType);
+        entry.insert("protocol", QWoQuickConnectWidget::protocolLabel(openType));
+        entry.insert("host", hi.host);
+        entry.insert("port", hi.port);
+        entry.insert("user", hi.user);
+        QString disp = hi.user.isEmpty()
+            ? QString("[%1] %2:%3").arg(QWoQuickConnectWidget::protocolLabel(openType), hi.host).arg(hi.port)
+            : QString("[%1] %2@%3:%4").arg(QWoQuickConnectWidget::protocolLabel(openType), hi.user, hi.host).arg(hi.port);
+        entry.insert("display", disp);
+        QWoSetting::addQuickConnectHistory(entry);
+
+        QString tempName = QWoSshConf::instance()->registerTempHost(hi);
+        onSessionReadyToConnect(tempName, openType);
+        return;
+    }
+    // Otherwise open Quick Connect dialog pre-populated so user can enter username/auth
+    onQuickConnectWithUri(uri);
 }
 
 void QWoMainWindow::onActionStopSessionTriggered()
@@ -1189,6 +1703,17 @@ void QWoMainWindow::onMenuToolAboutToShow()
 
 void QWoMainWindow::onMenuTabAboutToShow()
 {
+    int tabCount = m_tab->count();
+    QWoShowerWidget *active = activeShowerWidget();
+    if(m_actDuplicateTab) {
+        m_actDuplicateTab->setEnabled(active != nullptr && active->showerType() != QWoShowerWidget::eSessionManager);
+    }
+    if(m_actNextTab) {
+        m_actNextTab->setEnabled(tabCount > 1);
+    }
+    if(m_actPrevTab) {
+        m_actPrevTab->setEnabled(tabCount > 1);
+    }
     int idx = m_tab->currentIndex();
     if(idx < 0) {
         ui->actionTabClose->setEnabled(false);
@@ -1198,7 +1723,6 @@ void QWoMainWindow::onMenuTabAboutToShow()
         ui->actionAllTabClose->setEnabled(false);
         return;
     }
-    int tabCount = m_tab->count();
     ui->actionTabClose->setEnabled(true);
     ui->actionAllTabClose->setEnabled(true);
     ui->actionRightTabClose->setEnabled(idx != tabCount - 1);
@@ -1236,6 +1760,8 @@ void QWoMainWindow::initMenuBar()
     QObject::connect(ui->menuHelp, SIGNAL(aboutToShow()), this, SLOT(onMenuHelpAboutToShow()));
 
     QObject::connect(ui->menuRecent, SIGNAL(aboutToShow()), this, SLOT(onRecentMenuAboutToShow()));
+    QObject::connect(ui->actionQuickConnect, SIGNAL(triggered()), this, SLOT(onActionQuickConnectTriggered()));
+    QObject::connect(ui->actionSessionManagerTab, SIGNAL(triggered()), this, SLOT(onActionSessionManagerTabTriggered()));
     QObject::connect(ui->actionSessionNew, SIGNAL(triggered()), this, SLOT(onActionNewTriggered()));
     QObject::connect(ui->actionOpenRemote, SIGNAL(triggered()), this, SLOT(onActionOpenRemoteTriggered()));
     QObject::connect(ui->actionOpenRemote2, SIGNAL(triggered()), this, SLOT(onActionOpenRemoteTriggered()));
@@ -1296,6 +1822,22 @@ void QWoMainWindow::initMenuBar()
     QObject::connect(ui->actionRightTabClose, SIGNAL(triggered()), this, SLOT(onActionRightTabCloseTriggered()));
     QObject::connect(ui->actionOtherTabClose, SIGNAL(triggered()), this, SLOT(onActionOtherTabCloseTriggered()));
     QObject::connect(ui->actionAllTabClose, SIGNAL(triggered()), this, SLOT(onActionAllTabCloseTriggered()));
+    ui->menuTab->addSeparator();
+    m_actDuplicateTab = ui->menuTab->addAction(QIcon("../private/skins/black/copy.png"), tr("Duplicate Tab (Ctrl+Shift+D)"), this, SLOT(onDuplicateCurrentTab()));
+    m_actNextTab = ui->menuTab->addAction(tr("Next Tab (Ctrl+Tab)"), this, SLOT(onSwitchToNextTab()));
+    m_actPrevTab = ui->menuTab->addAction(tr("Previous Tab (Ctrl+Shift+Tab)"), this, SLOT(onSwitchToPrevTab()));
+
+    // View -> Quick Command Bar & Bottom Quick Buttons submenu
+    ui->menuView->addSeparator();
+    m_actQuickCmdBar = ui->menuView->addAction(tr("Quick Command Bar"));
+    m_actQuickCmdBar->setCheckable(true);
+    m_actQuickCmdBar->setChecked(QWoSetting::value("quickCommandBar/visible", true).toBool());
+    QObject::connect(m_actQuickCmdBar, SIGNAL(triggered(bool)), this, SLOT(onToggleQuickCommandBar(bool)));
+
+    m_viewQuickButtonsMenu = ui->menuView->addMenu(tr("Bottom Quick Buttons"));
+    QObject::connect(m_viewQuickButtonsMenu, &QMenu::aboutToShow, this, [=]() {
+        populateBottomQuickMenu(m_viewQuickButtonsMenu);
+    });
 
     // Tool
     QObject::connect(ui->actionTunnel, SIGNAL(triggered()), this, SLOT(onActionTunnelTriggered()));
@@ -1312,79 +1854,367 @@ void QWoMainWindow::initToolBar()
 {
     QToolBar *tool = ui->mainToolBar;
     tool->setWindowTitle(tr("Toolbar"));
-    {
-        QPushButton *btn = new QPushButton(QIcon("../private/skins/black/history.png"), tr("History"), tool);
-        btn->setFlat(true);
-        btn->setObjectName("btnHistory");
-        QMenu *menu = new QMenu(btn);
-        QObject::connect(menu, SIGNAL(aboutToShow()), this, SLOT(onRecentMenuAboutToShow()));
-        btn->setMenu(menu);
-        tool->addWidget(btn);
-    }
+    tool->setMovable(false);
+    tool->setIconSize(QSize(15, 15));
 
-
-    QPushButton *btn = new QPushButton(QIcon("../private/skins/black/nodes.png"), tr("Open"), tool);
+    // Group 1: Sessions & Quick Connect
+    QPushButton *btn = new QPushButton(QIcon("../private/skins/black/nodes.png"), tr("Sessions"), tool);
     btn->setFlat(true);
     btn->setObjectName("btnOpen");
-
     {
         QKxButtonAssist *btnAssist = new QKxButtonAssist("../private/skins/black/arrowdown.png", btn);
         QObject::connect(btnAssist, SIGNAL(pressed(QToolButton*)), this, SLOT(onButtonAssistClicked(QToolButton*)));
-        QObject::connect(btn, SIGNAL(clicked()), this, SLOT(onOpenRemoteSession()));
+        QObject::connect(btn, SIGNAL(clicked()), this, SLOT(onOpenSessionManagerTab()));
         tool->addWidget(btn);
     }
 
     {
-        QPushButton *btn = new QPushButton(QIcon("../private/skins/black/add2.png"), tr("New"), tool);
-        btn->setFlat(true);
-        QObject::connect(btn, SIGNAL(clicked()), this, SLOT(onNewSession()));
-        tool->addWidget(btn);
-    }
-    {
-        QPushButton *btn = new QPushButton(QIcon("../private/skins/black/layout.png"), tr("List"), tool);
-        btn->setFlat(true);
-        QObject::connect(btn, SIGNAL(clicked()), this, SLOT(onLayout()));
-        tool->addWidget(btn);
+        QPushButton *btnQuick = new QPushButton(QIcon("../private/skins/black/connect.png"), tr("Quick"), tool);
+        btnQuick->setFlat(true);
+        btnQuick->setObjectName("btnQuickConnect");
+        btnQuick->setToolTip(tr("Quick Connect (Alt+Q)"));
+        QKxButtonAssist *quickAssist = new QKxButtonAssist("../private/skins/black/arrowdown.png", btnQuick);
+        QObject::connect(quickAssist, SIGNAL(pressed(QToolButton*)), this, SLOT(onQuickConnectAssistClicked(QToolButton*)));
+        QObject::connect(btnQuick, SIGNAL(clicked()), this, SLOT(onQuickConnect()));
+        tool->addWidget(btnQuick);
     }
 
     {
-        QPushButton *btn = new QPushButton(QIcon("../private/skins/black/merge.png"), tr("Merge"), tool);
-        btn->setFlat(true);
-        QObject::connect(btn, SIGNAL(clicked()), this, SLOT(onTabMergeButtonClicked()));
-        tool->addWidget(btn);
-        m_btnTabMerge = btn;
+        QPushButton *btnNew = new QPushButton(QIcon("../private/skins/black/add2.png"), tr("New"), tool);
+        btnNew->setFlat(true);
+        QObject::connect(btnNew, SIGNAL(clicked()), this, SLOT(onNewSession()));
+        tool->addWidget(btnNew);
     }
 
     {
-        QPushButton *btn = new QPushButton(QIcon("../private/skins/black/js.png"), tr("Playbooks"), tool);
-        btn->setFlat(true);
-        QObject::connect(btn, SIGNAL(clicked()), this, SLOT(onPlaybookButtonClicked()));
-        tool->addWidget(btn);
+        QPushButton *btnHist = new QPushButton(QIcon("../private/skins/black/history.png"), tr("History"), tool);
+        btnHist->setFlat(true);
+        btnHist->setObjectName("btnHistory");
+        QMenu *menu = new QMenu(btnHist);
+        QObject::connect(menu, SIGNAL(aboutToShow()), this, SLOT(onRecentMenuAboutToShow()));
+        btnHist->setMenu(menu);
+        tool->addWidget(btnHist);
+    }
+
+    tool->addSeparator();
+
+    // Group 2: Layout & Split
+    {
+        QPushButton *btnDock = new QPushButton(QIcon("../private/skins/black/layout.png"), tr("List"), tool);
+        btnDock->setFlat(true);
+        btnDock->setToolTip(tr("Toggle Left Session Manager Panel"));
+        QObject::connect(btnDock, SIGNAL(clicked()), this, SLOT(onLayout()));
+        tool->addWidget(btnDock);
     }
 
     {
-        QPushButton *btn = new QPushButton(QIcon("../private/skins/black/magento.png"), tr("Tunnel"), tool);
-        btn->setFlat(true);
-        QObject::connect(btn, SIGNAL(clicked()), this, SLOT(onTunnelButtonClicked()));
-        tool->addWidget(btn);
+        QPushButton *btnMerge = new QPushButton(QIcon("../private/skins/black/merge.png"), tr("Merge"), tool);
+        btnMerge->setFlat(true);
+        QObject::connect(btnMerge, SIGNAL(clicked()), this, SLOT(onTabMergeButtonClicked()));
+        tool->addWidget(btnMerge);
+        m_btnTabMerge = btnMerge;
+    }
+
+    tool->addSeparator();
+
+    // Group 3: Tools
+    {
+        QPushButton *btnTunnel = new QPushButton(QIcon("../private/skins/black/magento.png"), tr("Tunnel"), tool);
+        btnTunnel->setFlat(true);
+        QObject::connect(btnTunnel, SIGNAL(clicked()), this, SLOT(onTunnelButtonClicked()));
+        tool->addWidget(btnTunnel);
     }
 
     {
-        QLineEdit *input = new QKxFilterLineEdit(tool);        
-        input->setMaximumWidth(250);
-        input->setPlaceholderText(tr("Enter keyword to search"));
-        input->setObjectName(tr("filterBox"));
+        QPushButton *btnPlay = new QPushButton(QIcon("../private/skins/black/js.png"), tr("Playbooks"), tool);
+        btnPlay->setFlat(true);
+        QObject::connect(btnPlay, SIGNAL(clicked()), this, SLOT(onPlaybookButtonClicked()));
+        tool->addWidget(btnPlay);
+    }
+
+    // Right-aligned expanding spacer + WindTerm-style Quick URI / Filter Box
+    {
+        QWidget *spacer = new QWidget(tool);
+        spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        spacer->setStyleSheet("background: transparent;");
+        tool->addWidget(spacer);
+
+        QLineEdit *input = new QKxFilterLineEdit(tool);
+        input->setMinimumWidth(240);
+        input->setMaximumWidth(340);
+        input->setPlaceholderText(tr("Quick connect (user@host:port) or search..."));
+        input->setObjectName(QStringLiteral("filterBox"));
         tool->addWidget(input);
         QObject::connect(input, SIGNAL(createArrived(QString)), this, SLOT(onFilterCreateArrived(QString)));
         QObject::connect(input, SIGNAL(editArrived(QString)), this, SLOT(onFilterEditArrived(QString)));
         QObject::connect(input, SIGNAL(targetArrived(QString,int)), this, SLOT(onFilterArrivedArrived(QString,int)));
+        QObject::connect(input, SIGNAL(quickConnectArrived(QString)), this, SLOT(onFilterQuickConnectArrived(QString)));
+    }
+}
+
+void QWoMainWindow::initTabShortcuts()
+{
+    auto bindShortcut = [&](const QKeySequence& seq, const char *slotName) {
+        QShortcut *sc = new QShortcut(seq, this);
+        sc->setContext(Qt::WindowShortcut);
+        QObject::connect(sc, SIGNAL(activated()), this, slotName);
+    };
+
+    // Duplicate Current Tab (Ctrl+Shift+D)
+    bindShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D), SLOT(onDuplicateCurrentTab()));
+
+    // Next / Previous Tab (WindTerm & standard browser/editor shortcuts)
+    bindShortcut(QKeySequence(Qt::CTRL | Qt::Key_Tab), SLOT(onSwitchToNextTab()));
+    bindShortcut(QKeySequence(Qt::CTRL | Qt::Key_PageDown), SLOT(onSwitchToNextTab()));
+    bindShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab), SLOT(onSwitchToPrevTab()));
+    bindShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Backtab), SLOT(onSwitchToPrevTab()));
+    bindShortcut(QKeySequence(Qt::CTRL | Qt::Key_Backtab), SLOT(onSwitchToPrevTab()));
+    bindShortcut(QKeySequence(Qt::CTRL | Qt::Key_PageUp), SLOT(onSwitchToPrevTab()));
+
+    // Direct Tab Switching: Alt+1..8 & Ctrl+1..8 -> Tab 1..8; Alt+9 & Ctrl+9 -> Last Tab
+    for(int i = 0; i < 9; ++i) {
+        int targetIdx = (i == 8) ? -1 : i;
+        QShortcut *scAlt = new QShortcut(QKeySequence(Qt::ALT | (Qt::Key_1 + i)), this);
+        scAlt->setContext(Qt::WindowShortcut);
+        QObject::connect(scAlt, &QShortcut::activated, this, [=]() {
+            onSwitchToTabIndex(targetIdx);
+        });
+
+        QShortcut *scCtrl = new QShortcut(QKeySequence(Qt::CTRL | (Qt::Key_1 + i)), this);
+        scCtrl->setContext(Qt::WindowShortcut);
+        QObject::connect(scCtrl, &QShortcut::activated, this, [=]() {
+            onSwitchToTabIndex(targetIdx);
+        });
     }
 }
 
 void QWoMainWindow::initStatusBar()
 {
-    //QStatusBar *bar = ui->statusBar;
-    setStatusBar(nullptr);
+    QStatusBar *bar = ui->statusBar;
+    if(bar == nullptr) {
+        bar = new QStatusBar(this);
+        setStatusBar(bar);
+    }
+    bar->setObjectName("windStatusBar");
+    bar->setSizeGripEnabled(false);
+    bar->setFixedHeight(25);
+    bar->setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(bar, &QWidget::customContextMenuRequested, this, [=](const QPoint& pos) {
+        QMenu menu(this);
+        populateBottomQuickMenu(&menu);
+        menu.exec(bar->mapToGlobal(pos));
+    });
+
+    auto makeStatusBtn = [&](const QString& iconPath, const QString& text, const QString& tip, bool checkable = false) -> QToolButton* {
+        QToolButton *b = new QToolButton(bar);
+        b->setObjectName("statusBarBtn");
+        b->setToolButtonStyle(text.isEmpty() ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+        if(!iconPath.isEmpty()) {
+            b->setIcon(QIcon(iconPath));
+            b->setIconSize(QSize(13, 13));
+        }
+        b->setText(text);
+        b->setToolTip(tip);
+        b->setCheckable(checkable);
+        b->setFixedHeight(20);
+        return b;
+    };
+
+    m_statusQuickButtons.clear();
+
+    // Left quick buttons: Sessions Panel toggle & Quick Command Bar toggle
+    m_btnStatusDock = makeStatusBtn("../private/skins/black/layout.png", tr("Panel"), tr("Toggle Left Session Manager Panel"), true);
+    m_btnStatusDock->setChecked(true);
+    QObject::connect(m_btnStatusDock, SIGNAL(clicked()), this, SLOT(onLayout()));
+    bar->addWidget(m_btnStatusDock);
+    m_statusQuickButtons["dock"].append(m_btnStatusDock);
+
+    m_btnStatusQuickCmds = makeStatusBtn("../private/skins/black/enter.png", tr("Quick Cmds"), tr("Show / Hide Bottom Quick Command Bar"), true);
+    m_btnStatusQuickCmds->setChecked(QWoSetting::value("quickCommandBar/visible", true).toBool());
+    QObject::connect(m_btnStatusQuickCmds, SIGNAL(toggled(bool)), this, SLOT(onToggleQuickCommandBar(bool)));
+    bar->addWidget(m_btnStatusQuickCmds);
+
+    m_btnStopQuickSeq = makeStatusBtn("../private/skins/black/tabclose.png", tr("Stop Delay"), tr("Cancel running delayed quick command"));
+    m_btnStopQuickSeq->setVisible(false);
+    QObject::connect(m_btnStopQuickSeq, SIGNAL(clicked()), this, SLOT(onCancelQuickCommandSequence()));
+    bar->addWidget(m_btnStopQuickSeq);
+
+    m_lblStatusTab = new QLabel(tr("Ready"), bar);
+    m_lblStatusTab->setObjectName("statusBarInfo");
+    bar->addWidget(m_lblStatusTab, 1);
+
+    // Optional right-side quick buttons (all customizable via Quick Bar menu)
+    auto addPermQuick = [&](const QString& key, const QString& iconPath, const QString& text, const QString& tip, const char *slotName) -> QToolButton* {
+        QToolButton *b = makeStatusBtn(iconPath, text, tip);
+        QObject::connect(b, SIGNAL(clicked()), this, slotName);
+        bar->addPermanentWidget(b);
+        m_statusQuickButtons[key].append(b);
+        return b;
+    };
+
+    addPermQuick("sessions", "../private/skins/black/manage.png", tr("Sessions"), tr("Session Manager Tab (Alt+S)"), SLOT(onOpenSessionManagerTab()));
+    addPermQuick("quick", "../private/skins/black/connect.png", tr("Quick Connect"), tr("Quick Connect (Alt+Q)"), SLOT(onQuickConnect()));
+    addPermQuick("local", "../private/skins/black/console.png", tr("Local Shell"), tr("Open Local Shell (Alt+L)"), SLOT(onOpenLocalSession()));
+    addPermQuick("serial", "../private/skins/black/serialport.png", tr("SerialPort"), tr("Open SerialPort"), SLOT(onOpenSerialPort()));
+    addPermQuick("new", "../private/skins/black/add2.png", tr("New"), tr("New Session (Alt+N)"), SLOT(onNewSession()));
+    addPermQuick("keys", "../private/skins/black/keyset.png", tr("SSH Keys"), tr("SSH Identity Key Manager"), SLOT(onActionSshKeyManageTriggered()));
+    addPermQuick("tunnel", "../private/skins/black/magento.png", tr("Tunnel"), tr("SSH Tunnel / Port Forwarding"), SLOT(onTunnelButtonClicked()));
+    addPermQuick("merge", "../private/skins/black/merge.png", tr("Merge"), tr("Merge Right Tab into Split Pane"), SLOT(onTabMergeButtonClicked()));
+    addPermQuick("playbooks", "../private/skins/black/js.png", tr("Playbooks"), tr("Open Playbooks"), SLOT(onPlaybookButtonClicked()));
+
+    // Optional Prev / Next Tab quick buttons
+    QToolButton *btnPrevTab = makeStatusBtn("../private/skins/black/up.png", tr("Prev"), tr("Previous Tab (Ctrl+Shift+Tab)"));
+    QObject::connect(btnPrevTab, SIGNAL(clicked()), this, SLOT(onSwitchToPrevTab()));
+    bar->addPermanentWidget(btnPrevTab);
+    m_statusQuickButtons["tabnav"].append(btnPrevTab);
+
+    QToolButton *btnNextTab = makeStatusBtn("../private/skins/black/down.png", tr("Next"), tr("Next Tab (Ctrl+Tab)"));
+    QObject::connect(btnNextTab, SIGNAL(clicked()), this, SLOT(onSwitchToNextTab()));
+    bar->addPermanentWidget(btnNextTab);
+    m_statusQuickButtons["tabnav"].append(btnNextTab);
+
+    // Customize Quick Buttons dropdown (always visible so user can toggle any quick button anytime)
+    m_btnStatusQuickConfig = makeStatusBtn("../private/skins/black/setting.png", tr("Quick"), tr("Configure Bottom Quick Buttons"));
+    m_btnStatusQuickConfig->setPopupMode(QToolButton::InstantPopup);
+    QMenu *quickCfgMenu = new QMenu(m_btnStatusQuickConfig);
+    QObject::connect(quickCfgMenu, &QMenu::aboutToShow, this, [=]() {
+        populateBottomQuickMenu(quickCfgMenu);
+    });
+    m_btnStatusQuickConfig->setMenu(quickCfgMenu);
+    bar->addPermanentWidget(m_btnStatusQuickConfig);
+
+    m_lblStatusCount = new QLabel(bar);
+    m_lblStatusCount->setObjectName("statusBarCount");
+    bar->addPermanentWidget(m_lblStatusCount);
+
+    QObject::connect(QWoSshConf::instance(), &QWoSshConf::dataReset, this, [=]() {
+        updateStatusBarInfo();
+    });
+
+    applyBottomQuickButtonsVisibility();
+    updateStatusBarInfo();
+}
+
+void QWoMainWindow::populateBottomQuickMenu(QMenu *menu)
+{
+    if(menu == nullptr) {
+        return;
+    }
+    menu->clear();
+
+    bool initialized = QWoSetting::value("statusBar/quickButtonsInitialized", false).toBool();
+    QStringList defaultKeys = QStringList() << "dock" << "sessions" << "quick" << "local";
+    QStringList enabledKeys = initialized
+        ? QWoSetting::value("statusBar/quickButtons", defaultKeys).toStringList()
+        : defaultKeys;
+    bool showAllGroup = QWoSetting::value("statusBar/showQuickBar", true).toBool();
+
+    QAction *actMaster = menu->addAction(tr("Show Quick Buttons"));
+    actMaster->setCheckable(true);
+    actMaster->setChecked(showAllGroup);
+    QObject::connect(actMaster, &QAction::triggered, this, [=](bool checked) {
+        QWoSetting::setValue("statusBar/showQuickBar", checked);
+        applyBottomQuickButtonsVisibility();
+    });
+
+    menu->addSeparator();
+
+    struct QuickBtnDef {
+        const char *key;
+        const char *label;
+        const char *icon;
+    };
+    const QuickBtnDef defs[] = {
+        { "dock",      "Sessions Panel",     "../private/skins/black/layout.png" },
+        { "sessions",  "Session Manager",    "../private/skins/black/manage.png" },
+        { "quick",     "Quick Connect",      "../private/skins/black/connect.png" },
+        { "local",     "Local Shell",        "../private/skins/black/console.png" },
+        { "serial",    "SerialPort",         "../private/skins/black/serialport.png" },
+        { "new",       "New Session",        "../private/skins/black/add2.png" },
+        { "keys",      "SSH Keys",           "../private/skins/black/keyset.png" },
+        { "tunnel",    "Tunnel",             "../private/skins/black/magento.png" },
+        { "merge",     "Merge Tab",          "../private/skins/black/merge.png" },
+        { "playbooks", "Playbooks",          "../private/skins/black/js.png" },
+        { "tabnav",    "Prev / Next Tab",    "../private/skins/black/nodes.png" }
+    };
+
+    for(int i = 0; i < static_cast<int>(sizeof(defs) / sizeof(defs[0])); ++i) {
+        QString key = QString::fromLatin1(defs[i].key);
+        QAction *act = menu->addAction(QIcon(defs[i].icon), tr(defs[i].label));
+        act->setCheckable(true);
+        act->setChecked(enabledKeys.contains(key));
+        act->setEnabled(showAllGroup);
+        QObject::connect(act, &QAction::triggered, this, [=](bool checked) {
+            QStringList cur = QWoSetting::value("statusBar/quickButtonsInitialized", false).toBool()
+                ? QWoSetting::value("statusBar/quickButtons", defaultKeys).toStringList()
+                : defaultKeys;
+            if(checked) {
+                if(!cur.contains(key)) {
+                    cur.append(key);
+                }
+            }else{
+                cur.removeAll(key);
+            }
+            QWoSetting::setValue("statusBar/quickButtonsInitialized", true);
+            QWoSetting::setValue("statusBar/quickButtons", cur);
+            applyBottomQuickButtonsVisibility();
+        });
+    }
+
+    menu->addSeparator();
+    menu->addAction(tr("Show All Buttons"), this, [=]() {
+        QStringList allKeys;
+        for(int i = 0; i < static_cast<int>(sizeof(defs) / sizeof(defs[0])); ++i) {
+            allKeys.append(QString::fromLatin1(defs[i].key));
+        }
+        QWoSetting::setValue("statusBar/showQuickBar", true);
+        QWoSetting::setValue("statusBar/quickButtonsInitialized", true);
+        QWoSetting::setValue("statusBar/quickButtons", allKeys);
+        applyBottomQuickButtonsVisibility();
+    });
+    menu->addAction(tr("Reset to Default"), this, [=]() {
+        QWoSetting::setValue("statusBar/showQuickBar", true);
+        QWoSetting::setValue("statusBar/quickButtonsInitialized", true);
+        QWoSetting::setValue("statusBar/quickButtons", defaultKeys);
+        applyBottomQuickButtonsVisibility();
+    });
+}
+
+void QWoMainWindow::applyBottomQuickButtonsVisibility()
+{
+    bool showAllGroup = QWoSetting::value("statusBar/showQuickBar", true).toBool();
+    bool initialized = QWoSetting::value("statusBar/quickButtonsInitialized", false).toBool();
+    QStringList defaultKeys = QStringList() << "dock" << "sessions" << "quick" << "local";
+    QStringList enabledKeys = initialized
+        ? QWoSetting::value("statusBar/quickButtons", defaultKeys).toStringList()
+        : defaultKeys;
+
+    for(auto it = m_statusQuickButtons.begin(); it != m_statusQuickButtons.end(); ++it) {
+        bool vis = showAllGroup && enabledKeys.contains(it.key());
+        const QList<QPointer<QToolButton>> &btns = it.value();
+        for(int i = 0; i < btns.size(); ++i) {
+            if(btns.at(i)) {
+                btns.at(i)->setVisible(vis);
+            }
+        }
+    }
+}
+
+void QWoMainWindow::updateStatusBarInfo()
+{
+    if(m_lblStatusTab) {
+        int idx = m_tab ? m_tab->currentIndex() : -1;
+        if(idx >= 0 && m_tab) {
+            m_lblStatusTab->setText(QStringLiteral("  ") + m_tab->tabText(idx));
+        }else{
+            m_lblStatusTab->setText(QStringLiteral("  ") + tr("No active tab  •  Alt+S Sessions  |  Alt+Q Quick Connect"));
+        }
+    }
+    if(m_lblStatusCount) {
+        int active = m_shower ? m_shower->activeSessionTargets().size() : 0;
+        int total = QWoSshConf::instance()->hostCount();
+        m_lblStatusCount->setText(tr("Active: %1  |  Saved: %2  ").arg(active).arg(total));
+    }
 }
 
 void QWoMainWindow::restoreLastState()
@@ -1392,14 +2222,23 @@ void QWoMainWindow::restoreLastState()
     QByteArray geom = QWoSetting::value("mainwindow/geometry").toByteArray();
     if(!geom.isEmpty()) {
         restoreGeometry(geom);
+    }else{
+        resize(1280, 780);
     }
 
     QByteArray buf = QWoSetting::value("mainwindow/lastLayout").toByteArray();
     if(!buf.isEmpty()) {
         restoreState(buf);
+    }else if(m_sessionDock) {
+        m_sessionDock->setVisible(true);
+        resizeDocks(QList<QDockWidget*>() << m_sessionDock, QList<int>() << 265, Qt::Horizontal);
     }
 
     m_sessionDock->setFloating(false);
+    if(m_btnStatusDock) {
+        m_btnStatusDock->setChecked(m_sessionDock->isVisible());
+    }
+    updateStatusBarInfo();
 }
 
 void QWoMainWindow::saveLastState()

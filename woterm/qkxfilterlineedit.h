@@ -26,6 +26,7 @@ signals:
     void editArrived(const QString& name);
     void targetArrived(const QString& name, int type);
     void createArrived(const QString& name);
+    void quickConnectArrived(const QString& uri);
 private slots:
     void onListViewItemClicked(const QString& name, int type);
     void onAssistButtonClicked(int idx);

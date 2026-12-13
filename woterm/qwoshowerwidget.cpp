@@ -39,6 +39,14 @@ void QWoShowerWidget::setLastFocusWidget(QWidget *w)
 
 bool QWoShowerWidget::handleCustomProperties()
 {
+    if(QWoSshConf::instance()->isTempHost(m_target)) {
+        HostInfo hi = QWoSshConf::instance()->find(m_target);
+        QWoSessionProperty dlg(this);
+        QObject::connect(&dlg, SIGNAL(readyToConnect(QString,int)), QWoMainWindow::instance(), SLOT(onSessionReadyToConnect(QString,int)));
+        dlg.setHostInfo(hi, true);
+        int ret = dlg.exec();
+        return ret == QWoSessionProperty::Save || ret == QWoSessionProperty::Connect;
+    }
     if(!QWoSshConf::instance()->exists(m_target)){
         QKxMessageBox::warning(this, tr("Error"), tr("can't find the session, maybe it had been delete ago"));
         return false;

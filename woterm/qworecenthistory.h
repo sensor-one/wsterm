@@ -19,13 +19,22 @@ class QWoRecentHistory : public QObject
 {
     Q_OBJECT
 public:
+    struct RecentHistoryData {
+        QString name;
+        int timeLast;
+        int type;
+    };
+public:
     explicit QWoRecentHistory(QObject *parent = nullptr);
     void update(const QString& name, int type);
     void remove(const QString& name);
     void buildMenu(QMenu *menu);
+    QList<RecentHistoryData> recentList() const;
+    void clearAll();
 
 signals:
     void readyToConnect(const QString&, int);
+    void historyChanged();
 private slots:
     void onClearAll();
     void onMenuTriggered();
@@ -34,11 +43,6 @@ private:
     void save();
     Q_INVOKABLE void init();
 private:
-    struct RecentHistoryData {
-        QString name;
-        int timeLast;
-        int type;
-    };
     QList<RecentHistoryData> m_recents;
 };
 

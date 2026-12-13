@@ -15,6 +15,7 @@
 #include <QDialog>
 #include <QMap>
 #include <QPointer>
+#include "qwoglobal.h"
 
 namespace Ui {
 class QWoSessionProperty;
@@ -34,7 +35,9 @@ public:
     explicit QWoSessionProperty(QWidget *parent = 0);
     ~QWoSessionProperty();
     bool setSession(const QString& name);
+    void setHostInfo(const HostInfo& hi, bool isNew = true);
     void setName(const QString& name);
+    void setGroup(const QString& group);
     void setHostPort(const QString& hp);
     QString lastSaveName() const;
 signals:

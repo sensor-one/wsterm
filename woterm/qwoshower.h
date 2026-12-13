@@ -16,6 +16,7 @@
 #include <QIcon>
 #include <QList>
 #include <QMap>
+#include <QHash>
 
 class QTabBar;
 class QWoTermWidget;
@@ -24,6 +25,8 @@ class QWoShowerWidget;
 class QWoUsageWidget;
 class QMenu;
 class QWoFloatWindow;
+class QWoSessionManagerTab;
+class QWoRecentHistory;
 
 #define TAB_TYPE_NAME ("tabtype")
 #define TAB_TARGET_IMPL ("tabimpl")
@@ -50,12 +53,19 @@ private:
         ELT_VNC = 7,
         ELT_SERIALPORT = 8,
         ELT_PLAYBOOK = 9,
-        ELT_SCRIPT
-
+        ELT_SCRIPT,
+        ELT_SESSION_MANAGER
     };
 public:
     explicit QWoShower(QTabBar *tab, QWidget *parent=nullptr);
     virtual ~QWoShower();
+    bool openSessionManagerTab(bool focusQuickConnect = false);
+    QWoSessionManagerTab *sessionManagerTab() const;
+    void bindRecentHistory(QWoRecentHistory *recent);
+    QStringList activeSessionTargets() const;
+    bool activateTabByTarget(const QString& target);
+    bool openTargetsInDifferentTabs(const QStringList& targets);
+    bool openTargetsInSameTab(const QStringList& targets);
     bool openPlayBook(const QString& name, const QString& path);
     bool openLocalShell();
     void attachLocalShell(QWoTermWidget* term, int idx);
@@ -81,12 +91,18 @@ public:
     void closeLeftTabs(int idx);
     void closeRightTabs(int idx);
     void closeAllTabs();
+    bool duplicateTab(int idx);
+    bool duplicateCurrentTab();
+    bool duplicateSession(QWoShowerWidget *impl);
     //
 
     Q_INVOKABLE void mergeFromRightTab();
+    Q_INVOKABLE void mergeFromRightTabFor(QWoShowerWidget *targetImpl);
     Q_INVOKABLE void seperateToRightTab();
+    Q_INVOKABLE void seperateToRightTabFor(QWoShowerWidget *targetImpl);
     Q_INVOKABLE bool restoreSession(QWoShowerWidget *impl);
     Q_INVOKABLE void floatSession(QWoShowerWidget *impl, bool full);
+    void detachAndCloseWidget(QWoShowerWidget *target);
 
     Q_INVOKABLE static void forceToCloseTopLevelWidget(QWidget *child);
 
@@ -94,7 +110,9 @@ public:
 signals:
     void tabEmpty();
     void openSessionManage();
+    void openQuickConnectRequested();
     void floatChanged(QWoShowerWidget *shower, bool bFloat);
+    void activeTargetsChanged(const QStringList& targets);
 
 protected:
     virtual void resizeEvent(QResizeEvent *event);
@@ -102,6 +120,7 @@ protected:
 
     void paintEvent(QPaintEvent *event);
     bool eventFilter(QObject *obj, QEvent *ev);
+    void mouseDoubleClickEvent(QMouseEvent *event) override;
 
 
 private:
@@ -117,15 +136,25 @@ private slots:
     void onCloseThisTabSession();
     void onCloseOtherTabSession();
     void onNewTheSameSession();
+    void onOpenSftpForTabSession();
     void onCopyTabSessionAddress();
     void onEditThisTabSession();
+    void onSaveTempTabSession();
     void onFloatThisTabSession();
     void onCleanNilFloatWindow();
     void onTabContextMenu(QMouseEvent *ev);
     void onOpenRemoteSession();
     void onOpenLocalSession();
+    void onOpenSerialPortSession();
+    void onOpenQuickConnect();
 
 private:
+    void notifyActiveTargetsChanged();
+    bool isTargetReferencedElsewhere(const QString& target, QWidget *exclude = nullptr) const;
+    bool openHostByTarget(const QString& target);
+
+private:
+    QIcon m_manageico;
     QIcon m_bookico;
     QIcon m_jsico;
     QIcon m_ptyico;
@@ -145,4 +174,8 @@ private:
 
     bool m_tabDragAway;
     QPointer<QWoShowerWidget> m_tabDragWidget;
+    QPointer<QWoSessionManagerTab> m_sessionManagerTab;
+    QObject *m_sessionManagerRaw;
+    QHash<QObject*, QString> m_widgetTargets;
+    QPointer<QWoRecentHistory> m_recentHistory;
 };

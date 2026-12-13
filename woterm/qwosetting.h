@@ -156,6 +156,21 @@ public:
     static bool allowSftpToOpenFile();
     static void setAllowSftpToOpenFile(bool on);
 
+    // WindTerm-aligned session favorites & quick connect settings
+    static QStringList favoriteSessions();
+    static void setFavoriteSessions(const QStringList& names);
+    static bool isFavoriteSession(const QString& name);
+    static void toggleFavoriteSession(const QString& name);
+
+    static QVariantList quickConnectHistory();
+    static void addQuickConnectHistory(const QVariantMap& entry);
+    static void clearQuickConnectHistory();
+    static bool quickConnectSaveByDefault();
+    static void setQuickConnectSaveByDefault(bool on);
+
+    static bool showSessionManagerOnStartup();
+    static void setShowSessionManagerOnStartup(bool on);
+
 };
 
 #endif

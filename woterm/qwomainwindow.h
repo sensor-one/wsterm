@@ -12,12 +12,14 @@
 #pragma once
 
 #include "qwoglobal.h"
+#include "qwoquickcommandbar.h"
 
 #include <QMainWindow>
 #include <QPointer>
 #include <QDockWidget>
 
 class QMenuBar;
+class QMenu;
 class QVBoxLayout;
 class QTabBar;
 class QToolBar;
@@ -27,9 +29,11 @@ class QWoCommandHistoryForm;
 class QToolButton;
 class QWoRecentHistory;
 class QPushButton;
+class QLabel;
 class QWoTunnelDialog;
 class QWoShowerWidget;
 class QWoTermWidget;
+class QWoQuickCommandBar;
 
 namespace Ui {
 class QWoMainWindow;
@@ -51,6 +55,10 @@ protected:
     void closeEvent(QCloseEvent *event);
 private slots:
     void onNewSession();
+    void onQuickConnect();
+    void onQuickConnectWithUri(const QString& uri);
+    void onQuickConnectWithProtocol(int openType);
+    void onOpenSessionManagerTab();
     void onJavascriptRunner();
     void onOpenRemoteSession();
     void onOpenLocalSession();
@@ -58,9 +66,14 @@ private slots:
     void onLayout();
     void onEditConfig();    
     void onSessionReadyToConnect(const QString& target, int type);
+    void onSessionsReadyToConnect(const QStringList& targets, bool samePage);
+    void onActivateSessionTab(const QString& target);
+    void onActiveTargetsChanged(const QStringList& targets);
     void onAppStart();
     void onShouldAppExit();
     void onButtonAssistClicked(QToolButton *btn);
+    void onQuickConnectAssistClicked(QToolButton *btn);
+    void onNewTabMenuAboutToShow();
 
     void onRecentMenuAboutToShow();
 
@@ -69,6 +82,15 @@ private slots:
     void onTabMergeButtonClicked();
     void onTabSeperateButtonClicked();    
     void onTabCurrentChanged(int idx);
+    void onSwitchToNextTab();
+    void onSwitchToPrevTab();
+    void onSwitchToTabIndex(int index);
+    void onDuplicateCurrentTab();
+    void onSendQuickCommand(const QByteArray& payload, bool sendToAllPanes);
+    void onSendQuickCommandSequence(const QString& label, const QList<QuickCommandStep>& steps, bool sendToAllPanes);
+    void onCancelQuickCommandSequence();
+    void onRunNextQuickCommandStep(quint64 token);
+    void onToggleQuickCommandBar(bool visible);
 
     void onPlaybookButtonClicked();
     void onPlaybookAssistButtonClicked(QToolButton* btn);
@@ -78,6 +100,8 @@ private slots:
 
 private slots:
     void onActionNewTriggered();
+    void onActionQuickConnectTriggered();
+    void onActionSessionManagerTabTriggered();
     void onActionOpenRemoteTriggered();
     void onActionOpenLocalTriggered();
     void onActionOpenSerialportTriggered();
@@ -107,6 +131,7 @@ private slots:
     void onFilterArrivedArrived(const QString& name, int type);
     void onFilterCreateArrived(const QString& name);
     void onFilterEditArrived(const QString& name);
+    void onFilterQuickConnectArrived(const QString& uri);
 
 
     // file
@@ -161,6 +186,10 @@ private:
     void initMenuBar();
     void initToolBar();
     void initStatusBar();
+    void initTabShortcuts();
+    void populateBottomQuickMenu(QMenu *menu);
+    void applyBottomQuickButtonsVisibility();
+    void updateStatusBarInfo();
     void restoreLastState();
     void saveLastState();
 
@@ -175,10 +204,31 @@ private:
 private:
     Ui::QWoMainWindow *ui;
     QPointer<QTabBar> m_tab;
+    QPointer<QToolButton> m_btnNewTab;
+    QPointer<QMenu> m_newTabMenu;
     QPointer<QWoSessionList> m_sessions;
     QPointer<QDockWidget> m_sessionDock;
     QPointer<QWoShower> m_shower;
     QPointer<QWoRecentHistory> m_recent;
     QPointer<QPushButton> m_btnTabMerge;
     QPointer<QWoTunnelDialog> m_dlgTunnel;
+    QPointer<QToolButton> m_btnStatusDock;
+    QPointer<QToolButton> m_btnStatusQuickCmds;
+    QPointer<QToolButton> m_btnStopQuickSeq;
+    QPointer<QToolButton> m_btnStatusQuickConfig;
+    QPointer<QMenu> m_viewQuickButtonsMenu;
+    QPointer<QAction> m_actQuickCmdBar;
+    QPointer<QAction> m_actDuplicateTab;
+    QPointer<QAction> m_actNextTab;
+    QPointer<QAction> m_actPrevTab;
+    QPointer<QWoQuickCommandBar> m_quickCmdBar;
+    QMap<QString, QList<QPointer<QToolButton>>> m_statusQuickButtons;
+    QPointer<QLabel> m_lblStatusTab;
+    QPointer<QLabel> m_lblStatusCount;
+    quint64 m_quickSeqToken;
+    QString m_quickSeqLabel;
+    QList<QuickCommandStep> m_quickSeqSteps;
+    int m_quickSeqIndex;
+    QPointer<QWoShowerWidget> m_quickSeqOwner;
+    QList<QPointer<QWoTermWidget>> m_quickSeqTargets;
 };

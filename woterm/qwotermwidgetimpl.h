@@ -88,5 +88,6 @@ protected:
     QPointer<QMenu> m_menu;
 
     QPointer<QWoUnionInputItem> m_input;
+    bool m_closing;
 
 };

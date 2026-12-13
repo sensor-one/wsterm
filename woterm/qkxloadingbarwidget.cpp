@@ -13,6 +13,7 @@
 
 #include <QTimer>
 #include <QPainter>
+#include <QPainterPath>
 
 QKxLoadingBarWidget::QKxLoadingBarWidget(const QColor& clr, QWidget *parent)
     : QWidget(parent)

@@ -16,6 +16,7 @@
 #include "qkxfilterlistview.h"
 #include "qkxbuttonassist.h"
 #include "qwosshconf.h"
+#include "qwoquickconnectwidget.h"
 
 #include <QKeyEvent>
 #include <QListView>
@@ -76,10 +77,13 @@ void QKxFilterLineEdit::onAssistButtonClicked(int idx)
 
 void QKxFilterLineEdit::onAssistReturnPressed()
 {
+    QString raw = text().trimmed();
+    if(raw.isEmpty()) {
+        return;
+    }
     if(!m_listView->isVisible()) {
-        QString name = text();
-        if(QWoSshConf::instance()->exists(name)) {
-            const HostInfo& hi = QWoSshConf::instance()->find(name);
+        if(QWoSshConf::instance()->exists(raw)) {
+            const HostInfo& hi = QWoSshConf::instance()->find(raw);
             if(hi.type == SshWithSftp) {
                 emit targetArrived(hi.name, EOT_SSH);
             }else if(hi.type == SftpOnly) {
@@ -94,13 +98,26 @@ void QKxFilterLineEdit::onAssistReturnPressed()
                 emit targetArrived(hi.name, EOT_VNC);
             }
         }else{
-            emit createArrived(text());
+            HostInfo parsed;
+            int openType = EOT_SSH;
+            if(QWoQuickConnectWidget::parseQuickUri(raw, parsed, openType)) {
+                emit quickConnectArrived(raw);
+            }else{
+                emit createArrived(raw);
+            }
         }
         return;
     }
     QModelIndex idx = m_listView->listView()->currentIndex();
     if(!idx.isValid()) {
-        emit createArrived(text());
+        m_listView->hide();
+        HostInfo parsed;
+        int openType = EOT_SSH;
+        if(QWoQuickConnectWidget::parseQuickUri(raw, parsed, openType)) {
+            emit quickConnectArrived(raw);
+        }else{
+            emit createArrived(raw);
+        }
         return;
     }
     const HostInfo& hi = idx.data(ROLE_HOSTINFO).value<HostInfo>();

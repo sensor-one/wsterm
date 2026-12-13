@@ -13,18 +13,28 @@
 
 #include <QWidget>
 #include <QPointer>
+#include <QSet>
+#include <QModelIndex>
 #include "qwoglobal.h"
 
 class QLineEdit;
 class QListWidget;
+class QListWidgetItem;
 class QPushButton;
+class QToolButton;
+class QComboBox;
+class QTabWidget;
 class QWoHostListModel;
 class QWoHostTreeModel;
 class QWoSortFilterProxyModel;
 class QWoTreeView;
+class QWoRecentHistory;
 class QMenu;
+class QAction;
 class QPlainTextEdit;
 class QAbstractItemModel;
+class QContextMenuEvent;
+class QKeyEvent;
 
 class QWoSessionList : public QWidget
 {
@@ -32,20 +42,36 @@ class QWoSessionList : public QWidget
 public:
     explicit QWoSessionList(QWidget *parent=nullptr);
     virtual ~QWoSessionList();
+
+    void bindRecentHistory(QWoRecentHistory *recent);
+    void setActiveTargets(const QStringList& targets);
+
 signals:
     void aboutToClose(QCloseEvent* event);
-    void readyToConnect(const QString& target,int type);
+    void readyToConnect(const QString& target, int type);
+    void readyToConnectBatch(const QStringList& targets, bool samePage);
+    void openQuickConnectRequested(const QString& initialUri);
+    void openLocalShellRequested();
+    void openSerialPortRequested();
+    void activateSessionTabRequested(const QString& target);
+
 private:
-    void init();
+    void buildUi();
     void refreshList();
+    void rebuildFavoritesList();
+    void rebuildRecentList();
     void tryToConnect(const HostInfo& hi);
+    QList<HostInfo> selectedHosts() const;
+    QString currentSelectedGroup() const;
+
 private slots:
     void onReloadSessionList();
     void onEditTextChanged(const QString& txt);
+    void onProtocolFilterChanged(int idx);
+    void onSubTabChanged(int idx);
     void onListItemDoubleClicked(const QModelIndex& item);
     void onListCurrentItemChanged(const QModelIndex& item);
     void onListReturnKeyPressed();
-    void onTimeout();
     void onEditReturnPressed();
     void onListViewItemOpenSsh();
     void onListViewItemOpenSftp();
@@ -57,36 +83,65 @@ private slots:
     void onListViewItemReload();
     void onListViewItemModify();
     void onListViewItemAdd();
+    void onListViewItemAddGroup();
     void onListViewItemCopy();
+    void onListViewItemCopyAddress();
     void onListViewItemDelete();
+    void onListViewItemToggleFavorite();
+    void onListViewItemOpenDifferentTabs();
+    void onListViewItemOpenSameTabSplit();
+    void onListViewItemActivateTab();
     void onListViewGroupLayout();
+    void onExpandAllClicked();
+    void onCollapseAllClicked();
+    void onQuickConnectButtonClicked();
+    void onToggleDetailsClicked(bool checked);
+
+    void onFavoriteItemDoubleClicked(QListWidgetItem *item);
+    void onFavoriteContextMenu(const QPoint& pos);
+    void onRecentItemDoubleClicked(QListWidgetItem *item);
+    void onRecentContextMenu(const QPoint& pos);
+    void onClearRecentClicked();
+    void onDataReset();
+    void onRecentHistoryChanged();
 
 private:
     bool handleListViewContextMenu(QContextMenuEvent *ev);
-    bool handleListViewMouseButtonPress(QMouseEvent *ev);
     void tryToRestoreSessionsExpandState();
     Q_INVOKABLE void restoreSessionsExpandState();
-    Q_INVOKABLE void saveSessionsExpandState();    
+    Q_INVOKABLE void saveSessionsExpandState();
     void handleFilterInputKeyEvent(QKeyEvent *ke);
     Q_INVOKABLE void sessionEditLater(const QString& sessionName);
     Q_INVOKABLE void scrollToSession(const QString& sessionName);
-private:
-    void closeEvent(QCloseEvent *event);
-    bool eventFilter(QObject *obj, QEvent *ev);
 
+protected:
+    void closeEvent(QCloseEvent *event) override;
+    bool eventFilter(QObject *obj, QEvent *ev) override;
+
+private:
     QModelIndex first();
     QModelIndex next(const QModelIndex& idx);
     QModelIndex prev(const QModelIndex& idx);
+
 private:
     QPointer<QWoHostListModel> m_listModel;
     QPointer<QWoHostTreeModel> m_treeModel;
     QPointer<QAbstractItemModel> m_model;
-    QPointer<QPushButton> m_btnModel;
     QPointer<QWoSortFilterProxyModel> m_proxyModel;
+    QPointer<QWoRecentHistory> m_recentHistory;
+
+    QPointer<QToolButton> m_btnModel;
+    QPointer<QToolButton> m_btnExpand;
+    QPointer<QToolButton> m_btnCollapse;
+    QPointer<QToolButton> m_btnDetailsToggle;
+    QPointer<QTabWidget> m_tabWidget;
+    QPointer<QComboBox> m_comboProtocol;
     QPointer<QLineEdit> m_input;
     QPointer<QWoTreeView> m_tree;
+    QPointer<QListWidget> m_favList;
+    QPointer<QListWidget> m_recentList;
     QPointer<QPlainTextEdit> m_info;
-    int m_countLeft;
     QPointer<QMenu> m_menu;
-    QPointer<QAction> m_itemOpen;
+
+    QSet<QString> m_activeTargets;
 };

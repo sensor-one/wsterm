@@ -49,6 +49,7 @@ public:
     Q_INVOKABLE void qmlClear();
     bool removeServerByGroup(const QString& name);
     bool renameServerGroup(const QString& nameNew, const QString& nameOld);
+    bool moveServerToGroup(const QString& name, const QString& groupName);
     bool modify(const HostInfo& hi);
     bool append(const HostInfo& hi);
     bool modifyOrAppend(const HostInfo& hi);
@@ -62,6 +63,11 @@ public:
 
     void resetAllProperty(const QString& v);
     Q_INVOKABLE bool exists(const QString& name) const;
+    bool existsAny(const QString& name) const;
+    QString registerTempHost(const HostInfo& hi);
+    bool isTempHost(const QString& name) const;
+    void removeTempHost(const QString& name);
+    bool promoteTempHost(const QString& tempName, const HostInfo& savedInfo);
     void updatePassword(const QString& name, const QString& password);
 
     QList<HostInfo> hostList(EHostType type = All) const;
@@ -97,6 +103,7 @@ private:
     QString m_dbFile;
     bool m_bInit;
     QHash<QString, HostInfo> m_hosts;
+    QHash<QString, HostInfo> m_tempHosts;
     QList<GroupInfo> m_groups;
     QPointer<QTimer> m_timer;
 };

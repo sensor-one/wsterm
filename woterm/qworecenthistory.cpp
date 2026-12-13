@@ -47,6 +47,7 @@ void QWoRecentHistory::update(const QString &name, int type)
         m_recents.removeLast();
     }
     save();
+    emit historyChanged();
 }
 
 void QWoRecentHistory::remove(const QString &name)
@@ -60,6 +61,7 @@ void QWoRecentHistory::remove(const QString &name)
         }
     }
     save();
+    emit historyChanged();
 }
 
 void QWoRecentHistory::buildMenu(QMenu *menu)
@@ -92,10 +94,21 @@ void QWoRecentHistory::buildMenu(QMenu *menu)
     }
 }
 
+QList<QWoRecentHistory::RecentHistoryData> QWoRecentHistory::recentList() const
+{
+    return m_recents;
+}
+
+void QWoRecentHistory::clearAll()
+{
+    onClearAll();
+}
+
 void QWoRecentHistory::onClearAll()
 {
     m_recents.clear();
     save();
+    emit historyChanged();
 }
 
 void QWoRecentHistory::onMenuTriggered()
@@ -115,6 +128,7 @@ void QWoRecentHistory::onServerRemove(const QString &name)
     if(it != m_recents.end()) {
         m_recents.erase(it);
         save();
+        emit historyChanged();
     }
 }
 
@@ -153,4 +167,5 @@ void QWoRecentHistory::init()
     for(int i = 0; i < nameDels.length(); i++) {
         remove(nameDels.at(i));
     }
+    emit historyChanged();
 }

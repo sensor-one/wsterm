@@ -28,7 +28,8 @@ public:
         eSftp,
         eSerialport, //
         eVnc,
-        ePlaybook
+        ePlaybook,
+        eSessionManager
     };
 
     enum ESessionState {
