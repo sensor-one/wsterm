@@ -2223,6 +2223,12 @@ void QKxTermItem::handleKeyEvent(QKeyEvent *ev)
 
     if(op == QKxKeyTranslator::ENotDefined) {
         Qt::KeyboardModifiers cleanMod = modifiers & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+#if !defined(Q_OS_MAC)
+        if(key == Qt::Key_V && cleanMod == Qt::ControlModifier) {
+            tryToPaste();
+            return;
+        }
+#endif
         if(key == Qt::Key_Backspace && m_backspaceMode != EBM_Keytab) {
             if(cleanMod == Qt::NoModifier || cleanMod == Qt::AltModifier) {
                 if(m_backspaceMode == EBM_AsciiDel) {

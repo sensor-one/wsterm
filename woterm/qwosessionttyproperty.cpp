@@ -585,14 +585,12 @@ void QWoSessionTTYProperty::setCustom(const QVariantMap &_mdata)
         ui->chkDragToInput->setChecked(checked);
     }
     {
-        bool hasNewCopyPaste = mdata.contains("rkeyDirectPaste");
-        bool checked = hasNewCopyPaste ? mdata.value("selectCopy", true).toBool() : true;
+        bool hasCopyPasteV2 = mdata.contains("copyPasteV2");
+        bool checked = hasCopyPasteV2 ? mdata.value("selectCopy", true).toBool() : true;
         ui->chkSelectToCopy->setChecked(checked);
-        bool rkeyCopy = mdata.value("rkeyCopy", false).toBool();
-        bool rkeyPaste = hasNewCopyPaste ? mdata.value("rkeyPaste", false).toBool() : false;
-        bool rkeyDirectPaste = hasNewCopyPaste
-                ? mdata.value("rkeyDirectPaste", false).toBool()
-                : (!rkeyCopy);
+        bool rkeyCopy = hasCopyPasteV2 ? mdata.value("rkeyCopy", false).toBool() : false;
+        bool rkeyPaste = hasCopyPasteV2 ? mdata.value("rkeyPaste", false).toBool() : false;
+        bool rkeyDirectPaste = hasCopyPasteV2 ? mdata.value("rkeyDirectPaste", false).toBool() : false;
         ui->chkRKeyCopy->setChecked(rkeyCopy);
         ui->chkRKeyCopyPaste->setChecked(rkeyPaste);
         if(m_chkRKeyDirectPaste) {
@@ -1037,6 +1035,7 @@ QVariantMap QWoSessionTTYProperty::save()
     mvar.insert("rkeyCopy", ui->chkRKeyCopy->isChecked());
     mvar.insert("rkeyPaste", ui->chkRKeyCopyPaste->isChecked());
     mvar.insert("rkeyDirectPaste", m_chkRKeyDirectPaste ? m_chkRKeyDirectPaste->isChecked() : false);
+    mvar.insert("copyPasteV2", true);
     mvar.insert("dragPaste", ui->chkDragCopyPaste->isChecked());
     mvar.insert("dragInput", ui->chkDragToInput->isChecked());
     mvar.insert("selectCopy", ui->chkSelectToCopy->isChecked());
@@ -1109,18 +1108,16 @@ void QWoSessionTTYProperty::initDefault()
         ui->chkDragToInput->setChecked(checked);
     }    
     {
-        bool hasNewCopyPaste = mdata.contains("rkeyDirectPaste");
-        bool rkeyCopy = mdata.value("rkeyCopy", false).toBool();
-        bool rkeyPaste = hasNewCopyPaste ? mdata.value("rkeyPaste", false).toBool() : false;
-        bool rkeyDirectPaste = hasNewCopyPaste
-                ? mdata.value("rkeyDirectPaste", false).toBool()
-                : (!rkeyCopy);
+        bool hasCopyPasteV2 = mdata.contains("copyPasteV2");
+        bool rkeyCopy = hasCopyPasteV2 ? mdata.value("rkeyCopy", false).toBool() : false;
+        bool rkeyPaste = hasCopyPasteV2 ? mdata.value("rkeyPaste", false).toBool() : false;
+        bool rkeyDirectPaste = hasCopyPasteV2 ? mdata.value("rkeyDirectPaste", false).toBool() : false;
         ui->chkRKeyCopy->setChecked(rkeyCopy);
         ui->chkRKeyCopyPaste->setChecked(rkeyPaste);
         if(m_chkRKeyDirectPaste) {
             m_chkRKeyDirectPaste->setChecked(rkeyDirectPaste);
         }
-        bool checked = hasNewCopyPaste ? mdata.value("selectCopy", true).toBool() : true;
+        bool checked = hasCopyPasteV2 ? mdata.value("selectCopy", true).toBool() : true;
         ui->chkSelectToCopy->setChecked(checked);
     }
 

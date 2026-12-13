@@ -39,7 +39,7 @@ FOSTerm builds on WoTerm's high-performance terminal engine (`kxterm`) while int
 ### Productivity & Terminal UX (SecureCRT-Aligned)
 - **Bottom Quick Command Bar**: Custom command buttons with group filtering, accent colors, broadcast to all split panes, escape sequence parsing (`\r`, `\n`, `\t`, `\x03`), and **per-line timed delays** (`@delay 1.5` or `@delay(2) cmd`) with concurrent multi-tab execution and live status indicator.
 - **Session Options (`Alt+O`)**: Category-tree dialog with per-session & global **Backspace / Delete key mapping** (`ASCII DEL 0x7F`, `Ctrl+H 0x08`, `VT220 \x1b[3~`) and quick presets (`Linux / XTerm`, `Cisco / Legacy`, `Follow Keytab`).
-- **Instant Copy & Paste**: Copy-on-select on mouse release and right-click direct clipboard paste (`Ctrl+Right-Click` opens context menu).
+- **Instant Copy & Paste**: Copy-on-select on mouse release, `Ctrl+V` / `Ctrl+Shift+V` clipboard paste, and direct right-click context menu.
 - **Real-Time Session Logging (From Now)**: Start logging clean ANSI-stripped UTF-8 terminal output from the exact moment enabled, with a live red status-bar indicator and one-click log file/folder access.
 - **Select All & Copy All Session Content**: `Edit -> Select All (Ctrl+Shift+A)` and `Copy All Session Content` to copy the entire scrollback buffer cleanly.
 - **Tab & Split Workflow**: `Ctrl+Tab` / `Ctrl+Shift+Tab` tab switching, `Alt+1..9` / `Ctrl+1..9` jump, `Ctrl+Shift+D` duplicate tab, `Ctrl+Shift+W` / `Ctrl+F4` close tab, vertical/horizontal split panes, merge-to-right, and floating windows.
@@ -65,7 +65,8 @@ FOSTerm inherits WoTerm's high-speed `kxterm` parsing engine, capable of renderi
 | `Ctrl+Shift+D` | Duplicate Current Tab |
 | `Ctrl+Shift+W` / `Ctrl+F4` | Close Current Tab |
 | `Ctrl+Shift+A` | Select All Session Content |
-| `Ctrl+Right-Click` | Open Terminal Context Menu (when right-click paste is enabled) |
+| `Ctrl+V` / `Ctrl+Shift+V` | Paste Clipboard into Active Terminal |
+| `Right-Click` | Open Terminal Context Menu |
 
 ---
 

@@ -57,7 +57,7 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
     , m_target(target)
     , m_gid(gid)
     , m_bexit(false)
-    , m_rkeyMode(ERKM_DirectPaste)
+    , m_rkeyMode(ERKM_NotDefined)
     , m_selectCopy(true)
     , m_ttype(ttype)
 {
@@ -492,12 +492,10 @@ void QWoTermWidget::resetProperty(QVariantMap mdata, bool force)
     }else{
         m_term->setDragTextMode(QKxTermItem::DTM_NotDefined);
     }
-    bool hasNewCopyPaste = mdata.contains("rkeyDirectPaste");
-    bool rkeyCopy = mdata.value("rkeyCopy", false).toBool();
-    bool rkeyPaste = hasNewCopyPaste ? mdata.value("rkeyPaste", false).toBool() : false;
-    bool rkeyDirectPaste = hasNewCopyPaste
-            ? mdata.value("rkeyDirectPaste", false).toBool()
-            : (!rkeyCopy);
+    bool hasCopyPasteV2 = mdata.contains("copyPasteV2");
+    bool rkeyCopy = hasCopyPasteV2 ? mdata.value("rkeyCopy", false).toBool() : false;
+    bool rkeyPaste = hasCopyPasteV2 ? mdata.value("rkeyPaste", false).toBool() : false;
+    bool rkeyDirectPaste = hasCopyPasteV2 ? mdata.value("rkeyDirectPaste", false).toBool() : false;
     if(rkeyDirectPaste) {
         m_rkeyMode = ERKM_DirectPaste;
     }else if(rkeyCopy) {
@@ -507,7 +505,7 @@ void QWoTermWidget::resetProperty(QVariantMap mdata, bool force)
     }else{
         m_rkeyMode = ERKM_NotDefined;
     }
-    m_selectCopy = hasNewCopyPaste ? mdata.value("selectCopy", true).toBool() : true;
+    m_selectCopy = hasCopyPasteV2 ? mdata.value("selectCopy", true).toBool() : true;
 
 
     QString path = QWoSetting::terminalBackgroundImage();
