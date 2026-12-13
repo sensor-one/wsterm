@@ -272,6 +272,7 @@ void QWoPtyTermWidget::contextMenuEvent(QContextMenuEvent *ev)
 
         QKeySequence ksFind = m_term->keyTranslator()->shortcut(QKxKeyTranslator::EFind);
         m_menu->addAction(QIcon("../private/skins/black/find.png"), tr("Find..."), this, SLOT(onShowFindBar()), ksFind);
+        m_menu->addAction(QIcon("../private/skins/black/setting.png"), tr("Session Options..."), this, SLOT(openSessionOptions()));
         m_menu->addAction(QIcon("../private/skins/black/palette.png"), tr("Edit"), this, SLOT(onModifyThisSession()));
         m_output = m_menu->addAction(tr("Output history to file"), this, SLOT(onOutputHistoryToFile()));
         m_stop = m_menu->addAction(tr("Stop history to file"), this, SLOT(onStopOutputHistoryFile()));

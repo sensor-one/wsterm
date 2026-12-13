@@ -50,10 +50,24 @@ public:
         DTM_DragToInput,
         DTM_DragCopyAndPaste
     };
+    enum BackspaceMode {
+        EBM_Keytab = 0,
+        EBM_AsciiDel,
+        EBM_AsciiBs,
+        EBM_Vt220Delete
+    };
+    enum DeleteMode {
+        EDM_Keytab = 0,
+        EDM_Vt220,
+        EDM_AsciiDel,
+        EDM_AsciiBs
+    };
 
     Q_ENUM(CursorType)
     Q_ENUM(SelectionMode)
     Q_ENUM(DragTextMode)
+    Q_ENUM(BackspaceMode)
+    Q_ENUM(DeleteMode)
     Q_DECLARE_FLAGS(PaintFlags, PaintFlag)
 
     Q_PROPERTY(QFont font READ font WRITE setFont)
@@ -137,6 +151,11 @@ public:
     void setKeyTranslator(QKxKeyTranslator *translator);
     QString keyTranslatorName() const;
     void setKeyTranslatorByName(const QString& name);
+
+    BackspaceMode backspaceMode() const;
+    void setBackspaceMode(BackspaceMode mode);
+    DeleteMode deleteMode() const;
+    void setDeleteMode(DeleteMode mode);
 
     QString colorSchema() const;
     void setColorSchema(const QString& name);
@@ -292,6 +311,8 @@ private:
     QPointer<QKxView> m_view;
     QList<TermLine> m_image;
     QPointer<QKxKeyTranslator> m_keyTranslator;
+    BackspaceMode m_backspaceMode;
+    DeleteMode m_deleteMode;
     QPointer<QKxColorSchema> m_colorSchema;
     //blink
     QPointer<QTimer> m_blinker;

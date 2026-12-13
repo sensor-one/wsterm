@@ -68,6 +68,7 @@ public:
     bool isTempHost(const QString& name) const;
     void removeTempHost(const QString& name);
     bool promoteTempHost(const QString& tempName, const HostInfo& savedInfo);
+    void updateTempHost(const HostInfo& hi);
     void updatePassword(const QString& name, const QString& password);
 
     QList<HostInfo> hostList(EHostType type = All) const;

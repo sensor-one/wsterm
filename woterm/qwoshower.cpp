@@ -996,6 +996,7 @@ bool QWoShower::tabMouseButtonPress(QMouseEvent *ev)
                     menu.addAction(QIcon("../private/skins/black/save.png"), tr("Save as Session..."), this, SLOT(onSaveTempTabSession()));
                 }
             }
+            menu.addAction(QIcon("../private/skins/black/setting.png"), tr("Session Options... (Alt+O)"), this, SLOT(onSessionOptionsForTab()));
             menu.addAction(tr("Edit this session"), this, SLOT(onEditThisTabSession()));
             menu.addAction(tr("Float this tab"), this, SLOT(onFloatThisTabSession()));
             menu.addAction(tr("Show full screen"), impl, SLOT(onShowFullScreen()));
@@ -1216,6 +1217,35 @@ void QWoShower::onCopyTabSessionAddress()
         QClipboard *clip = QGuiApplication::clipboard();
         clip->setText(hi.host);
     }
+}
+
+void QWoShower::onSessionOptionsForTab()
+{
+    if(m_tabMenu == nullptr) {
+        return;
+    }
+    QVariant vimpl = m_tabMenu->property(TAB_TARGET_IMPL);
+    QWoShowerWidget *impl = vimpl.value<QWoShowerWidget*>();
+    if(impl == nullptr) {
+        return;
+    }
+    if(QWoTermWidgetImpl *termImpl = qobject_cast<QWoTermWidgetImpl*>(impl)) {
+        QWoTermWidget *tw = qobject_cast<QWoTermWidget*>(termImpl->lastFocusWidget());
+        if(tw == nullptr) {
+            QList<QPointer<QWoTermWidget>> terms = termImpl->termAll();
+            for(int i = 0; i < terms.size(); ++i) {
+                if(terms.at(i) != nullptr) {
+                    tw = terms.at(i);
+                    break;
+                }
+            }
+        }
+        if(tw != nullptr) {
+            tw->openSessionOptions();
+            return;
+        }
+    }
+    impl->handleCustomProperties();
 }
 
 void QWoShower::onEditThisTabSession()

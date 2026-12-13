@@ -41,6 +41,10 @@
 #include <QDesktopServices>
 #include <QInputDialog>
 #include <QButtonGroup>
+#include <QTreeWidget>
+#include <QGroupBox>
+#include <QFormLayout>
+#include <QLabel>
 
 #define BUTTON_REMOVE_SIZE      (10)
 #define BUTTON_MARGIN           (3)
@@ -131,18 +135,55 @@ QWoSessionTTYProperty::QWoSessionTTYProperty(ETTYType type, QWidget *parent)
     , m_ttyType(type)
 {
     ui->setupUi(this);
-    QVBoxLayout *layout = qobject_cast<QVBoxLayout*>(this->layout());
-    m_tabBar = new QTabBar(this);
-    layout->insertWidget(0, m_tabBar);
     Qt::WindowFlags flags = windowFlags();
     setWindowFlags(flags &~Qt::WindowContextHelpButtonHint);
-    setWindowTitle(tr("TTY Properties"));
-    m_tabBar->addTab(tr("Pattern"));
-    m_tabBar->addTab(tr("Shortcut"));
-    m_tabBar->addTab(tr("Other"));
-    m_tabBar->addTab(tr("Background image"));
-    QObject::connect(m_tabBar, SIGNAL(currentChanged(int)), this, SLOT(onPageCurrentChanged(int)));
-    m_tabBar->setCurrentIndex(0);
+    setWindowTitle(tr("Session Options"));
+    resize(860, 560);
+    setMinimumSize(820, 500);
+
+    initKeyboardPage();
+
+    QVBoxLayout *layout = qobject_cast<QVBoxLayout*>(this->layout());
+    layout->removeWidget(ui->stacked);
+
+    QHBoxLayout *bodyLayout = new QHBoxLayout();
+    bodyLayout->setSpacing(12);
+    bodyLayout->setContentsMargins(0, 0, 0, 0);
+
+    m_catTree = new QTreeWidget(this);
+    m_catTree->setObjectName(QStringLiteral("sessionOptionsTree"));
+    m_catTree->setHeaderLabel(tr("Category"));
+    m_catTree->setFixedWidth(205);
+    m_catTree->setRootIsDecorated(true);
+    m_catTree->setIndentation(14);
+    m_catTree->setExpandsOnDoubleClick(false);
+
+    QTreeWidgetItem *termRoot = new QTreeWidgetItem(m_catTree, QStringList() << tr("Terminal"));
+    QFont rootFt = termRoot->font(0);
+    rootFt.setBold(true);
+    termRoot->setFont(0, rootFt);
+    termRoot->setData(0, Qt::UserRole, 0);
+
+    auto addCat = [&](const QString &label, int pageIdx) -> QTreeWidgetItem* {
+        QTreeWidgetItem *it = new QTreeWidgetItem(termRoot, QStringList() << label);
+        it->setData(0, Qt::UserRole, pageIdx);
+        return it;
+    };
+    QTreeWidgetItem *itemAppear = addCat(tr("Appearance"), 0);
+    addCat(tr("Mapped Keys"), 1);
+    addCat(tr("Keytab / Shortcuts"), 2);
+    addCat(tr("Advanced"), 3);
+    addCat(tr("Background"), 4);
+    termRoot->setExpanded(true);
+
+    QObject::connect(m_catTree, SIGNAL(currentItemChanged(QTreeWidgetItem*,QTreeWidgetItem*)),
+                     this, SLOT(onCategoryChanged(QTreeWidgetItem*,QTreeWidgetItem*)));
+
+    bodyLayout->addWidget(m_catTree);
+    bodyLayout->addWidget(ui->stacked, 1);
+    layout->insertLayout(0, bodyLayout, 1);
+
+    m_catTree->setCurrentItem(itemAppear);
     ui->stacked->setCurrentWidget(ui->pattern);
 
     m_preview = new QKxTermWidget(this);
@@ -306,7 +347,173 @@ QWoSessionTTYProperty::QWoSessionTTYProperty(ETTYType type, QWidget *parent)
         QDesktopServices::openUrl(url);
     });
     initDefault();
-    adjustSize();
+}
+
+void QWoSessionTTYProperty::initKeyboardPage()
+{
+    m_keyboardPage = new QWidget(ui->stacked);
+    QVBoxLayout *pageLayout = new QVBoxLayout(m_keyboardPage);
+    pageLayout->setContentsMargins(0, 0, 0, 0);
+    pageLayout->setSpacing(12);
+
+    QGroupBox *grpMapped = new QGroupBox(tr("Mapped Keys — Backspace && Delete (SecureCRT-style)"), m_keyboardPage);
+    QVBoxLayout *grpLayout = new QVBoxLayout(grpMapped);
+    grpLayout->setSpacing(10);
+
+    QFormLayout *form = new QFormLayout();
+    form->setSpacing(10);
+    form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+
+    m_comboBackspace = new QComboBox(grpMapped);
+    m_comboBackspace->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_comboBackspace->addItem(tr("Default (Follow Keytab)"), QStringLiteral("keytab"));
+    m_comboBackspace->addItem(tr("ASCII DEL (^?, 0x7F) — Linux / XTerm"), QStringLiteral("del"));
+    m_comboBackspace->addItem(tr("Ctrl+H (^H, 0x08) — Switches / Legacy"), QStringLiteral("bs"));
+    m_comboBackspace->addItem(tr("VT220 Delete (\\x1b[3~)"), QStringLiteral("vt220"));
+    form->addRow(tr("Backspace sends:"), m_comboBackspace);
+
+    m_comboDelete = new QComboBox(grpMapped);
+    m_comboDelete->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_comboDelete->addItem(tr("Default (Follow Keytab)"), QStringLiteral("keytab"));
+    m_comboDelete->addItem(tr("VT220 (\\x1b[3~) — Linux / XTerm"), QStringLiteral("vt220"));
+    m_comboDelete->addItem(tr("ASCII DEL (^?, 0x7F)"), QStringLiteral("del"));
+    m_comboDelete->addItem(tr("Ctrl+H (^H, 0x08)"), QStringLiteral("bs"));
+    form->addRow(tr("Delete sends:"), m_comboDelete);
+
+    grpLayout->addLayout(form);
+
+    // Quick presets row
+    QHBoxLayout *presetRow = new QHBoxLayout();
+    presetRow->setSpacing(8);
+    QLabel *lblPreset = new QLabel(tr("Quick presets:"), grpMapped);
+    presetRow->addWidget(lblPreset);
+
+    QPushButton *btnLinux = new QPushButton(tr("Linux / XTerm"), grpMapped);
+    btnLinux->setToolTip(tr("Backspace -> ASCII DEL (0x7F), Delete -> VT220 (\\x1b[3~)"));
+    QObject::connect(btnLinux, &QPushButton::clicked, this, [=]() {
+        setComboByData(m_comboBackspace, QStringLiteral("del"));
+        setComboByData(m_comboDelete, QStringLiteral("vt220"));
+    });
+    presetRow->addWidget(btnLinux);
+
+    QPushButton *btnNetwork = new QPushButton(tr("Cisco / Legacy"), grpMapped);
+    btnNetwork->setToolTip(tr("Backspace -> Ctrl+H (0x08), Delete -> ASCII DEL (0x7F)"));
+    QObject::connect(btnNetwork, &QPushButton::clicked, this, [=]() {
+        setComboByData(m_comboBackspace, QStringLiteral("bs"));
+        setComboByData(m_comboDelete, QStringLiteral("del"));
+    });
+    presetRow->addWidget(btnNetwork);
+
+    QPushButton *btnReset = new QPushButton(tr("Follow Keytab"), grpMapped);
+    btnReset->setToolTip(tr("Use mappings defined in the active Keytab file"));
+    QObject::connect(btnReset, &QPushButton::clicked, this, [=]() {
+        setComboByData(m_comboBackspace, QStringLiteral("keytab"));
+        setComboByData(m_comboDelete, QStringLiteral("keytab"));
+    });
+    presetRow->addWidget(btnReset);
+    presetRow->addStretch(1);
+    grpLayout->addLayout(presetRow);
+
+    m_lblMappedKeyHint = new QLabel(grpMapped);
+    m_lblMappedKeyHint->setObjectName(QStringLiteral("mappedKeyHint"));
+    m_lblMappedKeyHint->setWordWrap(true);
+    grpLayout->addWidget(m_lblMappedKeyHint);
+
+    pageLayout->addWidget(grpMapped);
+
+    QGroupBox *grpTips = new QGroupBox(tr("Compatibility Notes"), m_keyboardPage);
+    QVBoxLayout *tipsLayout = new QVBoxLayout(grpTips);
+    QLabel *lblTips = new QLabel(
+        tr("• If pressing Backspace prints '^?' or does not delete characters on network switches, routers, or legacy Unix hosts, set Backspace to 'ASCII BS / Ctrl+H (0x08)'.\n"
+           "• If pressing Backspace prints '^H' on Linux/Ubuntu servers, set Backspace to 'ASCII DEL (0x7F)'.\n"
+           "• If pressing Delete prints '~' or deletes backwards, switch Delete between 'VT220 (\\x1b[3~)' and 'ASCII DEL (0x7F)'.\n"
+           "• Changes take effect immediately on the current session after clicking Save, without reconnecting."),
+        grpTips);
+    lblTips->setWordWrap(true);
+    tipsLayout->addWidget(lblTips);
+    pageLayout->addWidget(grpTips);
+
+    pageLayout->addStretch(1);
+
+    QObject::connect(m_comboBackspace, SIGNAL(currentIndexChanged(int)), this, SLOT(onMappedKeyOptionChanged()));
+    QObject::connect(m_comboDelete, SIGNAL(currentIndexChanged(int)), this, SLOT(onMappedKeyOptionChanged()));
+
+    ui->stacked->addWidget(m_keyboardPage);
+    updateMappedKeyHint();
+}
+
+void QWoSessionTTYProperty::setSessionTitle(const QString &title)
+{
+    if(title.isEmpty()) {
+        setWindowTitle(tr("Session Options"));
+    }else{
+        setWindowTitle(tr("Session Options — %1").arg(title));
+    }
+}
+
+void QWoSessionTTYProperty::selectCategory(int pageIndex)
+{
+    if(!m_catTree || m_catTree->topLevelItemCount() == 0) {
+        onPageCurrentChanged(pageIndex);
+        return;
+    }
+    QTreeWidgetItem *root = m_catTree->topLevelItem(0);
+    for(int i = 0; i < root->childCount(); ++i) {
+        QTreeWidgetItem *ch = root->child(i);
+        if(ch->data(0, Qt::UserRole).toInt() == pageIndex) {
+            m_catTree->setCurrentItem(ch);
+            return;
+        }
+    }
+    onPageCurrentChanged(pageIndex);
+}
+
+void QWoSessionTTYProperty::onCategoryChanged(QTreeWidgetItem *current, QTreeWidgetItem *previous)
+{
+    Q_UNUSED(previous);
+    if(current == nullptr) {
+        return;
+    }
+    int idx = current->data(0, Qt::UserRole).toInt();
+    onPageCurrentChanged(idx);
+}
+
+void QWoSessionTTYProperty::onMappedKeyOptionChanged()
+{
+    updateMappedKeyHint();
+}
+
+void QWoSessionTTYProperty::setComboByData(QComboBox *combo, const QString &val)
+{
+    if(combo == nullptr) {
+        return;
+    }
+    int idx = combo->findData(val);
+    combo->setCurrentIndex(idx >= 0 ? idx : 0);
+}
+
+void QWoSessionTTYProperty::updateMappedKeyHint()
+{
+    if(!m_lblMappedKeyHint || !m_comboBackspace || !m_comboDelete) {
+        return;
+    }
+    auto descBs = [](const QString &k) -> QString {
+        if(k == "del") return QStringLiteral("0x7F (^?)");
+        if(k == "bs") return QStringLiteral("0x08 (^H)");
+        if(k == "vt220") return QStringLiteral("\\x1b[3~");
+        return tr("Keytab default");
+    };
+    auto descDel = [](const QString &k) -> QString {
+        if(k == "vt220") return QStringLiteral("\\x1b[3~");
+        if(k == "del") return QStringLiteral("0x7F (^?)");
+        if(k == "bs") return QStringLiteral("0x08 (^H)");
+        return tr("Keytab default");
+    };
+    QString bs = m_comboBackspace->currentData().toString();
+    QString del = m_comboDelete->currentData().toString();
+    m_lblMappedKeyHint->setText(
+        tr("Active sequence:  Backspace -> %1    |    Delete -> %2")
+        .arg(descBs(bs), descDel(del)));
 }
 
 QWoSessionTTYProperty::~QWoSessionTTYProperty()
@@ -330,7 +537,7 @@ void QWoSessionTTYProperty::setCustom(const QVariantMap &_mdata)
         ui->keytab->setCurrentText(name);
     }
     {
-        QString name = mdata.value("textCodec", DEFAULT_TEXT_CODEC).toString();
+        QString name = mdata.value("textCodec", mdata.value("textcodec", DEFAULT_TEXT_CODEC)).toString();
         ui->codepage->setCurrentText(name);
         m_term->setTextCodec(name);
     }
@@ -389,6 +596,9 @@ void QWoSessionTTYProperty::setCustom(const QVariantMap &_mdata)
             reloadKeytabsLater(name);
         }
     }
+    setComboByData(m_comboBackspace, mdata.value("backspaceMode", "keytab").toString());
+    setComboByData(m_comboDelete, mdata.value("deleteMode", "keytab").toString());
+    updateMappedKeyHint();
 }
 
 QVariantMap QWoSessionTTYProperty::result() const
@@ -586,12 +796,17 @@ void QWoSessionTTYProperty::onPageCurrentChanged(int idx)
         ui->stacked->setCurrentWidget(ui->pattern);
         break;
     case 1:
-        ui->stacked->setCurrentWidget(ui->shortcut);
+        if(m_keyboardPage) {
+            ui->stacked->setCurrentWidget(m_keyboardPage);
+        }
         break;
     case 2:
-        ui->stacked->setCurrentWidget(ui->other);
+        ui->stacked->setCurrentWidget(ui->shortcut);
         break;
     case 3:
+        ui->stacked->setCurrentWidget(ui->other);
+        break;
+    case 4:
         ui->stacked->setCurrentWidget(ui->bkimg);
         break;
     }
@@ -798,6 +1013,7 @@ QVariantMap QWoSessionTTYProperty::save()
     QString lineSize = ui->lineSize->text();
     mvar.insert("colorSchema", schema);
     mvar.insert("keyTranslator", keytab);
+    mvar.insert("textCodec", textcodec);
     mvar.insert("textcodec", textcodec);
     mvar.insert("fontName", fontName);
     mvar.insert("fontSize", fontSize);
@@ -808,6 +1024,12 @@ QVariantMap QWoSessionTTYProperty::save()
     mvar.insert("dragPaste", ui->chkDragCopyPaste->isChecked());
     mvar.insert("dragInput", ui->chkDragToInput->isChecked());
     mvar.insert("selectCopy", ui->chkSelectToCopy->isChecked());
+    if(m_comboBackspace) {
+        mvar.insert("backspaceMode", m_comboBackspace->currentData().toString());
+    }
+    if(m_comboDelete) {
+        mvar.insert("deleteMode", m_comboDelete->currentData().toString());
+    }
 
     if(m_ttyType == ETTY_LocalShell) {
         mvar.insert("shellPath", ui->shellPath->text());
@@ -840,7 +1062,7 @@ void QWoSessionTTYProperty::initDefault()
     ui->keytab->setCurrentText(keytab);
     m_term->setKeyTranslatorByName(keytab);
 
-    QString codec = mdata.value("textCodec", DEFAULT_TEXT_CODEC).toString();
+    QString codec = mdata.value("textCodec", mdata.value("textcodec", DEFAULT_TEXT_CODEC)).toString();
     ui->codepage->setCurrentText(codec);
     m_term->setTextCodec(codec);
 
@@ -894,6 +1116,9 @@ void QWoSessionTTYProperty::initDefault()
             reloadKeytabsLater(name);
         }
     }
+    setComboByData(m_comboBackspace, mdata.value("backspaceMode", "keytab").toString());
+    setComboByData(m_comboDelete, mdata.value("deleteMode", "keytab").toString());
+    updateMappedKeyHint();
 }
 
 void QWoSessionTTYProperty::setFixPreviewString()

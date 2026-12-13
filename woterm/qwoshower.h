@@ -138,6 +138,7 @@ private slots:
     void onNewTheSameSession();
     void onOpenSftpForTabSession();
     void onCopyTabSessionAddress();
+    void onSessionOptionsForTab();
     void onEditThisTabSession();
     void onSaveTempTabSession();
     void onFloatThisTabSession();

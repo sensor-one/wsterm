@@ -90,6 +90,9 @@ public:
     bool hasHistoryFile() const;
     void outputHistoryToFile();
     void stopOutputHistoryFile();
+
+public slots:
+    void openSessionOptions(int initialCategory = -1);
 signals:
     void aboutToClose(QCloseEvent* event);
 

@@ -87,6 +87,7 @@ private slots:
     void onSwitchToPrevTab();
     void onSwitchToTabIndex(int index);
     void onDuplicateCurrentTab();
+    void onSessionOptions();
     void onSendQuickCommand(const QByteArray& payload, bool sendToAllPanes);
     void onSendQuickCommandSequence(const QString& label, const QList<QuickCommandStep>& steps, bool sendToAllPanes);
     void onCancelQuickCommandSequence();
@@ -221,6 +222,7 @@ private:
     QPointer<QMenu> m_viewQuickButtonsMenu;
     QPointer<QAction> m_actQuickCmdBar;
     QPointer<QAction> m_actDuplicateTab;
+    QPointer<QAction> m_actSessionOptions;
     QPointer<QAction> m_actNextTab;
     QPointer<QAction> m_actPrevTab;
     QPointer<QWoQuickCommandBar> m_quickCmdBar;

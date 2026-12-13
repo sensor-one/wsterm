@@ -753,6 +753,39 @@ void QWoMainWindow::onDuplicateCurrentTab()
     }
 }
 
+void QWoMainWindow::onSessionOptions()
+{
+    QWoShowerWidget *w = activeShowerWidget();
+    if(QWoTermWidgetImpl *impl = qobject_cast<QWoTermWidgetImpl*>(w)) {
+        QWoTermWidget *tw = qobject_cast<QWoTermWidget*>(impl->lastFocusWidget());
+        if(tw == nullptr) {
+            QList<QPointer<QWoTermWidget>> terms = impl->termAll();
+            for(int i = 0; i < terms.size(); ++i) {
+                if(terms.at(i) != nullptr) {
+                    tw = terms.at(i);
+                    break;
+                }
+            }
+        }
+        if(tw != nullptr) {
+            tw->openSessionOptions();
+            return;
+        }
+    }
+    // Fallback: open Default Session Options (global TTY defaults)
+    QWoSessionTTYProperty dlg(QWoSessionTTYProperty::ETTY_Default, this);
+    dlg.setSessionTitle(tr("Default Session"));
+    int code = dlg.exec();
+    if(code == QDialog::Accepted || code == QDialog::Accepted + 1) {
+        QList<QPointer<QWoTermWidget>> all = QWoTermWidget::termsAll();
+        for(int i = 0; i < all.size(); ++i) {
+            if(all.at(i) != nullptr) {
+                all.at(i)->reloadProperty();
+            }
+        }
+    }
+}
+
 void QWoMainWindow::onSendQuickCommand(const QByteArray &payload, bool sendToAllPanes)
 {
     if(payload.isEmpty()) {
@@ -1869,6 +1902,7 @@ void QWoMainWindow::initMenuBar()
     QObject::connect(ui->actionAllTabClose, SIGNAL(triggered()), this, SLOT(onActionAllTabCloseTriggered()));
     ui->menuTab->addSeparator();
     m_actDuplicateTab = ui->menuTab->addAction(QIcon("../private/skins/black/copy.png"), tr("Duplicate Tab (Ctrl+Shift+D)"), this, SLOT(onDuplicateCurrentTab()));
+    m_actSessionOptions = ui->menuTab->addAction(QIcon("../private/skins/black/setting.png"), tr("Session Options... (Alt+O)"), this, SLOT(onSessionOptions()));
     m_actNextTab = ui->menuTab->addAction(tr("Next Tab (Ctrl+Tab)"), this, SLOT(onSwitchToNextTab()));
     m_actPrevTab = ui->menuTab->addAction(tr("Previous Tab (Ctrl+Shift+Tab)"), this, SLOT(onSwitchToPrevTab()));
 
@@ -2047,6 +2081,10 @@ bool QWoMainWindow::eventFilter(QObject *obj, QEvent *ev)
             if((mods == (Qt::ControlModifier | Qt::ShiftModifier) && key == Qt::Key_W)
                || (mods == Qt::ControlModifier && key == Qt::Key_F4)) {
                 return dispatch([this]() { onActionTabCloseTriggered(); }, false);
+            }
+            // Session Options (SecureCRT-style): Alt+O
+            if(mods == Qt::AltModifier && key == Qt::Key_O) {
+                return dispatch([this]() { onSessionOptions(); }, false);
             }
             // Direct Tab Switch: Alt+1..8 / Ctrl+1..8 -> Tab 1..8; Alt+9 / Ctrl+9 -> Last Tab
             if((mods == Qt::AltModifier || mods == Qt::ControlModifier) && key >= Qt::Key_1 && key <= Qt::Key_9) {

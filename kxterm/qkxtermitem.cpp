@@ -86,6 +86,8 @@ QKxTermItem::QKxTermItem(QWidget* parent)
     , m_dragMode(DTM_NotDefined)
     , m_ptDraged(-1,-1)
     , m_keyRepeat(QEvent::None, 0, Qt::NoModifier)
+    , m_backspaceMode(EBM_Keytab)
+    , m_deleteMode(EDM_Keytab)
 {
     static int idx = 0;
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -455,6 +457,26 @@ void QKxTermItem::setKeyTranslatorByName(const QString &name)
         }
         return;
     }
+}
+
+QKxTermItem::BackspaceMode QKxTermItem::backspaceMode() const
+{
+    return m_backspaceMode;
+}
+
+void QKxTermItem::setBackspaceMode(BackspaceMode mode)
+{
+    m_backspaceMode = mode;
+}
+
+QKxTermItem::DeleteMode QKxTermItem::deleteMode() const
+{
+    return m_deleteMode;
+}
+
+void QKxTermItem::setDeleteMode(DeleteMode mode)
+{
+    m_deleteMode = mode;
 }
 
 QString QKxTermItem::colorSchema() const
@@ -2031,6 +2053,40 @@ void QKxTermItem::handleKeyEvent(QKeyEvent *ev)
     QByteArray buf;
     QKxKeyTranslator::EOperation op = QKxKeyTranslator::ENotDefined;
     m_keyTranslator->match(key, modifiers, vtmode, op, buf);
+
+    if(op == QKxKeyTranslator::ENotDefined) {
+        Qt::KeyboardModifiers cleanMod = modifiers & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+        if(key == Qt::Key_Backspace && m_backspaceMode != EBM_Keytab) {
+            if(cleanMod == Qt::NoModifier || cleanMod == Qt::AltModifier) {
+                if(m_backspaceMode == EBM_AsciiDel) {
+                    buf = QByteArray("\x7f", 1);
+                }else if(m_backspaceMode == EBM_AsciiBs) {
+                    buf = QByteArray("\x08", 1);
+                }else if(m_backspaceMode == EBM_Vt220Delete) {
+                    buf = QByteArray("\033[3~");
+                }
+                if(cleanMod == Qt::AltModifier && !buf.isEmpty()) {
+                    buf.prepend('\033');
+                }
+            }else if(cleanMod == Qt::ControlModifier) {
+                if(m_backspaceMode == EBM_AsciiBs) {
+                    buf = QByteArray("\x7f", 1);
+                }else if(m_backspaceMode == EBM_AsciiDel) {
+                    buf = QByteArray("\x08", 1);
+                }
+            }
+        }else if(key == Qt::Key_Delete && m_deleteMode != EDM_Keytab) {
+            if(cleanMod == Qt::NoModifier) {
+                if(m_deleteMode == EDM_Vt220) {
+                    buf = QByteArray("\033[3~");
+                }else if(m_deleteMode == EDM_AsciiDel) {
+                    buf = QByteArray("\x7f", 1);
+                }else if(m_deleteMode == EDM_AsciiBs) {
+                    buf = QByteArray("\x08", 1);
+                }
+            }
+        }
+    }
 
     // operation first.
     if(op == QKxKeyTranslator::ECopy) {

@@ -62,6 +62,7 @@ void QWoSerialTermWidget::contextMenuEvent(QContextMenuEvent *ev)
     m_menu = &menu;
     QAction* m_copy = menu.addAction(tr("Copy"));
     QObject::connect(m_copy, SIGNAL(triggered()), this, SLOT(onCopyToClipboard()));
+    menu.addAction(QIcon("../private/skins/black/setting.png"), tr("Session Options..."), this, SLOT(openSessionOptions()));
     menu.addAction(QIcon("../private/skins/black/palette.png"), tr("Edit"), this, SLOT(onModifyThisSession()));
     menu.addSeparator();
     menu.addAction(tr("Clean history"), this, SLOT(onCleanThisSession()));

@@ -23,6 +23,9 @@ class QWoSessionTTYProperty;
 }
 
 class QTabBar;
+class QTreeWidget;
+class QTreeWidgetItem;
+class QLabel;
 class QKxTermWidget;
 class QKxTermItem;
 class QTimer;
@@ -70,8 +73,12 @@ public:
     explicit QWoSessionTTYProperty(ETTYType type, QWidget *parent = nullptr);
     ~QWoSessionTTYProperty();
     void setCustom(const QVariantMap& prop);
+    void setSessionTitle(const QString& title);
+    void selectCategory(int pageIndex);
     QVariantMap result() const;
 private slots:
+    void onCategoryChanged(QTreeWidgetItem *current, QTreeWidgetItem *previous);
+    void onMappedKeyOptionChanged();
     void onCloneButtonClicked();
     void onReloadButtonClicked();
     void onRenameButtonClicked();
@@ -110,6 +117,9 @@ private:
     bool isPrivateKeytab(const QString& name);
     bool importFont(const QStringList& families, const QString& fileName);
     void reloadKeytabsLater(const QString& name = QString());
+    void initKeyboardPage();
+    void updateMappedKeyHint();
+    void setComboByData(QComboBox *combo, const QString &val);
     bool switchToModify();
 private:
     Ui::QWoSessionTTYProperty *ui;
@@ -117,6 +127,11 @@ private:
     ETTYType m_ttyType;
     QVariantMap m_result;
     QPointer<QTabBar> m_tabBar;
+    QPointer<QTreeWidget> m_catTree;
+    QPointer<QWidget> m_keyboardPage;
+    QPointer<QComboBox> m_comboBackspace;
+    QPointer<QComboBox> m_comboDelete;
+    QPointer<QLabel> m_lblMappedKeyHint;
     QPointer<QKxTermWidget> m_preview;
     QPointer<QKxTermItem> m_term;
     QPointer<QFontCleanDelegate> m_delegate;

@@ -642,3 +642,30 @@ QToolButton#quickCmdBtn:hover {
     background-color: #e5f1fb;
     border: 1px solid #007acc;
 }
+
+
+/* ==================== SecureCRT-style Session Options ==================== */
+QTreeWidget#sessionOptionsTree {
+    background-color: #f7f7f7;
+    border: 1px solid #d0d0d0;
+    border-radius: 4px;
+    outline: 0;
+}
+
+QTreeWidget#sessionOptionsTree::item {
+    height: 26px;
+    padding: 2px 6px;
+}
+
+QTreeWidget#sessionOptionsTree::item:selected {
+    background-color: #0078d4;
+    color: #ffffff;
+}
+
+QLabel#mappedKeyHint {
+    background-color: #f0f6fc;
+    border: 1px solid #c5dcf0;
+    border-radius: 4px;
+    padding: 6px 10px;
+    color: #005a9e;
+}

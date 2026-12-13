@@ -1261,6 +1261,13 @@ bool QWoSshConf::promoteTempHost(const QString &tempName, const HostInfo &savedI
     return true;
 }
 
+void QWoSshConf::updateTempHost(const HostInfo &hi)
+{
+    if(m_tempHosts.contains(hi.name)) {
+        m_tempHosts[hi.name] = hi;
+    }
+}
+
 void QWoSshConf::updatePassword(const QString &name, const QString &password)
 {
     if(m_hosts.contains(name)) {

@@ -12,6 +12,7 @@
 #include "qwotermwidget.h"
 #include "qwosetting.h"
 #include "qwosshconf.h"
+#include "qwosessionttyproperty.h"
 #include "qwoutils.h"
 #include "qwoglobal.h"
 #include "qwotermmask.h"
@@ -180,6 +181,108 @@ void QWoTermWidget::stopOutputHistoryFile()
     onStopOutputHistoryFile();
 }
 
+void QWoTermWidget::openSessionOptions(int initialCategory)
+{
+    if(m_ttype == ETTLocalShell) {
+        QVariantMap prop = QWoSetting::localShell();
+        QWoSessionTTYProperty dlg(QWoSessionTTYProperty::ETTY_LocalShell, this);
+        dlg.setSessionTitle(tr("Local Shell"));
+        dlg.setCustom(prop);
+        if(initialCategory >= 0) {
+            dlg.selectCategory(initialCategory);
+        }
+        int code = dlg.exec();
+        if(code == QDialog::Accepted) {
+            QVariantMap res = dlg.result();
+            if(!res.isEmpty()) {
+                QWoSetting::setLocalShell(res);
+                for(int i = 0; i < m_gsTermsAll.size(); ++i) {
+                    QWoTermWidget *tw = m_gsTermsAll.at(i);
+                    if(tw && tw->termType() == ETTLocalShell) {
+                        tw->reloadProperty();
+                    }
+                }
+            }
+        }else if(code == QDialog::Accepted + 1) {
+            for(int i = 0; i < m_gsTermsAll.size(); ++i) {
+                QWoTermWidget *tw = m_gsTermsAll.at(i);
+                if(tw) {
+                    tw->reloadProperty();
+                }
+            }
+        }
+        return;
+    }
+
+    if(m_ttype == ETTSerialPort) {
+        QVariantMap prop = QWoSetting::serialPort();
+        QWoSessionTTYProperty dlg(QWoSessionTTYProperty::ETTY_SerialPort, this);
+        dlg.setSessionTitle(tr("Serial Port"));
+        dlg.setCustom(prop);
+        if(initialCategory >= 0) {
+            dlg.selectCategory(initialCategory);
+        }
+        int code = dlg.exec();
+        if(code == QDialog::Accepted) {
+            QVariantMap res = dlg.result();
+            if(!res.isEmpty()) {
+                QWoSetting::setSerialPort(res);
+                for(int i = 0; i < m_gsTermsAll.size(); ++i) {
+                    QWoTermWidget *tw = m_gsTermsAll.at(i);
+                    if(tw && tw->termType() == ETTSerialPort) {
+                        tw->reloadProperty();
+                    }
+                }
+            }
+        }else if(code == QDialog::Accepted + 1) {
+            for(int i = 0; i < m_gsTermsAll.size(); ++i) {
+                QWoTermWidget *tw = m_gsTermsAll.at(i);
+                if(tw) {
+                    tw->reloadProperty();
+                }
+            }
+        }
+        return;
+    }
+
+    HostInfo hi = QWoSshConf::instance()->find(m_target);
+    QWoSessionTTYProperty dlg(QWoSessionTTYProperty::ETTY_RemoteTarget, this);
+    dlg.setSessionTitle(hi.isValid() ? hi.name : m_target);
+    if(hi.isValid()) {
+        dlg.setCustom(HostInfo::configure(hi.props, hi.type));
+    }else{
+        dlg.setCustom(QVariantMap());
+    }
+    if(initialCategory >= 0) {
+        dlg.selectCategory(initialCategory);
+    }
+    int code = dlg.exec();
+    if(code == QDialog::Accepted) {
+        QVariantMap res = dlg.result();
+        if(!res.isEmpty() && hi.isValid()) {
+            HostInfo::updateConfigure(hi.props, hi.type, res);
+            if(QWoSshConf::instance()->exists(hi.name)) {
+                QWoSshConf::instance()->modify(hi);
+            }else if(QWoSshConf::instance()->isTempHost(hi.name)) {
+                QWoSshConf::instance()->updateTempHost(hi);
+            }
+            for(int i = 0; i < m_gsTermsAll.size(); ++i) {
+                QWoTermWidget *tw = m_gsTermsAll.at(i);
+                if(tw && tw->target() == m_target) {
+                    tw->reloadProperty();
+                }
+            }
+        }
+    }else if(code == QDialog::Accepted + 1) {
+        for(int i = 0; i < m_gsTermsAll.size(); ++i) {
+            QWoTermWidget *tw = m_gsTermsAll.at(i);
+            if(tw) {
+                tw->reloadProperty();
+            }
+        }
+    }
+}
+
 void QWoTermWidget::closeEvent(QCloseEvent *event)
 {
     emit aboutToClose(event);
@@ -298,7 +401,29 @@ void QWoTermWidget::resetProperty(QVariantMap mdata, bool force)
     QString keyboard = mdata.value("keyTranslator", DEFAULT_KEY_TRANSLATOR).toString();
     m_term->setKeyTranslatorByName(keyboard);
 
-    QString codec = mdata.value("textCodec", DEFAULT_TEXT_CODEC).toString();
+    QString bsMode = mdata.value("backspaceMode", "keytab").toString();
+    if(bsMode == "del") {
+        m_term->setBackspaceMode(QKxTermItem::EBM_AsciiDel);
+    }else if(bsMode == "bs") {
+        m_term->setBackspaceMode(QKxTermItem::EBM_AsciiBs);
+    }else if(bsMode == "vt220") {
+        m_term->setBackspaceMode(QKxTermItem::EBM_Vt220Delete);
+    }else{
+        m_term->setBackspaceMode(QKxTermItem::EBM_Keytab);
+    }
+
+    QString delMode = mdata.value("deleteMode", "keytab").toString();
+    if(delMode == "vt220") {
+        m_term->setDeleteMode(QKxTermItem::EDM_Vt220);
+    }else if(delMode == "del") {
+        m_term->setDeleteMode(QKxTermItem::EDM_AsciiDel);
+    }else if(delMode == "bs") {
+        m_term->setDeleteMode(QKxTermItem::EDM_AsciiBs);
+    }else{
+        m_term->setDeleteMode(QKxTermItem::EDM_Keytab);
+    }
+
+    QString codec = mdata.value("textCodec", mdata.value("textcodec", DEFAULT_TEXT_CODEC)).toString();
     m_term->setTextCodec(codec);
 
     QFont ft = QFontDatabase::systemFont(QFontDatabase::FixedFont);
