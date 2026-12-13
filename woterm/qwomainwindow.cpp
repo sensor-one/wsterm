@@ -46,11 +46,8 @@
 #include "qkxmessagebox.h"
 #include "qwomenubutton.h"
 #include "qworecenthistory.h"
-#include "qwolicensedialog.h"
 #include "qkxbuttonassist.h"
 #include "qkxfilterlineedit.h"
-#include "qwoversionupgradetipdialog.h"
-#include "qwolicensetrialapplydialog.h"
 #include "qwoplaybookmanagedialog.h"
 #include "qwotunneldialog.h"
 #include "qwotheme.h"
@@ -100,31 +97,7 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     setAttribute(Qt::WA_DeleteOnClose);
 
     setWindowIcon(QIcon(":/woterm/resource/images/woterm.png"));
-
-    QKxVer *ver = QKxVer::instance();
-    QKxVer::ELicenseType type = ver->licenseType();
-    QString typeVersion;
-    if(type == QKxVer::ETrialVersion) {
-        typeVersion = tr("Trial");
-        if(ver->isExpired()) {
-            typeVersion += tr("[expired]");
-            typeVersion += " - ";
-            typeVersion += tr("Please purchase the license to support us");
-        }
-        typeVersion += tr("");
-    }else if(type == QKxVer::EUltimateVersion) {
-        typeVersion = tr("Ultimate");
-        if(ver->isExpired()) {
-            typeVersion += tr("[expired]");
-            typeVersion += " - ";
-            typeVersion += tr("Please purchase the license to support us");
-        }
-    } else {
-        typeVersion = tr("Free");
-        typeVersion += " - ";
-        typeVersion += tr("Please purchase the license to support us");
-    }
-    setWindowTitle(tr("WoTerm") + " " + typeVersion);
+    setWindowTitle(tr("WoTerm"));
 
     initMenuBar();
     initToolBar();
@@ -418,7 +391,6 @@ void QWoMainWindow::onActiveTargetsChanged(const QStringList &targets)
 
 void QWoMainWindow::onAppStart()
 {
-    QWoVersionUpgradeTipDialog::check(this, true);
     {
         //check target
         QStringList argvs = QApplication::arguments();
@@ -469,45 +441,6 @@ void QWoMainWindow::onAppStart()
     {
         if(!checkAdminLogin()) {
             QCoreApplication::quit();
-        }
-    }
-    if(QKxVer::instance()->isFullFeather()) {
-        QKxVer *ver = QKxVer::instance();
-        if(true || QWoSetting::shouldReportLicense()) { // make sure to check invalid every time.
-            QWoSetting::setIgnoreTodayReportLicense();
-            QKxHttpClient *http = new QKxHttpClient(this);
-            QObject::connect(http, SIGNAL(result(int,QByteArray)), this, SLOT(onReportResult(int,QByteArray)));
-            QObject::connect(http, SIGNAL(finished()), http, SLOT(deleteLater()));
-            QJsonObject obj;
-            obj.insert("mid", ver->machineID());
-            obj.insert("info", ver->reportInformation());
-            QJsonDocument doc;
-            doc.setObject(obj);
-            QByteArray json = doc.toJson(QJsonDocument::Compact);
-            http->post("http://key.woterm.com/report", json, "application/json; charset=utf-8");
-        }
-    }else{
-        if(QWoSetting::shouldPopupUpgradeUltimate()) {
-            QWoSetting::setIgnoreTodayUpgradeUltimate();
-            QMessageBox dlg(QMessageBox::Information, tr("Upgrade to ultimate version"), tr("The current version is free. It is recommended to upgrade to the ultimate version."), QMessageBox::Retry|QMessageBox::Yes|QMessageBox::No, this);
-            {
-                QAbstractButton *btn = dlg.button(QMessageBox::Retry);
-                btn->setText(tr("Evalute ultimate"));
-            }
-            {
-                QAbstractButton *btn = dlg.button(QMessageBox::No);
-                btn->setText(tr("No"));
-            }
-            {
-                QAbstractButton *btn = dlg.button(QMessageBox::Yes);
-                btn->setText(tr("Yes"));
-            }
-            int ret = dlg.exec();
-            if(ret == QMessageBox::Yes) {
-                QMetaObject::invokeMethod(this, "onActionLicenseTriggered", Qt::QueuedConnection);
-            }else if(ret == QMessageBox::Retry) {
-                QMetaObject::invokeMethod(this, "tryToMakeLicenseTrial", Qt::QueuedConnection);
-            }
         }
     }
 
@@ -639,32 +572,6 @@ void QWoMainWindow::onRecentMenuAboutToShow()
     menu->addAction(tr("Clear all"), m_recent, SLOT(onClearAll()));
     menu->addSeparator();
     m_recent->buildMenu(menu);
-}
-
-void QWoMainWindow::onReportResult(int code, const QByteArray &body)
-{
-    //qDebug() << "onReportResult" << code << body;
-    QJsonDocument jsdoc = QJsonDocument::fromJson(body);
-    if(!jsdoc.isObject()) {
-        return;
-    }
-    QJsonObject obj = jsdoc.object();
-    if(!obj.contains("error")) {
-        return;
-    }
-    QVariant err = obj.value("error");
-    int ierr = err.toInt();
-    if(ierr != 0) {
-        QKxVer *ver = QKxVer::instance();
-        QKxVer::ELicenseType type = ver->licenseType();
-        if( type == QKxVer::ESchoolVersion || type == QKxVer::EUltimateVersion ) {
-            // key has been migrate to another machine.
-            QKxVer::instance()->remove();
-            QString desc = obj.value("desc").toString();
-            QKxMessageBox::information(this, tr("Error Information"), tr("The license code has been invalidated as follow reason")+"\r\n"+desc);
-            QMetaObject::invokeMethod(QCoreApplication::instance(), "quit", Qt::QueuedConnection);
-        }
-    }
 }
 
 void QWoMainWindow::onTabMergeButtonClicked()
@@ -1195,16 +1102,6 @@ void QWoMainWindow::onActionAboutTriggered()
     dlg.exec();
 }
 
-void QWoMainWindow::onActionHelpTriggered()
-{
-    QDesktopServices::openUrl(QUrl("http://woterm.com/doc/"));
-}
-
-void QWoMainWindow::onActionWebsiteTriggered()
-{
-    QDesktopServices::openUrl(QUrl("http://woterm.com/"));
-}
-
 void QWoMainWindow::onActionSshKeyManageTriggered()
 {
     QWoIdentifyDialog::open(true, this);
@@ -1240,28 +1137,12 @@ void QWoMainWindow::onActionAdminTriggered()
     dlg.exec();
 }
 
-void QWoMainWindow::onActionLicenseTriggered()
-{
-    QWoLicenseDialog dlg(this);
-    dlg.exec();
-}
-
-void QWoMainWindow::onActionUpgradeTriggered()
-{
-    QWoVersionUpgradeTipDialog::check(this, false);
-}
-
 void QWoMainWindow::onActionPlaybookOptionsTriggered()
 {
     QWoPlaybookManageDialog dlg(this);
     if(dlg.exec() == QDialog::Accepted+1) {
         m_shower->openPlayBook(dlg.name(), dlg.path());
     }
-}
-
-void QWoMainWindow::onActionactionPurchaseLicenseTriggered()
-{
-    QDesktopServices::openUrl(QUrl("http://woterm.com/prices"));
 }
 
 void QWoMainWindow::onFilterArrivedArrived(const QString &name, int type)
@@ -1817,15 +1698,10 @@ void QWoMainWindow::initMenuBar()
     QObject::connect(ui->actionFtpOptions, SIGNAL(triggered()), this, SLOT(onActionFtpOptionsTriggered()));
     QObject::connect(ui->actionSystemOptions, SIGNAL(triggered()), this, SLOT(onActionSystemOptionsTriggered()));
     QObject::connect(ui->actionIdentityManage, SIGNAL(triggered()), this, SLOT(onActionSshKeyManageTriggered()));
-    QObject::connect(ui->actionDocument, SIGNAL(triggered()), this, SLOT(onActionHelpTriggered()));
-    QObject::connect(ui->actionWetsite, SIGNAL(triggered()), this, SLOT(onActionWebsiteTriggered()));
     QObject::connect(ui->actionAbout, SIGNAL(triggered()), this, SLOT(onActionAboutTriggered()));
-    QObject::connect(ui->actionLicense, SIGNAL(triggered()), this, SLOT(onActionLicenseTriggered()));
-    QObject::connect(ui->actionUpgrade, SIGNAL(triggered()), this, SLOT(onActionUpgradeTriggered()));
     QObject::connect(ui->actionRestart, SIGNAL(triggered()), this, SLOT(onActionRestartOptionsTriggered()));
 
     QObject::connect(ui->actionPlaybooks, SIGNAL(triggered()), this, SLOT(onActionPlaybookOptionsTriggered()));
-    QObject::connect(ui->actionPurchaseLicense, SIGNAL(triggered()), this, SLOT(onActionactionPurchaseLicenseTriggered()));
 
     QObject::connect(ui->actionAdministrator, SIGNAL(triggered()), this, SLOT(onActionAdminTriggered()));
     ui->actionAdministrator->setEnabled(QKxVer::instance()->isFullFeather());
@@ -2429,12 +2305,6 @@ bool QWoMainWindow::checkAdminLogin()
         QKxMessageBox::information(this, tr("Login failure"), tr("The password is wrong, %1 times left to try.").arg(i));
     }
     return false;
-}
-
-void QWoMainWindow::tryToMakeLicenseTrial()
-{
-    QWoLicenseTrialApplyDialog dlg(this);
-    dlg.exec();
 }
 
 QWoShowerWidget *QWoMainWindow::activeShowerWidget()

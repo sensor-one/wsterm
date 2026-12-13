@@ -115,12 +115,7 @@
     <property name="title">
      <string>&amp;Help</string>
     </property>
-    <addaction name="actionWetsite"/>
-    <addaction name="actionDocument"/>
     <addaction name="actionAbout"/>
-    <addaction name="actionLicense"/>
-    <addaction name="actionPurchaseLicense"/>
-    <addaction name="actionUpgrade"/>
    </widget>
    <widget class="QMenu" name="menuEdit">
     <property name="title">
@@ -255,20 +250,6 @@
     <string>&amp;About</string>
    </property>
   </action>
-  <action name="actionDocument">
-   <property name="icon">
-    <iconset>
-     <normaloff>../private/skins/black/help.png</normaloff>../private/skins/black/help.png</iconset>
-   </property>
-   <property name="text">
-    <string>Online Document</string>
-   </property>
-  </action>
-  <action name="actionWetsite">
-   <property name="text">
-    <string>Office Wetsite</string>
-   </property>
-  </action>
   <action name="actionBackup">
    <property name="text">
     <string>&amp;Backup</string>
@@ -359,19 +340,9 @@
     <string>Open remote session</string>
    </property>
   </action>
-  <action name="actionLicense">
-   <property name="text">
-    <string>License...</string>
-   </property>
-  </action>
   <action name="actionClear">
    <property name="text">
     <string>Clear all</string>
-   </property>
-  </action>
-  <action name="actionUpgrade">
-   <property name="text">
-    <string>Upgrade check...</string>
    </property>
   </action>
   <action name="actionFtpOptions">
@@ -396,11 +367,6 @@
    </property>
    <property name="text">
     <string>Playbooks</string>
-   </property>
-  </action>
-  <action name="actionPurchaseLicense">
-   <property name="text">
-    <string>Purchase license</string>
    </property>
   </action>
   <action name="actionLogToFile">

@@ -80,8 +80,6 @@ private slots:
 
     void onRecentMenuAboutToShow();
 
-    void onReportResult(int code, const QByteArray& body);
-
     void onTabMergeButtonClicked();
     void onTabSeperateButtonClicked();    
     void onTabCurrentChanged(int idx);
@@ -125,14 +123,9 @@ private slots:
     void onActionRestartOptionsTriggered();
     void onActionSettingTriggered();    
     void onActionAboutTriggered();
-    void onActionHelpTriggered();
-    void onActionWebsiteTriggered();
     void onActionSshKeyManageTriggered();
     void onActionAdminTriggered();
-    void onActionLicenseTriggered();
-    void onActionUpgradeTriggered();
     void onActionPlaybookOptionsTriggered();
-    void onActionactionPurchaseLicenseTriggered();
 
     void onFilterArrivedArrived(const QString& name, int type);
     void onFilterCreateArrived(const QString& name);
@@ -203,7 +196,6 @@ private:
     void resetWindowOpacity(bool on, int v);
 
     bool checkAdminLogin();
-    Q_INVOKABLE void tryToMakeLicenseTrial();
 
     // QWoShowWidget
     QWoShowerWidget *activeShowerWidget();

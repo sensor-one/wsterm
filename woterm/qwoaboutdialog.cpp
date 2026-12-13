@@ -34,43 +34,15 @@ QWoAboutDialog::QWoAboutDialog(QWidget *parent) :
 
 
     ui->verNow->setText(WOTERM_VERSION);
-    QKxVer *ver = QKxVer::instance();
-    QKxVer::ELicenseType type = ver->licenseType();
-    QString typeDesc = tr("Unknow version");
-    if(type == QKxVer::EFreeVersion) {
-        typeDesc = tr("Free version");
-    }else if(type == QKxVer::ETrialVersion) {
-        typeDesc = tr("Trial version");
-    } else if(type == QKxVer::ESchoolVersion) {
-        typeDesc = tr("School version");
-    } else if(type == QKxVer::EUltimateVersion) {
-        typeDesc = tr("Ultimate version");
-    }
-    if(ver->isExpired()) {
-        typeDesc += QString("[%1]").arg(tr("expired"));
-    }
-    ui->authorizeLevel->setText(typeDesc);
-    ui->website->setText("<a href=\"http://www.woterm.com\">http://www.woterm.com</a>");
-    ui->website->setOpenExternalLinks(true);
-    ui->website->setTextInteractionFlags(Qt::TextBrowserInteraction);
-    ui->website->setWordWrap(true);
-    ui->website->setTextFormat(Qt::RichText);
-
-    QObject::connect(ui->btnVersion, SIGNAL(clicked()), this, SLOT(onVersionCheckButtonClicked()));
-
-    QKxHttpClient *http = new QKxHttpClient(this);
-    QObject::connect(http, SIGNAL(result(int,QByteArray)), this, SLOT(onVersionCheck(int,QByteArray)));
-    QObject::connect(http, SIGNAL(finished()), http, SLOT(deleteLater()));
-    http->get("http://down.woterm.com/.ver");
-    adjustSize();
-
+    ui->authorizeLevel->setVisible(false);
+    ui->label_3->setVisible(false);
+    ui->verLatest->setVisible(false);
+    ui->label_2->setVisible(false);
+    ui->website->setVisible(false);
+    ui->btnVersion->setVisible(false);
+    ui->btnOfficeWeb->setVisible(false);
     ui->buildTime->setText(WOTERM_BUILD_TIME);
-#ifdef QT_DEBUG
-    ui->btnOfficeWeb->setEnabled(false);
-#else
-    ui->btnOfficeWeb->deleteLater();
-#endif
-
+    adjustSize();
 }
 
 QWoAboutDialog::~QWoAboutDialog()

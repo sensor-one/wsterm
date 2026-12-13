@@ -26,10 +26,9 @@ QWoDbBackupDialog::QWoDbBackupDialog(QWidget *parent) :
     ui(new Ui::QWoDbBackupDialog)
 {
     ui->setupUi(this);
-    setWindowTitle(tr("Database backup"));
     Qt::WindowFlags flags = windowFlags();
     setWindowFlags(flags &~Qt::WindowContextHelpButtonHint);
-    setWindowTitle(tr("Database Restore"));
+    setWindowTitle(tr("Database Backup"));
 
     ui->filePath->setReadOnly(true);
     QKxButtonAssist *assist = new QKxButtonAssist("../private/skins/black/folder.png", ui->filePath);
