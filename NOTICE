@@ -1,0 +1,32 @@
+FOSTerm
+Copyright (C) FOSTerm Open-Source Contributors
+
+This product is open-source software licensed under the Apache License, Version 2.0.
+You may obtain a copy of the License in the LICENSE.txt file included with this repository
+or at https://www.apache.org/licenses/LICENSE-2.0.
+
+================================================================================
+Origin & Upstream Attribution
+================================================================================
+
+FOSTerm is derived from and based on the open-source WoTerm project:
+  - Upstream Project: WoTerm
+  - Original Copyright: Copyright (C) Guangzhou AoYiDuo Network Technology Co.,Ltd.
+  - Upstream License: Apache License, Version 2.0
+
+All original copyright and license headers in upstream source files are retained
+in accordance with Section 4 of the Apache License, Version 2.0.
+
+================================================================================
+Third-Party Open-Source Components
+================================================================================
+
+FOSTerm builds upon and links with open-source libraries including, but not limited to:
+  - Qt 5 (LGPL v3 / GPL)
+  - libssh (LGPL v2.1)
+  - OpenSSL (Apache License 2.0)
+  - FreeRDP (Apache License 2.0)
+  - SQLite & SQLiteCpp (Public Domain / MIT)
+  - WinPTY & PtyQt (MIT)
+  - libtelnet (Public Domain)
+  - zlib, libjpeg-turbo, libyuv, OpenH264, Opus, PortAudio

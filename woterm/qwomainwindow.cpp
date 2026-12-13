@@ -98,7 +98,7 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     setAttribute(Qt::WA_DeleteOnClose);
 
     setWindowIcon(QIcon(":/woterm/resource/images/woterm.png"));
-    setWindowTitle(tr("WoTerm"));
+    setWindowTitle(tr("FOSTerm"));
 
     initMenuBar();
     initToolBar();

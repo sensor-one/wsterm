@@ -33,6 +33,11 @@ QWoAboutDialog::QWoAboutDialog(QWidget *parent) :
     ui->setupUi(this);
 
 
+    setWindowTitle(tr("About FOSTerm"));
+    ui->label_4->setText(tr("FOSTerm — Open-Source Multi-Protocol Terminal\n"
+                            "License: Apache License 2.0 (Open Source)\n"
+                            "Origin: Derived from the open-source WoTerm project"));
+    ui->label_4->setWordWrap(true);
     ui->verNow->setText(WOTERM_VERSION);
     ui->authorizeLevel->setVisible(false);
     ui->label_3->setVisible(false);
@@ -42,6 +47,8 @@ QWoAboutDialog::QWoAboutDialog(QWidget *parent) :
     ui->btnVersion->setVisible(false);
     ui->btnOfficeWeb->setVisible(false);
     ui->buildTime->setText(WOTERM_BUILD_TIME);
+    setMaximumSize(480, 320);
+    setMinimumWidth(380);
     adjustSize();
 }
 

@@ -1,149 +1,90 @@
 <p align="center">
-  <img src="woterm.png" width="64" alt="WoTerm - Another Remote Access Assistant">
+  <img src="fosterm.png" width="64" alt="FOSTerm — 开源多协议终端工具">
 </p>
 
-<h2 align="center">跨平台 / 小内存 / 多协议 / 多功能 / 云同步</h2>
+<h1 align="center">FOSTerm</h1>
 
-<h3 align="center">
-  [<a href="../README.md">English</a>] | 
-  [<a href="README-zh_CN.md">简体中文</a>] |
-  [<a href="README-zh_TW.md">繁體中文</a>] |
-  [<a href="README-de.md">Deutsch</a>] |
-  [<a href="README-es.md">Español</a>] |
-  [<a href="README-fr.md">Français</a>] |
-  [<a href="README-hi.md">हिंदी</a>] |
-  [<a href="README-id.md">Bahasa Indonesia</a>] |
-  [<a href="README-ja.md">日本語</a>] |
-  [<a href="README-ko.md">한국어</a>] |
-  [<a href="README-ru.md">Русский</a>]
-</h3>
+<p align="center">
+  <strong>开源、轻量、多协议远程连接与本地 / WSL 终端客户端</strong>
+</p>
 
-<h3 align="center">[<a href="https://woterm.com">WoTerm 官网</a>]</h3>
+<p align="center">
+  <a href="../README.md">English</a> |
+  <a href="README-zh_CN.md">简体中文</a> |
+  <a href="../LICENSE.txt">Apache-2.0 开源协议</a> |
+  <a href="../NOTICE">NOTICE 声明</a>
+</p>
 
 ---
 
-# 概要
-集成主流远程通讯协议，全面满足您的需求：支持 SSH1/SSH2、FTP/FTPS、SFTP、TELNET、RLOGIN、RDP、VNC、SHELL、串口、TCP、UDP 等多种协议，让您无需切换工具，轻松应对各种远程操作和通讯场景。更多的信息请访问官网。
+## 项目简介
 
-## 功能描述 [<a href="https://cn.woterm.com/versions/">>>> 点击此处查看更多功能 <<<</a>]
-- 支持 Windows / Linux / MacOSX / Android。
-- 支持主流的通迅协议，包括 SSH1/SSH2 / SFTP / RLOGIN / TELNET / SERIALPORT / VNC / RDP 等。
-- 内置多套皮肤，任君选择，并保留扩展性，让动手能力强的朋友随心所欲。
-- 支持管理员模式，可查看会话密码及防止他人盗用等。
-- 基于标准 SFTP 构建的云同步协议，让你自由创建云仓库，并提供 8 种高强度加密算法，数据安全尽在掌握中。  
-  - 无限制的备份历史及记录的差异化合并、增、删、替换，可满足不同办公环境。  
-- SSH 终端内嵌 SFTP 助手，方便协同操作，也支持 SFTP 独立选项卡。
-- 浮动选项卡设计，更方便多个窗口间的协同工作。
-- 无限的窗口分割，只要屏幕够大，想怎样分割就怎样分割。
-- 提供会话分组和列表管理，多种关键字搜索过滤，再多的记录，也能极速定位。
-- 数十种终端配色，总有心仪的一款。
-- 支持 VNC 远程桌面访问功能，高级功能需要与 [WoVNC](http://wovnc.com) 服务端配合。  
-  - 支持标准的 RFB 3.3/3.7/3.8 协议。  
-  - 支持的标准编码：ZRLE/TRLE/Hextile/CopyRect/RRE/Raw。  
-  - 支持的扩展编码：H264/JPEG/ZRLE3/TRLE3/ZRLE2/TRLE2。  
-  - 支持自动锁屏、隐私屏、桌面声音回放。  
-  - 支持多种图像质量模式：无损画质、高清、普通、16/15/8 位等。  
-  - 支持多屏模式。
-- 支持远程终端访问功能。  
-  - 支持远程 Windows / Linux / MacOSX 系统终端访问。  
-  - 支持跳板机配置。  
-  - 支持证书管理（创建 / 导入 / 导出 / 删除）。  
-  - 支持快捷键配置。  
-  - 支持 ZModem 文件上传下载。  
-  - 支持嵌入式 SFTP 协作交互。  
-  - 支持多种终端配色方案。
+**FOSTerm** 是一款开源、轻量级的多协议远程连接与本地终端客户端，**基于开源项目 WoTerm 进行衍生改造与功能增强**。它在一个简洁高效的桌面界面中集成了主流远程协议（**SSH1/SSH2、SFTP、Telnet、RLogin、RDP、VNC、串口**）以及 Windows 原生多终端环境（**PowerShell、PowerShell 7、CMD、Git Bash 与本机 WSL 发行版**）。
+
+在继承 WoTerm 高性能终端引擎（`kxterm`）的基础上，FOSTerm 参考 **WindTerm** 与 **SecureCRT** 的高频使用习惯重构并新增了大量实用特性，同时彻底去除商业授权弹窗与推广项，坚持 **Apache License 2.0** 开源发布。
 
 ---
 
-## 仓库模块说明
-客户端代码已经全部开源（除 **kxver 版本控制模块** 外）。其所依赖的第三方代码均来自 GitHub / CodeProject 或其它开放社区，部分模块来自 [WoVNC](http://wovnc.com)。
+## 核心功能特性
+
+### 多协议远程连接与本地 / WSL 原生支持
+- **全面远程协议**：SSH1 / SSH2、SFTP（支持终端内嵌 SFTP 助手及独立 SFTP 标签页）、Telnet、RLogin、RDP、VNC、串口（支持十六进制收发与文件发送）。
+- **原生多 Shell 与 WSL（Windows）**：基于 ConPTY 自动发现本机 **PowerShell**、**PowerShell 7 (`pwsh`)**、**CMD**、**Git Bash** 及所有已安装的 **WSL 发行版**（`wsl.exe -l -q`），支持为每个环境独立新建标签页、分屏与复制标签页。
+- **快捷地址栏直连**：支持直接输入 `ssh://root@192.168.1.10:22`、`user@host:port`、`powershell`、`pwsh`、`cmd`、`gitbash`、`wsl`、`wsl://Ubuntu-24.04` 回车即连。
+
+### 会话管理与快速连接（对齐 WindTerm）
+- **独立会话管理标签页（`Alt+S`）** 与可折叠左侧会话面板：支持树形/列表视图切换、分组管理、收藏夹、最近会话、协议筛选及实时关键字过滤。
+- **快速连接（`Alt+Q`）**：支持嵌入式侧栏与弹窗模式，具备 URI 智能解析、历史记录回填、密钥与跳板机选择，以及一键保存会话到数据库。
+
+### 高效终端体验（对齐 SecureCRT）
+- **底部快捷命令栏**：支持自定义命令按钮、分组筛选、按钮强调色、向当前标签页所有分屏窗格广播发送、转义符解析（`\r`、`\n`、`\t`、`\x03`），以及**按行自定义延迟发送**（如 `@delay 1.5` 或 `@delay(2) 命令`），支持多标签页并发延迟执行与状态栏实时取消。
+- **会话选项（`Alt+O`）**：左侧树形分类设置面板，支持按会话或全局自定义 **退格键（Backspace）与删除键（Delete）** 发送序列（`ASCII DEL 0x7F`、`Ctrl+H 0x08`、`VT220 \x1b[3~`），内置 `Linux / XTerm`、`思科 / 传统设备`、`跟随键位方案` 快捷预设，保存后即时生效。
+- **鼠标选中即复制 / 右键直接粘贴**：鼠标松开即自动复制选中内容，右键直接粘贴剪贴板（按 `Ctrl+右键` 打开右键菜单）。
+- **实时记录会话日志（从此刻开始）**：一键从当前时刻起将去除 ANSI 控制符的纯净 UTF-8 输出实时写入日志文件，状态栏红色高亮提示，支持点击停止或直接打开日志与目录。
+- **全选与复制全部会话内容**：通过 `编辑 -> 全选 (Ctrl+Shift+A)` 或 `复制全部会话内容` 一键复制完整回滚缓冲区内容。
+- **标签页与分屏效率**：支持 `Ctrl+Tab` / `Ctrl+Shift+Tab` 左右切标签、`Alt+1..9` / `Ctrl+1..9` 快速跳转、`Ctrl+Shift+D` 复制标签、`Ctrl+Shift+W` / `Ctrl+F4` 关闭标签，以及垂直/水平分屏、合并右侧标签页、浮出独立窗口。
+- **中英文自由切换**：内置完整校对的**简体中文**与 **English** 双语界面，可在 **`工具 -> 语言`** 或 **`工具 -> 系统选项`** 中一键切换。
+- **多皮肤与终端配色**：内置 `black`、`blue`、`gold`、`light` 四套皮肤及数十种终端配色方案。
+
+### 高性能终端引擎
+继承自 WoTerm 的高性能 `kxterm` 终端解析引擎，数秒内可流畅解析并搜索百万级日志行且保持极低内存占用。详见 [性能测试说明](Performance-zh_CN.md)。
 
 ---
 
-## WoVNCServer
-推荐使用 [WoVNCServer](http://www.wovnc.com) 服务端，以开启更多高级特性。
+## 常用快捷键
+
+| 快捷键 | 功能说明 |
+| --- | --- |
+| `Alt+S` | 打开 / 切换到会话管理标签页 |
+| `Alt+Q` | 打开快速连接 |
+| `Alt+N` | 新建会话 |
+| `Alt+L` | 打开默认本地终端 |
+| `Alt+O` | 打开当前会话选项（外观、按键映射、键位方案、高级） |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | 切换到下一个 / 上一个标签页 |
+| `Ctrl+1..9` / `Alt+1..9` | 快速切换到第 1~9 个标签页 |
+| `Ctrl+Shift+D` | 复制当前标签页 |
+| `Ctrl+Shift+W` / `Ctrl+F4` | 关闭当前标签页 |
+| `Ctrl+Shift+A` | 全选当前会话内容 |
+| `Ctrl+右键` | 打开终端右键菜单（启用右键直接粘贴时） |
 
 ---
 
-## 更多信息
-- 官网：<http://www.woterm.com>  
-- 程序下载：<http://woterm.com>  
+## 开源协议与项目来源声明
+
+- **开源协议**：FOSTerm 为自由开源软件，遵循 **[Apache License, Version 2.0](../LICENSE.txt)** 协议发布。
+- **来源致谢**：本项目来源于开源项目 **[WoTerm](https://github.com/aoyiduo/woterm)**（原著作权归属 Guangzhou AoYiDuo Network Technology Co.,Ltd.，Apache License 2.0 协议）。本项目严格遵守 Apache-2.0 第 4 条款，保留上游源代码文件中的原始版权与协议声明，详细归属见根目录 [NOTICE](../NOTICE) 文件。
+- **完全开源实现**：本仓库包含开源社区版 `kxver/` 实现，不依赖闭源商业授权组件，也移除了所有商业付费引导和联网授权检测，保证代码完全透明、可审计。
+- **第三方开源组件**：项目依赖 Qt 5、libssh、OpenSSL、FreeRDP、SQLite / SQLiteCpp、WinPTY、PtyQt、libtelnet、zlib 等开源库；预编译三方库不纳入 Git 仓库，自行源码编译时需置于 `third/` 目录。
 
 ---
 
-## 性能表现
-**自研终端解析引擎**  
-  数秒内解析并显千万行记录，并保持极低内存。  
-  [查看详细过程](Performance-zh_CN.md)  
+## 从源码构建（Windows x64）
 
-  ![](timeseq1.png)  
-  ![](urandom_test_speed.png)  
-  ![](urandom_test_memory.png)  
-
-**极速搜索定位**  
-  在百万行文本中，快速搜索与精确定位。  
-  ![](search.gif)
-
----
-
-## 界面预览
-**主界面**  
-  ![](main.gif)
-
-**SSH 密钥管理**  
-  ![](keymgr.gif)
-
-**串口服务**  
-  ![](serialport.gif)
-
-**隧道**  
-  ![](tunnel.png)
-
-**多皮肤**  
-  ![](skins.png)
-
-**剧本**  
-  ![](playbook.gif)
-
-**选项卡合并及分离**  
-  ![](merge.gif)
-
-**云同步**  
-  ![](sync.gif)
-
-**关键字搜索**  
-  ![](filter.gif)
-
-**SFTP 上传下载**  
-  ![](sftp.gif)
-
-**选项卡浮动**  
-  ![](float.gif)
-
-**窗口分割**  
-  ![](split.gif)
-
-**终端配色表**  
-  ![](patten.gif)
-
-**语法高亮**  
-  ![](highlight.gif)
-
-**VNC 终端**  
-  ![](vnc.gif)
-
----
-
-# 开源声明
-自 v10 起，我们对开源协议进行了调整。未来，无论是继续保持部分开源，还是逐步迈向完全开源，我们都会保持开放、透明的态度。  
-
-需要说明的是：本仓库不包含任何第三方库及 **kxver 模块** 的源码或库文件。  
-其中 **kxver 模块** 主要用于版本控制，尤其与专业版功能（如数据加密）相关。  
-它同时也是团队的唯一资金来源，是产品健康维护和持续升级的重要保障。  
-在资金来源问题尚未解决之前，我们暂不计划开放该模块。  
-
-整体上，我们的目标有两个：  
-1. **通过适度的商业化获得合理营收** —— 为持续开发与维护提供长期动力；  
-2. **保持代码可供用户审计** —— 让大家能够确认软件遵循“不作恶”的原则，放心使用。  
-
-我们希望在坚持初心的同时，也能兼顾可持续发展，让软件既走得稳，也走得远。  
+1. 安装 **Visual Studio 2022 Build Tools (MSVC x64)**、**CMake 3.20+** 与 **Qt 5.15.x (`msvc2019_64`)**。
+2. 在项目根目录准备 `third/` 三方依赖（目录结构参见根 `CMakeLists.txt`）。
+3. 配置并编译 Release 版本：
+   ```bat
+   cmake -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="C:/Qt/5.15.2/msvc2019_64"
+   cmake --build build --config Release --parallel
+   ```
+4. 编译产物位于 `bin/fosterm.exe`，运行时需与同级 `private/` 资源目录一起存放。

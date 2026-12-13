@@ -2215,8 +2215,8 @@
     </message>
     <message>
         <location filename="../../woterm/qmomainwindow.cpp" line="61" />
-        <source>WoTerm</source>
-        <translation>WoTerm</translation>
+        <source>FOSTerm</source>
+        <translation>FOSTerm</translation>
     </message>
     <message>
         <location filename="../../woterm/qmomainwindow.cpp" line="176" />
@@ -2775,8 +2775,8 @@
     </message>
     <message>
         <location filename="../../woterm/qwoapplication.cpp" line="140" />
-        <source>WoTerm tunnel daemon</source>
-        <translation>WoTerm隧道守护</translation>
+        <source>FOSTerm tunnel daemon</source>
+        <translation>FOSTerm 隧道守护进程</translation>
     </message>
 </context>
 <context>
@@ -2851,6 +2851,20 @@
         <location filename="../../woterm/qwoaboutdialog.ui" line="240" />
         <source>Check Version</source>
         <translation>检查版本</translation>
+    </message>
+    <message>
+        <location filename="../../woterm/qwoaboutdialog.cpp" line="36" />
+        <source>About FOSTerm</source>
+        <translation>关于 FOSTerm</translation>
+    </message>
+    <message>
+        <location filename="../../woterm/qwoaboutdialog.cpp" line="37" />
+        <source>FOSTerm — Open-Source Multi-Protocol Terminal
+License: Apache License 2.0 (Open Source)
+Origin: Derived from the open-source WoTerm project</source>
+        <translation>FOSTerm — 开源多协议终端工具
+开源协议：Apache License 2.0（开源软件）
+项目来源：基于开源项目 WoTerm 衍生开发</translation>
     </message>
 </context>
 <context>
@@ -5506,11 +5520,6 @@
         <translation>日志</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="101" />
-        <source>WoTerm</source>
-        <translation>WoTerm</translation>
-    </message>
-    <message>
         <location filename="../../woterm/qwomainwindow.cpp" line="111" />
         <source>Session Manager</source>
         <translation>会话管理</translation>
@@ -5561,6 +5570,11 @@
         <location filename="../../woterm/qwomainwindow.cpp" line="492" />
         <source>Open remote session dialog</source>
         <translation>打开远程会话对话框</translation>
+    </message>
+    <message>
+        <location filename="../../woterm/qwomainwindow.cpp" line="101" />
+        <source>FOSTerm</source>
+        <translation>FOSTerm</translation>
     </message>
     <message>
         <location filename="../../woterm/qwomainwindow.cpp" line="503" />
@@ -8655,387 +8669,387 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
 <context>
     <name>QWoSessionManagerTab</name>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="51" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="52" />
         <source>Sessions</source>
         <translation>会话管理</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="116" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="117" />
         <source>All Sessions</source>
         <translation>全部会话</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="117" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="118" />
         <source>Favorites</source>
         <translation>收藏夹</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="118" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="119" />
         <source>Recent</source>
         <translation>最近使用</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="127" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="128" />
         <source>All Protocols</source>
         <translation>全部协议</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="138" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="139" />
         <source>Search by name, host, user, group or memo...</source>
         <translation>按名称、主机、用户名、分组或备注搜索...</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="168" />
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="910" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="169" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="911" />
         <source>Connect</source>
         <translation>连接</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="168" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="169" />
         <source>Connect selected session(s)</source>
         <translation>连接选中的会话</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="171" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="172" />
         <source>New</source>
         <translation>新建</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="171" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="172" />
         <source>Create new session</source>
         <translation>新建会话</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="172" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="173" />
         <source>Group</source>
         <translation>分组</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="172" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="173" />
         <source>Create new group</source>
         <translation>新建分组</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="173" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="174" />
         <source>Edit</source>
         <translation>编辑</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="173" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="174" />
         <source>Edit selected session or group</source>
         <translation>编辑选中的会话或分组</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="174" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="175" />
         <source>Duplicate selected session</source>
         <translation>复制选中的会话</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="175" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="176" />
         <source>Delete selected item(s)</source>
         <translation>删除选中的项目</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="176" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="177" />
         <source>Toggle favorite</source>
         <translation>收藏 / 取消收藏</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="178" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="179" />
         <source>Switch Tree / List view</source>
         <translation>切换树形 / 列表视图</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="179" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="180" />
         <source>Expand all groups</source>
         <translation>展开全部分组</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="180" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="181" />
         <source>Collapse all groups</source>
         <translation>折叠全部分组</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="181" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="182" />
         <source>Refresh session list</source>
         <translation>刷新会话列表</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="183" />
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="394" />
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1146" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="184" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="395" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1147" />
         <source>Quick Connect</source>
         <translation>快速连接</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="183" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="184" />
         <source>Show / Hide Quick Connect panel</source>
         <translation>显示 / 隐藏右侧快速连接面板</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="288" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="289" />
         <source>Session / Target</source>
         <translation>会话 / 目标</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="288" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="289" />
         <source>Protocol</source>
         <translation>协议</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="288" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="289" />
         <source>Address / Detail</source>
         <translation>地址 / 详情</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="288" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="289" />
         <source>Source</source>
         <translation>来源</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="302" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="303" />
         <source>Clear History</source>
         <translation>清空历史</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1134" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1135" />
         <source>Local Shell</source>
         <translation>本地终端</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="359" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="360" />
         <source>SerialPort</source>
         <translation>串口</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="320" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="321" />
         <source>Local Shell / WSL</source>
         <translation>本地终端 / WSL</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="324" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="325" />
         <source>Default Local Shell (Alt+L)</source>
         <translation>默认本地终端 (Alt+L)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="353" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="354" />
         <source>Refresh Local Shells / WSL</source>
         <translation>刷新本地终端 / WSL 列表</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="360" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="361" />
         <source>SSH Keys</source>
         <translation>SSH 密钥</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="402" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="403" />
         <source>Close Quick Connect</source>
         <translation>关闭快速连接面板</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="645" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="646" />
         <source>Parameter error</source>
         <translation>参数错误</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="645" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="646" />
         <source>The group name already exists.</source>
         <translation>该分组名称已存在。</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="749" />
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1368" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="750" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1369" />
         <source>Delete</source>
         <translation>删除</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="749" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="750" />
         <source>Delete all selected item(s)?</source>
         <translation>确定要删除所选项目吗？</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="915" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="916" />
         <source>Fill in Quick Connect</source>
         <translation>填入快速连接</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="923" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="924" />
         <source>Save as Session...</source>
         <translation>另存为会话...</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="943" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="944" />
         <source>Edit Session</source>
         <translation>编辑会话</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1052" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1053" />
         <source>Info</source>
         <translation>提示</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1052" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1053" />
         <source>Cannot open more than 6 sessions in the same split tab.</source>
         <translation>同一个分屏标签页内最多打开 6 个会话。</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1112" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1113" />
         <source>Saved</source>
         <translation>已保存</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1160" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1161" />
         <source>Total: %1 | Favorites: %2 | Active: %3</source>
         <translation>总计：%1 | 收藏：%2 | 活动：%3</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1294" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1295" />
         <source>New Session</source>
         <translation>新建会话</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1295" />
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1303" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1296" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1304" />
         <source>New Group</source>
         <translation>新建分组</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1297" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1298" />
         <source>Refresh</source>
         <translation>刷新</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1302" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1303" />
         <source>New Session in Group</source>
         <translation>在分组中新建会话</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1305" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1306" />
         <source>Rename / Edit Group</source>
         <translation>重命名 / 编辑分组</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1306" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1307" />
         <source>Delete Group</source>
         <translation>删除分组</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1310" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1311" />
         <source>Connect (SSH)</source>
         <translation>连接 (SSH)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1311" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1312" />
         <source>Open SFTP</source>
         <translation>打开 SFTP</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1313" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1314" />
         <source>Connect (SFTP)</source>
         <translation>连接 (SFTP)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1315" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1316" />
         <source>Connect (Telnet)</source>
         <translation>连接 (Telnet)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1317" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1318" />
         <source>Connect (RLogin)</source>
         <translation>连接 (RLogin)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1319" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1320" />
         <source>Connect (RDP)</source>
         <translation>连接 (RDP)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1321" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1322" />
         <source>Connect (VNC)</source>
         <translation>连接 (VNC)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1324" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1325" />
         <source>Switch to Active Tab</source>
         <translation>切换到活动标签页</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1329" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1330" />
         <source>Remove from Favorites</source>
         <translation>取消收藏</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1329" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1330" />
         <source>Add to Favorites</source>
         <translation>添加到收藏夹</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1333" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1334" />
         <source>Move to Group</source>
         <translation>移动到分组</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1346" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1347" />
         <source>New Group...</source>
         <translation>新建分组...</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1365" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1366" />
         <source>Copy Host Address</source>
         <translation>复制主机地址</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1366" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1367" />
         <source>Duplicate</source>
         <translation>复制</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1367" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1368" />
         <source>Properties...</source>
         <translation>属性...</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1374" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1375" />
         <source>Open %1 Sessions in New Tabs</source>
         <translation>在新标签页中打开 %1 个会话</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1377" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1378" />
         <source>Open %1 Sessions in Same Tab (Split)</source>
         <translation>在同一标签页中分屏打开 %1 个会话</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1380" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1381" />
         <source>Toggle Favorites</source>
         <translation>切换收藏状态</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1382" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1383" />
         <source>Move Selected to Group</source>
         <translation>将选中项移动到分组</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1396" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1397" />
         <source>Delete Selected</source>
         <translation>删除选中项</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1401" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1402" />
         <source>Show Tree Mode</source>
         <translation>树形视图</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1403" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1404" />
         <source>Show List Mode</source>
         <translation>列表视图</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1404" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1405" />
         <source>Expand All</source>
         <translation>展开全部</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1405" />
+        <location filename="../../woterm/qwosessionmanagertab.cpp" line="1406" />
         <source>Collapse All</source>
         <translation>折叠全部</translation>
     </message>

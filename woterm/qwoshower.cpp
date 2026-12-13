@@ -320,7 +320,7 @@ bool QWoShower::openPlayBook(const QString& name, const QString &path)
     impl->setProperty("ETabLimitType", ELT_PLAYBOOK);
     createTab(impl, m_bookico, target);
     impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Common);
-    impl->setProperty(FLOAT_WINDOW_TITLE, "WoTerm:"+target);
+    impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:"+target);
     impl->setProperty(FLOAT_WINDOW_ICON, ":/woterm/resource/images/black/js.png");
     emit floatChanged(impl, false);
     m_implCount++;
@@ -338,7 +338,7 @@ bool QWoShower::openLocalShell(const QString &shellCommand, const QString &tabTi
     impl->setProperty("ETabLimitType", ELT_LOCALSHELL);
     createTab(impl, m_ptyico, target);
     impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Term);
-    impl->setProperty(FLOAT_WINDOW_TITLE, "WoTerm:"+target);
+    impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:"+target);
     impl->setProperty(FLOAT_WINDOW_ICON, ":/woterm/resource/images/console.png");
     emit floatChanged(impl, false);
     m_implCount++;
@@ -358,7 +358,7 @@ void QWoShower::attachLocalShell(QWoTermWidget *term, int idx)
     impl->setForCreated(term);
     createTab(impl, m_ptyico, target, idx);
     impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Term);
-    impl->setProperty(FLOAT_WINDOW_TITLE, "WoTerm:"+target);
+    impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:"+target);
     impl->setProperty(FLOAT_WINDOW_ICON, ":/woterm/resource/images/console.png");
     emit floatChanged(impl, false);
     m_implCount++;
@@ -377,7 +377,7 @@ bool QWoShower::openSsh(const QString &target, int gid)
     impl->setProperty("ETabLimitType", ELT_SSH);
     createTab(impl, m_sshico, target);
     impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Term);
-    impl->setProperty(FLOAT_WINDOW_TITLE, "WoTerm:"+target);
+    impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:"+target);
     impl->setProperty(FLOAT_WINDOW_ICON, ":/woterm/resource/images/ssh2.png");
     emit floatChanged(impl, false);
     m_implCount++;
@@ -395,7 +395,7 @@ void QWoShower::attachSsh(QWoTermWidget *term, int idx)
     impl->setProperty("ETabLimitType", ELT_SSH);
     createTab(impl, m_sshico, target, idx);
     impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Term);
-    impl->setProperty(FLOAT_WINDOW_TITLE, "WoTerm:"+target);
+    impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:"+target);
     impl->setProperty(FLOAT_WINDOW_ICON, ":/woterm/resource/images/ssh2.png");
     emit floatChanged(impl, false);
     m_implCount++;
@@ -414,7 +414,7 @@ bool QWoShower::openSftp(const QString &target, int gid)
     impl->setProperty("ETabLimitType", ELT_SFTP);
     createTab(impl, m_ftpico, target);
     impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Term);
-    impl->setProperty(FLOAT_WINDOW_TITLE, "WoTerm:"+target);
+    impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:"+target);
     impl->setProperty(FLOAT_WINDOW_ICON, ":/woterm/resource/images/sftp.png");
     emit floatChanged(impl, false);
     m_implCount++;
@@ -433,7 +433,7 @@ bool QWoShower::openTelnet(const QString &target)
     impl->setProperty("ETabLimitType", ELT_TELNET);
     createTab(impl, m_telico, target);
     impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Term);
-    impl->setProperty(FLOAT_WINDOW_TITLE, "WoTerm:"+target);
+    impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:"+target);
     impl->setProperty(FLOAT_WINDOW_ICON, ":/woterm/resource/images/telnet.png");
     emit floatChanged(impl, false);
     m_implCount++;
@@ -451,7 +451,7 @@ void QWoShower::attachTelnet(QWoTermWidget *term, int idx)
     impl->setProperty("ETabLimitType", ELT_TELNET);
     createTab(impl, m_telico, target, idx);
     impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Term);
-    impl->setProperty(FLOAT_WINDOW_TITLE, "WoTerm:"+target);
+    impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:"+target);
     impl->setProperty(FLOAT_WINDOW_ICON, ":/woterm/resource/images/telnet.png");
     emit floatChanged(impl, false);
     m_implCount++;
@@ -468,7 +468,7 @@ bool QWoShower::openRLogin(const QString &target)
         impl->setProperty("ETabLimitType", ELT_RLOGIN);
         createTab(impl, m_rloico, target);
         impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Term);
-        impl->setProperty(FLOAT_WINDOW_TITLE, "WoTerm:"+target);
+        impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:"+target);
         impl->setProperty(FLOAT_WINDOW_ICON, ":/woterm/resource/images/rlogin.png");
         emit floatChanged(impl, false);
         m_implCount++;
@@ -492,7 +492,7 @@ void QWoShower::attachRLogin(QWoTermWidget *term, int idx)
     impl->setProperty("ETabLimitType", ELT_RLOGIN);
     createTab(impl, m_rloico, target, idx);
     impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Term);
-    impl->setProperty(FLOAT_WINDOW_TITLE, "WoTerm:"+target);
+    impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:"+target);
     impl->setProperty(FLOAT_WINDOW_ICON, ":/woterm/resource/images/rlogin.png");
     emit floatChanged(impl, false);
     m_implCount++;
@@ -508,7 +508,7 @@ bool QWoShower::openMstsc(const QString &target)
     impl->setProperty("ETabLimitType", ELT_RDP);
     createTab(impl, m_mtsico, target);
     impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Mstsc);
-    impl->setProperty(FLOAT_WINDOW_TITLE, "WoTerm:"+target);
+    impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:"+target);
     impl->setProperty(FLOAT_WINDOW_ICON, ":/woterm/resource/images/mstsc2.png");
     emit floatChanged(impl, false);
     m_implCount++;
@@ -527,7 +527,7 @@ bool QWoShower::openVnc(const QString &target)
     impl->setProperty("ETabLimitType", ELT_VNC);
     createTab(impl, m_vncico, target);
     impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Vnc);
-    impl->setProperty(FLOAT_WINDOW_TITLE, "WoTerm:"+target);
+    impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:"+target);
     impl->setProperty(FLOAT_WINDOW_ICON, ":/woterm/resource/images/vnc2.png");
     emit floatChanged(impl, false);
     m_implCount++;
@@ -547,7 +547,7 @@ bool QWoShower::openSerialPort()
     impl->setProperty("ETabLimitType", ELT_SERIALPORT);
     createTab(impl, m_serico, target);
     impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Term);
-    impl->setProperty(FLOAT_WINDOW_TITLE, "WoTerm:"+target);
+    impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:"+target);
     impl->setProperty(FLOAT_WINDOW_ICON, ":/woterm/resource/images/serialport.png");
     emit floatChanged(impl, false);
     m_implCount++;
@@ -765,7 +765,7 @@ void QWoShower::paintEvent(QPaintEvent *event)
     titleFont.setBold(true);
     p.setFont(titleFont);
     p.setPen(QColor(82, 86, 94));
-    p.drawText(QRect(0, cy - 86, width(), 44), Qt::AlignCenter, QStringLiteral("WoTerm"));
+    p.drawText(QRect(0, cy - 86, width(), 44), Qt::AlignCenter, QStringLiteral("FOSTerm"));
 
     QFont subFont = p.font();
     subFont.setPixelSize(13);

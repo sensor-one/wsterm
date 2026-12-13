@@ -137,7 +137,7 @@ void QWoTunnelApplication::init()
     m_menu = menu;
 
     m_tray.setIcon(QIcon(":/woterm/resource/images/tunnel.png"));
-    m_tray.setToolTip(QObject::tr("WoTerm tunnel daemon"));
+    m_tray.setToolTip(QObject::tr("FOSTerm tunnel daemon"));
     m_tray.setContextMenu(menu);
     m_tray.show();
 

@@ -1,7 +1,7 @@
 /*******************************************************************************************
 *
-* Open-source Community Free-Edition implementation of QKxVer for WoTerm builds.
-* Strictly operates in EFreeVersion mode without bypassing commercial features.
+* Open-source Community implementation of QKxVer for FOSTerm (derived from WoTerm).
+* Licensed under the Apache License, Version 2.0.
 *
 *******************************************************************************************/
 

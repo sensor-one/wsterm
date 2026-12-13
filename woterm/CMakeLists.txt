@@ -557,6 +557,7 @@ if(WIN32)
     endif()
     configure_file(${CMAKE_CURRENT_SOURCE_DIR}/versioninfo.rc.in versioninfo.rc @ONLY)
     add_executable(${PROJECT_NAME} WIN32 ${SOURCE_FILES} ${HEADER_FILES} ${OTHER_FILES} ${QM_FILES})
+    set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME "fosterm")
     target_sources(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/versioninfo.rc")
 
     add_custom_command(TARGET ${PROJECT_NAME}
@@ -585,13 +586,14 @@ elseif(APPLE)
     set_source_files_properties(${myApp_ICON} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
     add_executable(${PROJECT_NAME} MACOSX_BUNDLE ${myApp_ICON} ${SOURCE_FILES} ${HEADER_FILES} ${OTHER_FILES})
     set_target_properties(${PROJECT_NAME} PROPERTIES
+        OUTPUT_NAME "fosterm"
         BUNDLE True
-        MACOSX_BUNDLE_INFO_STRING "WoTerm Remote Assistant"
-        MACOSX_BUNDLE_GUI_IDENTIFIER "com.aoyiduo.woterm"
+        MACOSX_BUNDLE_INFO_STRING "FOSTerm Open-Source Terminal (derived from WoTerm)"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "org.fosterm.app"
         MACOSX_BUNDLE_ICON_FILE "${ICNS_NAME}"
         MACOSX_BUNDLE_BUNDLE_VERSION ${PROGRAM_VERSION}
         MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROGRAM_VERSION}
-        MACOSX_BUNDLE_BUNDLE_NAME "${PROJECT_NAME}"
+        MACOSX_BUNDLE_BUNDLE_NAME "FOSTerm"
         MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/resource/template.plist.in
         LINK_FLAGS "-sectcreate __CGPreLoginApp __cgpreloginapp /dev/null"
     )
@@ -624,6 +626,7 @@ else()
     link_libraries(openssl_crypto)
 
     add_executable(${PROJECT_NAME} ${SOURCE_FILES} ${HEADER_FILES} ${OTHER_FILES} ${LangSrcs})
+    set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME "fosterm")
     target_link_libraries(${PROJECT_NAME} ${CMAKE_DL_LIBS})
 endif()
 

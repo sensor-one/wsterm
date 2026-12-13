@@ -58,7 +58,7 @@ QMoMainWindow::QMoMainWindow(QWidget *parent)
 {
     ui->setupUi(this);
 
-    setWindowTitle(tr("WoTerm"));
+    setWindowTitle(tr("FOSTerm"));
 
     QWoSshConf::instance()->refresh();
 

@@ -20,13 +20,13 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "Guangzhou AoYiDuo Network Technology Co., Ltd"
-            VALUE "FileDescription", "WoTerm Remote Access Assist"
+            VALUE "CompanyName", "FOSTerm Open-Source Contributors"
+            VALUE "FileDescription", "FOSTerm - Open-Source Multi-Protocol Terminal (derived from WoTerm)"
             VALUE "FileVersion", "@BUILD_VERSION_MAJOR@, @BUILD_VERSION_MINOR@, @BUILD_VERSION_PATCH@"
-            VALUE "InternalName", "WoTerm"
-            VALUE "LegalCopyright", "Copyright(C)2022 AoYiDuo"
-            VALUE "OriginalFilename", ""
-            VALUE "ProductName", "WoTerm"
+            VALUE "InternalName", "FOSTerm"
+            VALUE "LegalCopyright", "Apache-2.0 Open Source; Derived from WoTerm (Copyright (C) AoYiDuo)"
+            VALUE "OriginalFilename", "fosterm.exe"
+            VALUE "ProductName", "FOSTerm"
             VALUE "ProductVersion", "@BUILD_VERSION_MAJOR@, @BUILD_VERSION_MINOR@, @BUILD_VERSION_PATCH@"
         END
     END
