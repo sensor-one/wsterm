@@ -41,6 +41,9 @@
 #include <QTime>
 #include <QShortcut>
 #include <QFileDialog>
+#include <QFileInfo>
+#include <QDateTime>
+#include <QDir>
 #include <QFile>
 #include <QFontDatabase>
 
@@ -169,6 +172,11 @@ void QWoTermWidget::reloadProperty()
 bool QWoTermWidget::hasHistoryFile() const
 {
     return m_term->hasHistoryFile();
+}
+
+QString QWoTermWidget::historyFilePath() const
+{
+    return m_term->historyFilePath();
 }
 
 void QWoTermWidget::outputHistoryToFile()
@@ -334,26 +342,58 @@ void QWoTermWidget::onCleanHistory()
     m_term->cleanHistory();
 }
 
+void QWoTermWidget::copyAllToClipboard()
+{
+    QString txt = m_term->copyAllText();
+    if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+        int lines = txt.isEmpty() ? 0 : (txt.count('\n') + 1);
+        mw->showTemporaryStatus(tr("Copied entire session (%1 lines, %2 chars)").arg(lines).arg(txt.length()));
+    }
+}
+
 void QWoTermWidget::onOutputHistoryToFile()
 {
     QString pathLast = QWoSetting::value("histroy/lastSavePath").toString();
-    QString file = QFileDialog::getSaveFileName(this, tr("Save history to file"), pathLast, tr("log (*.log)"));
+    QString dirPath;
+    if(!pathLast.isEmpty()) {
+        QFileInfo fi(pathLast);
+        if(fi.isDir()) {
+            dirPath = fi.absoluteFilePath();
+        }else if(fi.dir().exists()) {
+            dirPath = fi.absolutePath();
+        }
+    }
+    if(dirPath.isEmpty()) {
+        dirPath = QWoSetting::historyFilePath();
+    }
+    QString baseName = m_target.isEmpty() ? (m_ttype == ETTLocalShell ? QStringLiteral("LocalShell") : QStringLiteral("Session")) : m_target;
+    baseName.replace(QRegExp(QStringLiteral("[\\\\/:*?\"<>|\\s]+")), QStringLiteral("_"));
+    QString defaultFile = QDir(dirPath).filePath(
+        QStringLiteral("%1_%2.log").arg(baseName, QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss")));
+
+    QString file = QFileDialog::getSaveFileName(this, tr("Log Session From Now"), defaultFile, tr("Log Files (*.log);;Text Files (*.txt);;All Files (*.*)"));
     if(file.isEmpty()) {
         return;
     }
     QFile hit(file);
-    if(!hit.open(QFile::WriteOnly)) {
-        QKxMessageBox::warning(this, tr("Warning"), tr("Failed to create file."));
+    if(!hit.open(QIODevice::WriteOnly | QIODevice::Append)) {
+        QKxMessageBox::warning(this, tr("Warning"), tr("Failed to create or open log file."));
         return;
     }
     hit.close();
     m_term->setHistoryFile(file);
     QWoSetting::setValue("histroy/lastSavePath", file);
+    if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+        mw->refreshLoggingStatus();
+    }
 }
 
 void QWoTermWidget::onStopOutputHistoryFile()
 {
     m_term->stopHistoryFile();
+    if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+        mw->refreshLoggingStatus();
+    }
 }
 
 void QWoTermWidget::onFloatThisTab()

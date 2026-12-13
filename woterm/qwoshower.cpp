@@ -997,6 +997,11 @@ bool QWoShower::tabMouseButtonPress(QMouseEvent *ev)
                 }
             }
             menu.addAction(QIcon("../private/skins/black/setting.png"), tr("Session Options... (Alt+O)"), this, SLOT(onSessionOptionsForTab()));
+            if(qobject_cast<QWoTermWidgetImpl*>(impl) != nullptr) {
+                QWoShowerWidget::EHistoryFileState logState = impl->historyFileState();
+                bool isLogging = (logState == QWoShowerWidget::eOtherNoFile || logState == QWoShowerWidget::eAllHasFiles);
+                menu.addAction(isLogging ? tr("Stop Logging") : tr("Start Logging (From Now)..."), this, SLOT(onToggleLogForTab()));
+            }
             menu.addAction(tr("Edit this session"), this, SLOT(onEditThisTabSession()));
             menu.addAction(tr("Float this tab"), this, SLOT(onFloatThisTabSession()));
             menu.addAction(tr("Show full screen"), impl, SLOT(onShowFullScreen()));
@@ -1246,6 +1251,24 @@ void QWoShower::onSessionOptionsForTab()
         }
     }
     impl->handleCustomProperties();
+}
+
+void QWoShower::onToggleLogForTab()
+{
+    if(m_tabMenu == nullptr) {
+        return;
+    }
+    QVariant vimpl = m_tabMenu->property(TAB_TARGET_IMPL);
+    QWoShowerWidget *impl = vimpl.value<QWoShowerWidget*>();
+    if(impl == nullptr) {
+        return;
+    }
+    QWoShowerWidget::EHistoryFileState state = impl->historyFileState();
+    if(state == QWoShowerWidget::eOtherNoFile || state == QWoShowerWidget::eAllHasFiles) {
+        impl->stopOutputHistoryToFile(false);
+    }else{
+        impl->outputHistoryToFile();
+    }
 }
 
 void QWoShower::onEditThisTabSession()

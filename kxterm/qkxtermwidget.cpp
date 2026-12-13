@@ -251,6 +251,11 @@ void QKxTermWidget::selectAllText()
     m_term->selectAll();
 }
 
+QString QKxTermWidget::copyAllText()
+{
+    return m_term->copyAllText();
+}
+
 void QKxTermWidget::clearScreen()
 {
     m_term->cleanScreen();

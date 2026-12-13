@@ -223,6 +223,14 @@ bool QWoTermWidgetImpl::eventFilter(QObject *watched, QEvent *ev)
 QWoShowerWidget::EHistoryFileState QWoTermWidgetImpl::historyFileState()
 {
     QWoTermWidget *term = qobject_cast<QWoTermWidget*>(lastFocusWidget());
+    if(term == nullptr) {
+        for(auto it = m_terms.begin(); it != m_terms.end(); ++it) {
+            if(*it != nullptr) {
+                term = *it;
+                break;
+            }
+        }
+    }
     if(term == nullptr || !term->hasHistoryFile()) {
         return eNoFile;
     }
@@ -240,6 +248,14 @@ void QWoTermWidgetImpl::outputHistoryToFile()
 {
     QWoTermWidget *term = qobject_cast<QWoTermWidget*>(lastFocusWidget());
     if(term == nullptr) {
+        for(auto it = m_terms.begin(); it != m_terms.end(); ++it) {
+            if(*it != nullptr) {
+                term = *it;
+                break;
+            }
+        }
+    }
+    if(term == nullptr) {
         return;
     }
     term->outputHistoryToFile();
@@ -249,6 +265,14 @@ void QWoTermWidgetImpl::stopOutputHistoryToFile(bool all)
 {
     if(!all) {
         QWoTermWidget *term = qobject_cast<QWoTermWidget*>(lastFocusWidget());
+        if(term == nullptr) {
+            for(auto it = m_terms.begin(); it != m_terms.end(); ++it) {
+                if(*it != nullptr) {
+                    term = *it;
+                    break;
+                }
+            }
+        }
         if(term == nullptr) {
             return;
         }

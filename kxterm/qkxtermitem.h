@@ -29,6 +29,7 @@ class QLabel;
 class QKxTouchPoint;
 class QKxBackgroundImageRender;
 class QKxEchoInput;
+class QFile;
 class QTERM_EXPORT QKxTermItem : public QWidget
 {
     Q_OBJECT
@@ -87,6 +88,7 @@ public:
     Q_PROPERTY(bool inputEnable READ inputEnable WRITE setInputEnable)
 public:
     explicit QKxTermItem(QWidget *parent = nullptr);
+    ~QKxTermItem();
 
     void setBackgroundImageRender(QKxBackgroundImageRender *render);
 
@@ -173,6 +175,7 @@ public:
     void setHistoryFile(const QString& file);
     void stopHistoryFile();
     bool hasHistoryFile() const;
+    QString historyFilePath() const;
 
     void cleanHistory();
     void cleanScreen();
@@ -204,6 +207,7 @@ public:
     Q_INVOKABLE void tryToPaste();
     Q_INVOKABLE void pastePlainText(const QString& txt);
     Q_INVOKABLE void selectAll();
+    Q_INVOKABLE QString copyAllText();
     Q_INVOKABLE void tryToShowFindTool();
 
     void resetTermSize();
@@ -218,6 +222,7 @@ signals:
     void activePathArrived(const QString& path);
     void showFindTool();
     void selectChanged();
+    void historyFileChanged(bool active, const QString& filePath);
 
 public slots:
     void onScreenChanged();
@@ -385,10 +390,19 @@ private:
     /* background image */
     QPointer<QKxBackgroundImageRender> m_bkImageRender;
 
-    // auto key repeat
+    void appendSessionLogBytes(const QByteArray &data);
+    void appendSessionLogText(const QString &text);
+    void flushSessionLogLine(bool force);
+private:
     QPointer<QTimer> m_keyAutoRepeat;
     QKeyEvent m_keyRepeat;
     qint64 m_timeLast;
+
+    // real-time session log (from-now logging)
+    QFile *m_logFile;
+    QString m_logFilePath;
+    int m_logAnsiState;
+    QString m_logLineBuf;
 };
 
 #endif // QTERM_H

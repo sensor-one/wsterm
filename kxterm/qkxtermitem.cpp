@@ -40,6 +40,7 @@
 #include <QInputMethod>
 #include <QDateTime>
 #include <QTextCodec>
+#include <QFile>
 
 #define REPAINT_TIMEOUT1 (20)
 #define REPAINT_TIMEOUT2 (40)
@@ -88,6 +89,8 @@ QKxTermItem::QKxTermItem(QWidget* parent)
     , m_keyRepeat(QEvent::None, 0, Qt::NoModifier)
     , m_backspaceMode(EBM_Keytab)
     , m_deleteMode(EDM_Keytab)
+    , m_logFile(nullptr)
+    , m_logAnsiState(0)
 {
     static int idx = 0;
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -136,6 +139,11 @@ QKxTermItem::QKxTermItem(QWidget* parent)
     setFont(font);
     setFocusPolicy(Qt::StrongFocus);
     QTimer::singleShot(100, this, SLOT(onSetActive()));
+}
+
+QKxTermItem::~QKxTermItem()
+{
+    stopHistoryFile();
 }
 
 void QKxTermItem::setBackgroundImageRender(QKxBackgroundImageRender *render)
@@ -551,12 +559,50 @@ void QKxTermItem::setHistorySize(int s)
 
 void QKxTermItem::setHistoryFile(const QString &file)
 {
-    m_vte->setHistoryFile(file);
+    stopHistoryFile();
+    if(file.isEmpty()) {
+        return;
+    }
+    QFile *f = new QFile(file, this);
+    if(!f->open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+        delete f;
+        return;
+    }
+    m_logFile = f;
+    m_logFilePath = file;
+    m_logAnsiState = 0;
+    m_logLineBuf.clear();
+    QString header = QStringLiteral("============================================================\n"
+                                    "Session log started: %1\n"
+                                    "============================================================\n")
+            .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss"));
+    m_logFile->write(header.toUtf8());
+    m_logFile->flush();
+    emit historyFileChanged(true, m_logFilePath);
 }
 
 void QKxTermItem::stopHistoryFile()
 {
-    m_vte->stopHistoryFile();
+    if(m_logFile != nullptr) {
+        flushSessionLogLine(true);
+        QString footer = QStringLiteral("\n============================================================\n"
+                                        "Session log stopped: %1\n"
+                                        "============================================================\n")
+                .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss"));
+        m_logFile->write(footer.toUtf8());
+        m_logFile->flush();
+        m_logFile->close();
+        delete m_logFile;
+        m_logFile = nullptr;
+        QString oldPath = m_logFilePath;
+        m_logFilePath.clear();
+        m_logAnsiState = 0;
+        m_logLineBuf.clear();
+        emit historyFileChanged(false, oldPath);
+    }
+    if(m_vte && m_vte->hasHistoryFile()) {
+        m_vte->stopHistoryFile();
+    }
 }
 
 void QKxTermItem::cleanHistory()
@@ -576,7 +622,107 @@ void QKxTermItem::cleanAll()
 
 bool QKxTermItem::hasHistoryFile() const
 {
-    return m_vte->hasHistoryFile();
+    return (m_logFile != nullptr && m_logFile->isOpen()) || (m_vte && m_vte->hasHistoryFile());
+}
+
+QString QKxTermItem::historyFilePath() const
+{
+    return m_logFilePath;
+}
+
+void QKxTermItem::appendSessionLogBytes(const QByteArray &data)
+{
+    if(m_logFile == nullptr || !m_logFile->isOpen() || data.isEmpty()) {
+        return;
+    }
+    QTextCodec *codec = m_vte ? m_vte->getTextCodec() : nullptr;
+    QString text = codec ? codec->toUnicode(data) : QString::fromUtf8(data);
+    appendSessionLogText(text);
+}
+
+void QKxTermItem::appendSessionLogText(const QString &text)
+{
+    if(m_logFile == nullptr || !m_logFile->isOpen() || text.isEmpty()) {
+        return;
+    }
+    bool wroteLine = false;
+    for(int i = 0; i < text.length(); ++i) {
+        QChar ch = text.at(i);
+        ushort u = ch.unicode();
+        switch(m_logAnsiState) {
+        case 0: // Normal
+            if(u == 0x1B) {
+                m_logAnsiState = 1;
+            }else if(u == '\n') {
+                flushSessionLogLine(true);
+                wroteLine = true;
+            }else if(u == '\r') {
+                // Ignore CR (clean LF line endings in Text mode)
+            }else if(u == '\b') {
+                if(!m_logLineBuf.isEmpty()) {
+                    m_logLineBuf.chop(1);
+                }
+            }else if(u == '\t' || u >= 0x20) {
+                m_logLineBuf.append(ch);
+            }
+            break;
+        case 1: // After ESC
+            if(u == '[') {
+                m_logAnsiState = 2; // CSI
+            }else if(u == ']' || u == 'P' || u == 'X' || u == '^' || u == '_') {
+                m_logAnsiState = 3; // OSC / DCS / APC
+            }else if(u == '(' || u == ')' || u == '*' || u == '+') {
+                m_logAnsiState = 5; // Charset designator (1 byte)
+            }else{
+                m_logAnsiState = 0;
+            }
+            break;
+        case 2: // CSI parameters until final byte 0x40..0x7E
+            if(u >= 0x40 && u <= 0x7E) {
+                if((u == 'H' || u == 'f' || u == 'E') && !m_logLineBuf.isEmpty()) {
+                    flushSessionLogLine(true);
+                    wroteLine = true;
+                }
+                m_logAnsiState = 0;
+            }
+            break;
+        case 3: // OSC / DCS until BEL or ST (ESC \)
+            if(u == 0x07) {
+                m_logAnsiState = 0;
+            }else if(u == 0x1B) {
+                m_logAnsiState = 4;
+            }
+            break;
+        case 4: // Expecting '\' to close ST
+            if(u == '\\') {
+                m_logAnsiState = 0;
+            }else if(u != 0x1B) {
+                m_logAnsiState = 3;
+            }
+            break;
+        case 5: // Skip 1 charset byte
+            m_logAnsiState = 0;
+            break;
+        }
+    }
+    if(wroteLine) {
+        m_logFile->flush();
+    }
+}
+
+void QKxTermItem::flushSessionLogLine(bool force)
+{
+    if(m_logFile == nullptr || !m_logFile->isOpen()) {
+        return;
+    }
+    if(!force && m_logLineBuf.isEmpty()) {
+        return;
+    }
+    if(!m_logLineBuf.isEmpty()) {
+        m_logFile->write(m_logLineBuf.toUtf8());
+        m_logLineBuf.clear();
+    }
+    m_logFile->write("\n");
 }
 
 bool QKxTermItem::appMode()
@@ -784,10 +930,29 @@ void QKxTermItem::pastePlainText(const QString &txt)
 
 void QKxTermItem::selectAll()
 {
+    int total = m_view->lineCount();
+    if(total <= 0) {
+        return;
+    }
+    int lastY = total - 1;
+    while(lastY > 0 && m_view->lineAt(lastY).cs.isEmpty()) {
+        lastY--;
+    }
     m_selectStart = QPoint(0, 0);
-    m_selectEnd = QPoint(m_columns-1, m_view->lineCount());
-    qDebug() << "start:" << m_selectStart << "end:" << m_selectEnd;
+    m_selectEnd = QPoint(m_columns > 0 ? m_columns - 1 : 0, lastY);
     m_view->setSelection(m_selectStart, m_selectEnd);
+    updateView(PF_Selection);
+}
+
+QString QKxTermItem::copyAllText()
+{
+    selectAll();
+    QString txt = selectedText();
+    if(!txt.isEmpty()) {
+        QClipboard *clip = QGuiApplication::clipboard();
+        clip->setText(txt);
+    }
+    return txt;
 }
 
 void QKxTermItem::tryToShowFindTool()
@@ -902,6 +1067,7 @@ void QKxTermItem::parse(const QByteArray &data)
     if(m_echoInput != nullptr) {
         m_echoInput->updateCursor(true);
     }
+    appendSessionLogBytes(data);
     m_vte->process(data);
 }
 
@@ -911,6 +1077,7 @@ void QKxTermItem::unicodeParse(const QString &data)
     if(m_echoInput != nullptr) {
         m_echoInput->updateCursor(true);
     }
+    appendSessionLogText(data);
     m_vte->unicodeProcess(data);
 }
 
@@ -2160,10 +2327,7 @@ void QKxTermItem::handleKeyEvent(QKeyEvent *ev)
         qDebug() << "start:" << m_selectStart << "end:" << m_selectEnd;
         m_view->setSelection(m_selectStart, m_selectEnd);
     }else if(op == QKxKeyTranslator::ESelectAll) {
-        m_selectStart = QPoint(0, 0);
-        m_selectEnd = QPoint(m_columns-1, m_view->lineCount());
-        qDebug() << "start:" << m_selectStart << "end:" << m_selectEnd;
-        m_view->setSelection(m_selectStart, m_selectEnd);
+        selectAll();
     }else if(!buf.isEmpty()) {
         char tmp[100];
         sprintf(tmp, "0x%x", ev->key());

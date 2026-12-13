@@ -979,3 +979,17 @@ QLabel#mappedKeyHint {
     color: #4ec9b0;
     font-family: Consolas, monospace;
 }
+
+QToolButton#statusBarLogBtn {
+    background-color: #8f2323;
+    color: #ffffff;
+    border: 1px solid #c94040;
+    border-radius: 3px;
+    padding: 1px 8px;
+    font-weight: bold;
+}
+
+QToolButton#statusBarLogBtn:hover {
+    background-color: #b02a2a;
+    border-color: #e05555;
+}

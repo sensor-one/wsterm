@@ -585,6 +585,7 @@ void QWoSshTermWidget::contextMenuEvent(QContextMenuEvent *ev)
     if(!clipTxt.isEmpty()) {
         menu.addAction(tr("Paste"), this, SLOT(onPasteFromClipboard()));
     }
+    menu.addAction(tr("Copy All Session Content"), this, SLOT(copyAllToClipboard()));
 
     menu.addAction(QIcon("../private/skins/black/reload.png"), tr("Force Reconnect"), this, SLOT(onForceToReconnect()));
     QAction *vsplit = menu.addAction(QIcon("../private/skins/black/vsplit.png"), tr("Split Vertical"));
@@ -604,9 +605,9 @@ void QWoSshTermWidget::contextMenuEvent(QContextMenuEvent *ev)
     menu.addSeparator();
     menu.addAction(tr("Clean history"), this, SLOT(onCleanHistory()));
     if(!hasHistoryFile()) {
-        menu.addAction(tr("Output history to file"), this, SLOT(onOutputHistoryToFile()));
+        menu.addAction(tr("Start Logging (From Now)..."), this, SLOT(onOutputHistoryToFile()));
     }else{
-        menu.addAction(tr("Stop history to file"), this, SLOT(onStopOutputHistoryFile()));
+        menu.addAction(tr("Stop Logging"), this, SLOT(onStopOutputHistoryFile()));
     }
     menu.addSeparator();
     menu.addAction(QIcon("../private/skins/black/upload.png"), tr("Zmodem upload"), this, SLOT(onZmodemSend()));

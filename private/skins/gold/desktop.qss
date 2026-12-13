@@ -670,3 +670,12 @@ QLabel#mappedKeyHint {
     padding: 6px 10px;
     color: #5c4308;
 }
+
+QToolButton#statusBarLogBtn {
+    background-color: #a62626;
+    color: #ffffff;
+    border: 1px solid #d94c4c;
+    border-radius: 3px;
+    padding: 1px 8px;
+    font-weight: bold;
+}

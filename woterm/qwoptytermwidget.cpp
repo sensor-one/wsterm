@@ -254,6 +254,7 @@ void QWoPtyTermWidget::contextMenuEvent(QContextMenuEvent *ev)
         m_copy = m_menu->addAction(tr("Copy"));
         QObject::connect(m_copy, SIGNAL(triggered()), this, SLOT(onCopyToClipboard()));
         m_paste = m_menu->addAction(tr("Paste"));
+        m_menu->addAction(tr("Copy All Session Content"), this, SLOT(copyAllToClipboard()));
         m_menu->addAction(QIcon("../private/skins/black/reload.png"), tr("Force reload"), this, SLOT(onForceToReconnect()));
         QObject::connect(m_paste, SIGNAL(triggered()), this, SLOT(onPasteFromClipboard()));
         QAction *vsplit = m_menu->addAction(QIcon("../private/skins/black/vsplit.png"), tr("Split vertical"));
@@ -272,8 +273,8 @@ void QWoPtyTermWidget::contextMenuEvent(QContextMenuEvent *ev)
         m_menu->addAction(QIcon("../private/skins/black/find.png"), tr("Find..."), this, SLOT(onShowFindBar()), ksFind);
         m_menu->addAction(QIcon("../private/skins/black/setting.png"), tr("Session Options..."), this, SLOT(openSessionOptions()));
         m_menu->addAction(QIcon("../private/skins/black/palette.png"), tr("Edit"), this, SLOT(onModifyThisSession()));
-        m_output = m_menu->addAction(tr("Output history to file"), this, SLOT(onOutputHistoryToFile()));
-        m_stop = m_menu->addAction(tr("Stop history to file"), this, SLOT(onStopOutputHistoryFile()));
+        m_output = m_menu->addAction(tr("Start Logging (From Now)..."), this, SLOT(onOutputHistoryToFile()));
+        m_stop = m_menu->addAction(tr("Stop Logging"), this, SLOT(onStopOutputHistoryFile()));
 
 #ifdef QT_DEBUG
         m_menu->addAction(tr("Test font"), this, SLOT(onPasteTestFont()));

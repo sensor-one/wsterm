@@ -89,11 +89,13 @@ public:
     void reloadProperty();
 
     bool hasHistoryFile() const;
+    QString historyFilePath() const;
     void outputHistoryToFile();
     void stopOutputHistoryFile();
 
 public slots:
     void openSessionOptions(int initialCategory = -1);
+    void copyAllToClipboard();
 signals:
     void aboutToClose(QCloseEvent* event);
 

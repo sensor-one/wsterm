@@ -408,6 +408,7 @@ void QWoTelnetTermWidget::contextMenuEvent(QContextMenuEvent *ev)
         m_copy = m_menu->addAction(tr("Copy"));
         QObject::connect(m_copy, SIGNAL(triggered()), this, SLOT(onCopyToClipboard()));
         m_paste = m_menu->addAction(tr("Paste"));
+        m_menu->addAction(tr("Copy All Session Content"), this, SLOT(copyAllToClipboard()));
         m_menu->addAction(QIcon("../private/skins/black/reload.png"), tr("Force Reconnect"), this, SLOT(onForceToReconnect()));
         QObject::connect(m_paste, SIGNAL(triggered()), this, SLOT(onPasteFromClipboard()));
         QAction *vsplit = m_menu->addAction(QIcon("../private/skins/black/vsplit.png"), tr("Split Vertical"));
@@ -433,8 +434,8 @@ void QWoTelnetTermWidget::contextMenuEvent(QContextMenuEvent *ev)
         //m_menu->addAction(QIcon("../private/skins/black/history.png"), tr("History"), this, SLOT(onSessionCommandHistory()));
         m_menu->addAction(tr("Duplicate in new window"), this, SLOT(onDuplicateInNewWindow()));
         m_menu->addAction(tr("Clean history"), this, SLOT(onCleanHistory()));
-        m_output = m_menu->addAction(tr("Output history to file"), this, SLOT(onOutputHistoryToFile()));
-        m_stop = m_menu->addAction(tr("Stop history to file"), this, SLOT(onStopOutputHistoryFile()));
+        m_output = m_menu->addAction(tr("Start Logging (From Now)..."), this, SLOT(onOutputHistoryToFile()));
+        m_stop = m_menu->addAction(tr("Stop Logging"), this, SLOT(onStopOutputHistoryFile()));
         m_menu->addSeparator();
         m_menu->addAction(QIcon("../private/skins/black/upload.png"), tr("Zmodem upload"), this, SLOT(onZmodemSend()));
         m_menu->addAction(QIcon("../private/skins/black/download.png"), tr("Zmodem receive"), this, SLOT(onZmodemRecv()));

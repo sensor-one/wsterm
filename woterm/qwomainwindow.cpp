@@ -1412,11 +1412,7 @@ void QWoMainWindow::onActionOpenLogDirectoryTriggered()
 
 void QWoMainWindow::onActionCopyTriggered()
 {
-    QWoShowerWidget *shower = activeShowerWidget();
-    if(shower == nullptr) {
-        return;
-    }
-    QWoTermWidget *term = qobject_cast<QWoTermWidget*>(shower->lastFocusWidget());
+    QWoTermWidget *term = activeTermWidget();
     if(term == nullptr) {
         return;
     }
@@ -1425,11 +1421,7 @@ void QWoMainWindow::onActionCopyTriggered()
 
 void QWoMainWindow::onActionPasteTriggered()
 {
-    QWoShowerWidget *shower = activeShowerWidget();
-    if(shower == nullptr) {
-        return;
-    }
-    QWoTermWidget *term = qobject_cast<QWoTermWidget*>(shower->lastFocusWidget());
+    QWoTermWidget *term = activeTermWidget();
     if(term == nullptr) {
         return;
     }
@@ -1438,11 +1430,7 @@ void QWoMainWindow::onActionPasteTriggered()
 
 void QWoMainWindow::onActionPasteSelectionTextTriggered()
 {
-    QWoShowerWidget *shower = activeShowerWidget();
-    if(shower == nullptr) {
-        return;
-    }
-    QWoTermWidget *term = qobject_cast<QWoTermWidget*>(shower->lastFocusWidget());
+    QWoTermWidget *term = activeTermWidget();
     if(term == nullptr) {
         return;
     }
@@ -1452,24 +1440,38 @@ void QWoMainWindow::onActionPasteSelectionTextTriggered()
 
 void QWoMainWindow::onActionSelectAllTriggered()
 {
-    QWoShowerWidget *shower = activeShowerWidget();
-    if(shower == nullptr) {
-        return;
-    }
-    QWoTermWidget *term = qobject_cast<QWoTermWidget*>(shower->lastFocusWidget());
+    QWoTermWidget *term = activeTermWidget();
     if(term == nullptr) {
         return;
     }
     term->selectAllText();
 }
 
-void QWoMainWindow::onActionFindTriggered()
+void QWoMainWindow::onActionCopyAllTriggered()
 {
-    QWoShowerWidget *shower = activeShowerWidget();
-    if(shower == nullptr) {
+    QWoTermWidget *term = activeTermWidget();
+    if(term == nullptr) {
         return;
     }
-    QWoTermWidget *term = qobject_cast<QWoTermWidget*>(shower->lastFocusWidget());
+    term->copyAllToClipboard();
+}
+
+void QWoMainWindow::onToggleLogSession()
+{
+    QWoTermWidget *term = activeTermWidget();
+    if(term == nullptr) {
+        return;
+    }
+    if(term->hasHistoryFile()) {
+        term->stopOutputHistoryFile();
+    }else{
+        term->outputHistoryToFile();
+    }
+}
+
+void QWoMainWindow::onActionFindTriggered()
+{
+    QWoTermWidget *term = activeTermWidget();
     if(term == nullptr) {
         return;
     }
@@ -1478,11 +1480,7 @@ void QWoMainWindow::onActionFindTriggered()
 
 void QWoMainWindow::onActionFindNextTriggered()
 {
-    QWoShowerWidget *shower = activeShowerWidget();
-    if(shower == nullptr) {
-        return;
-    }
-    QWoTermWidget *term = qobject_cast<QWoTermWidget*>(shower->lastFocusWidget());
+    QWoTermWidget *term = activeTermWidget();
     if(term == nullptr) {
         return;
     }
@@ -1491,11 +1489,7 @@ void QWoMainWindow::onActionFindNextTriggered()
 
 void QWoMainWindow::onActionFindPreviousTriggered()
 {
-    QWoShowerWidget *shower = activeShowerWidget();
-    if(shower == nullptr) {
-        return;
-    }
-    QWoTermWidget *term = qobject_cast<QWoTermWidget*>(shower->lastFocusWidget());
+    QWoTermWidget *term = activeTermWidget();
     if(term == nullptr) {
         return;
     }
@@ -1504,11 +1498,7 @@ void QWoMainWindow::onActionFindPreviousTriggered()
 
 void QWoMainWindow::onActionFindAllTriggered()
 {
-    QWoShowerWidget *shower = activeShowerWidget();
-    if(shower == nullptr) {
-        return;
-    }
-    QWoTermWidget *term = qobject_cast<QWoTermWidget*>(shower->lastFocusWidget());
+    QWoTermWidget *term = activeTermWidget();
     if(term == nullptr) {
         return;
     }
@@ -1517,53 +1507,34 @@ void QWoMainWindow::onActionFindAllTriggered()
 
 void QWoMainWindow::onActionClearScreenTriggered()
 {
-    QWoShowerWidget *shower = activeShowerWidget();
-    if(shower == nullptr) {
-        return;
-    }
-    QWoTermWidget *term = qobject_cast<QWoTermWidget*>(shower->lastFocusWidget());
+    QWoTermWidget *term = activeTermWidget();
     if(term == nullptr) {
         return;
     }
-
     term->clearScreen();
 }
 
 void QWoMainWindow::onActionClearHistoryTriggered()
 {
-    QWoShowerWidget *shower = activeShowerWidget();
-    if(shower == nullptr) {
-        return;
-    }
-    QWoTermWidget *term = qobject_cast<QWoTermWidget*>(shower->lastFocusWidget());
+    QWoTermWidget *term = activeTermWidget();
     if(term == nullptr) {
         return;
     }
-
     term->clearHistory();
 }
 
 void QWoMainWindow::onActionClearAllTriggered()
 {
-    QWoShowerWidget *shower = activeShowerWidget();
-    if(shower == nullptr) {
-        return;
-    }
-    QWoTermWidget *term = qobject_cast<QWoTermWidget*>(shower->lastFocusWidget());
+    QWoTermWidget *term = activeTermWidget();
     if(term == nullptr) {
         return;
     }
-
     term->clearAll();
 }
 
 void QWoMainWindow::onActionResetWindowSizeTriggered()
 {
-    QWoShowerWidget *shower = activeShowerWidget();
-    if(shower == nullptr) {
-        return;
-    }
-    QWoTermWidget *term = qobject_cast<QWoTermWidget*>(shower->lastFocusWidget());
+    QWoTermWidget *term = activeTermWidget();
     if(term == nullptr) {
         return;
     }
@@ -1639,6 +1610,11 @@ void QWoMainWindow::onActionTranslucentTriggered()
 void QWoMainWindow::onMenuFileAboutToShow()
 {
     QWoShowerWidget *shower = activeShowerWidget();    
+    QWoTermWidget *term = activeTermWidget();
+    if(m_actLogSession) {
+        m_actLogSession->setEnabled(term != nullptr);
+        m_actLogSession->setChecked(term != nullptr && term->hasHistoryFile());
+    }
 
     if(shower == nullptr) {
         ui->actionStopSession->setEnabled(false);
@@ -1680,7 +1656,7 @@ void QWoMainWindow::onMenuLogAboutToShow()
     ui->actionOpenLogFile->setDisabled(pathLast.isEmpty());
     ui->actionOpenLogDirectory->setDisabled(pathLast.isEmpty());
 
-    QWoTermWidget *widget = qobject_cast<QWoTermWidget*>(shower->lastFocusWidget());
+    QWoTermWidget *widget = activeTermWidget();
     if(widget == nullptr) {
         ui->actionLogToFile->setEnabled(false);
         ui->actionStopLogFile->setEnabled(false);
@@ -1709,34 +1685,16 @@ void QWoMainWindow::onMenuLogAboutToShow()
 
 void QWoMainWindow::onMenuEditAboutToShow()
 {
-    QWoShowerWidget *shower = activeShowerWidget();
-    if(shower == nullptr) {
-        ui->actionCopy->setEnabled(false);
-        ui->actionPaste->setEnabled(false);
-        ui->actionPasteSelectionText->setEnabled(false);
-
-        ui->actionSelectAll->setEnabled(false);
-        ui->actionFind->setEnabled(false);
-        ui->actionFindNext->setEnabled(false);
-        ui->actionFindPrevious->setEnabled(false);
-        ui->actionFindAll->setEnabled(false);
-
-        ui->actionClear->setEnabled(false);
-        ui->actionClearHistory->setEnabled(false);
-        ui->actionClearScreen->setEnabled(false);
-        ui->actionClearAll->setEnabled(false);
-
-        ui->actionResetWindowSize->setEnabled(false);
-        return;
-    }
-    QWoTermWidget *widget = qobject_cast<QWoTermWidget*>(shower->lastFocusWidget());
-
+    QWoTermWidget *widget = activeTermWidget();
     if(widget == nullptr) {
         ui->actionCopy->setEnabled(false);
         ui->actionPaste->setEnabled(false);
         ui->actionPasteSelectionText->setEnabled(false);
 
         ui->actionSelectAll->setEnabled(false);
+        if(m_actCopyAll) {
+            m_actCopyAll->setEnabled(false);
+        }
         ui->actionFind->setEnabled(false);
         ui->actionFindNext->setEnabled(false);
         ui->actionFindPrevious->setEnabled(false);
@@ -1755,6 +1713,9 @@ void QWoMainWindow::onMenuEditAboutToShow()
     ui->actionPasteSelectionText->setEnabled(widget->canCopy() && !widget->readOnly());
 
     ui->actionSelectAll->setEnabled(true);
+    if(m_actCopyAll) {
+        m_actCopyAll->setEnabled(true);
+    }
     ui->actionFind->setEnabled(true);
     ui->actionFindNext->setEnabled(true);
     ui->actionFindPrevious->setEnabled(true);
@@ -1870,6 +1831,16 @@ void QWoMainWindow::initMenuBar()
     ui->actionAdministrator->setEnabled(QKxVer::instance()->isFullFeather());
 
     //File
+    ui->actionLogToFile->setText(tr("Start Logging (From Now)..."));
+    ui->actionStopLogFile->setText(tr("Stop Logging"));
+    m_actLogSession = new QAction(tr("Log Session (From Now)"), this);
+    m_actLogSession->setCheckable(true);
+    QObject::connect(m_actLogSession, SIGNAL(triggered()), this, SLOT(onToggleLogSession()));
+    if(ui->menuLog && ui->menuLog->menuAction()) {
+        ui->menuFile->insertAction(ui->menuLog->menuAction(), m_actLogSession);
+    }else{
+        ui->menuFile->addAction(m_actLogSession);
+    }
     QObject::connect(ui->actionStopSession, SIGNAL(triggered()), this, SLOT(onActionStopSessionTriggered()));
     QObject::connect(ui->actionReconnectSession, SIGNAL(triggered()), this, SLOT(onActionReconnectSessionTriggered()));
     QObject::connect(ui->actionReconnectAllSession, SIGNAL(triggered()), this, SLOT(onActionReconnectAllSessionTriggered()));
@@ -1883,7 +1854,11 @@ void QWoMainWindow::initMenuBar()
     QObject::connect(ui->actionCopy, SIGNAL(triggered()), this, SLOT(onActionCopyTriggered()));
     QObject::connect(ui->actionPaste, SIGNAL(triggered()), this, SLOT(onActionPasteTriggered()));
     QObject::connect(ui->actionPasteSelectionText, SIGNAL(triggered()), this, SLOT(onActionPasteSelectionTextTriggered()));
+    ui->actionSelectAll->setText(tr("Select All (Ctrl+Shift+A)"));
     QObject::connect(ui->actionSelectAll, SIGNAL(triggered()), this, SLOT(onActionSelectAllTriggered()));
+    m_actCopyAll = new QAction(QIcon("../private/skins/black/copy.png"), tr("Copy All Session Content"), this);
+    QObject::connect(m_actCopyAll, SIGNAL(triggered()), this, SLOT(onActionCopyAllTriggered()));
+    ui->menuEdit->insertAction(ui->actionFind, m_actCopyAll);
     QObject::connect(ui->actionFind, SIGNAL(triggered()), this, SLOT(onActionFindTriggered()));
     QObject::connect(ui->actionFindNext, SIGNAL(triggered()), this, SLOT(onActionFindNextTriggered()));
     QObject::connect(ui->actionFindPrevious, SIGNAL(triggered()), this, SLOT(onActionFindPreviousTriggered()));
@@ -2086,6 +2061,12 @@ bool QWoMainWindow::eventFilter(QObject *obj, QEvent *ev)
             if(mods == Qt::AltModifier && key == Qt::Key_O) {
                 return dispatch([this]() { onSessionOptions(); }, false);
             }
+            // Select All Session Content: Ctrl+Shift+A
+            if(mods == (Qt::ControlModifier | Qt::ShiftModifier) && key == Qt::Key_A) {
+                if(activeTermWidget() != nullptr) {
+                    return dispatch([this]() { onActionSelectAllTriggered(); }, false);
+                }
+            }
             // Direct Tab Switch: Alt+1..8 / Ctrl+1..8 -> Tab 1..8; Alt+9 / Ctrl+9 -> Last Tab
             if((mods == Qt::AltModifier || mods == Qt::ControlModifier) && key >= Qt::Key_1 && key <= Qt::Key_9) {
                 int idx = (key == Qt::Key_9) ? -1 : (key - Qt::Key_1);
@@ -2141,6 +2122,27 @@ void QWoMainWindow::initStatusBar()
     m_btnStatusQuickCmds->setChecked(QWoSetting::value("quickCommandBar/visible", true).toBool());
     QObject::connect(m_btnStatusQuickCmds, SIGNAL(toggled(bool)), this, SLOT(onToggleQuickCommandBar(bool)));
     bar->addWidget(m_btnStatusQuickCmds);
+
+    m_btnStatusLogging = makeStatusBtn(QString(), tr("● LOG"), tr("Session is logging to file (click for options)"));
+    m_btnStatusLogging->setObjectName(QStringLiteral("statusBarLogBtn"));
+    m_btnStatusLogging->setVisible(false);
+    m_btnStatusLogging->setPopupMode(QToolButton::InstantPopup);
+    QMenu *logStatusMenu = new QMenu(m_btnStatusLogging);
+    QObject::connect(logStatusMenu, &QMenu::aboutToShow, this, [=]() {
+        logStatusMenu->clear();
+        QWoTermWidget *tw = activeTermWidget();
+        if(tw && tw->hasHistoryFile()) {
+            QString fp = tw->historyFilePath();
+            QAction *infoAct = logStatusMenu->addAction(QFileInfo(fp).fileName());
+            infoAct->setEnabled(false);
+            logStatusMenu->addSeparator();
+            logStatusMenu->addAction(tr("Stop Logging"), this, SLOT(onActionStopLogFileTriggered()));
+            logStatusMenu->addAction(tr("Open Log File"), this, SLOT(onActionOpenLogFileTriggered()));
+            logStatusMenu->addAction(tr("Open Log Directory"), this, SLOT(onActionOpenLogDirectoryTriggered()));
+        }
+    });
+    m_btnStatusLogging->setMenu(logStatusMenu);
+    bar->addWidget(m_btnStatusLogging);
 
     m_btnStopQuickSeq = makeStatusBtn("../private/skins/black/tabclose.png", tr("Stop Delay"), tr("Cancel running delayed quick command"));
     m_btnStopQuickSeq->setVisible(false);
@@ -2308,8 +2310,36 @@ void QWoMainWindow::applyBottomQuickButtonsVisibility()
     }
 }
 
+void QWoMainWindow::refreshLoggingStatus()
+{
+    updateStatusBarInfo();
+}
+
+void QWoMainWindow::showTemporaryStatus(const QString &msg, int durationMs)
+{
+    if(m_lblStatusTab) {
+        m_lblStatusTab->setText(QStringLiteral("  ") + msg);
+        if(durationMs > 0) {
+            QTimer::singleShot(durationMs, this, [this]() {
+                updateStatusBarInfo();
+            });
+        }
+    }
+}
+
 void QWoMainWindow::updateStatusBarInfo()
 {
+    QWoTermWidget *tw = activeTermWidget();
+    bool isLogging = (tw != nullptr && tw->hasHistoryFile());
+    if(m_btnStatusLogging) {
+        m_btnStatusLogging->setVisible(isLogging);
+        if(isLogging) {
+            QString fp = tw->historyFilePath();
+            QString fn = QFileInfo(fp).fileName();
+            m_btnStatusLogging->setText(QStringLiteral("● LOG: %1").arg(fn.isEmpty() ? tr("Active") : fn));
+            m_btnStatusLogging->setToolTip(tr("Logging session from start point to:\n%1\nClick to stop or open log.").arg(fp));
+        }
+    }
     if(m_lblStatusTab) {
         int idx = m_tab ? m_tab->currentIndex() : -1;
         if(idx >= 0 && m_tab) {
@@ -2409,6 +2439,9 @@ void QWoMainWindow::tryToMakeLicenseTrial()
 
 QWoShowerWidget *QWoMainWindow::activeShowerWidget()
 {
+    if(m_tab == nullptr) {
+        return nullptr;
+    }
     int idx = m_tab->currentIndex();
     if(idx < 0) {
         return nullptr;
@@ -2416,6 +2449,27 @@ QWoShowerWidget *QWoMainWindow::activeShowerWidget()
     QVariant v = m_tab->tabData(idx);
     QWoShowerWidget *impl = v.value<QWoShowerWidget*>();
     return impl;
+}
+
+QWoTermWidget *QWoMainWindow::activeTermWidget()
+{
+    QWoShowerWidget *shower = activeShowerWidget();
+    if(shower == nullptr) {
+        return nullptr;
+    }
+    QWoTermWidget *term = qobject_cast<QWoTermWidget*>(shower->lastFocusWidget());
+    if(term != nullptr) {
+        return term;
+    }
+    if(QWoTermWidgetImpl *impl = qobject_cast<QWoTermWidgetImpl*>(shower)) {
+        QList<QPointer<QWoTermWidget>> terms = impl->termAll();
+        for(int i = 0; i < terms.size(); ++i) {
+            if(terms.at(i) != nullptr) {
+                return terms.at(i);
+            }
+        }
+    }
+    return nullptr;
 }
 
 QWoTermWidget *QWoMainWindow::focusTermWidget()

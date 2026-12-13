@@ -50,6 +50,8 @@ public:
     static QWoShower *shower();
 
     void updateHistory(const QString& target, int type);
+    void refreshLoggingStatus();
+    void showTemporaryStatus(const QString& msg, int durationMs = 3000);
 
 protected:
     void closeEvent(QCloseEvent *event);
@@ -88,6 +90,8 @@ private slots:
     void onSwitchToTabIndex(int index);
     void onDuplicateCurrentTab();
     void onSessionOptions();
+    void onToggleLogSession();
+    void onActionCopyAllTriggered();
     void onSendQuickCommand(const QByteArray& payload, bool sendToAllPanes);
     void onSendQuickCommandSequence(const QString& label, const QList<QuickCommandStep>& steps, bool sendToAllPanes);
     void onCancelQuickCommandSequence();
@@ -203,6 +207,7 @@ private:
 
     // QWoShowWidget
     QWoShowerWidget *activeShowerWidget();
+    QWoTermWidget *activeTermWidget();
     QWoTermWidget *focusTermWidget();
 private:
     Ui::QWoMainWindow *ui;
@@ -217,10 +222,13 @@ private:
     QPointer<QWoTunnelDialog> m_dlgTunnel;
     QPointer<QToolButton> m_btnStatusDock;
     QPointer<QToolButton> m_btnStatusQuickCmds;
+    QPointer<QToolButton> m_btnStatusLogging;
     QPointer<QToolButton> m_btnStopQuickSeq;
     QPointer<QToolButton> m_btnStatusQuickConfig;
     QPointer<QMenu> m_viewQuickButtonsMenu;
     QPointer<QAction> m_actQuickCmdBar;
+    QPointer<QAction> m_actLogSession;
+    QPointer<QAction> m_actCopyAll;
     QPointer<QAction> m_actDuplicateTab;
     QPointer<QAction> m_actSessionOptions;
     QPointer<QAction> m_actNextTab;
