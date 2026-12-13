@@ -347,8 +347,37 @@ QComboBox::item:selected {
 
 QCheckBox {
     background: transparent;
-    spacing: 6px;
-    color: #cccccc;
+    spacing: 7px;
+    color: #d4d4d4;
+}
+
+QCheckBox::indicator {
+    width: 15px;
+    height: 15px;
+    border-radius: 3px;
+    border: 1px solid #787878;
+    background-color: #1c1c1c;
+}
+
+QCheckBox::indicator:hover {
+    border-color: #3794ff;
+    background-color: #2a2d2e;
+}
+
+QCheckBox::indicator:checked {
+    background-color: #0e639c;
+    border: 1px solid #1177bb;
+    image: url(../private/skins/black/check.png);
+}
+
+QCheckBox::indicator:checked:hover {
+    background-color: #1177bb;
+    border-color: #3794ff;
+}
+
+QCheckBox::indicator:disabled {
+    border-color: #444444;
+    background-color: #252526;
 }
 
 QLabel {
@@ -557,11 +586,74 @@ QSlider::sub-page:horizontal:disabled {
 }
 
 /* ==================== Popups & Auxiliary Panels ==================== */
-QWoPasswordInput, QWoVncFtpWidget {
+QWoVncFtpWidget {
     background-color: #252526;
     padding: 6px;
     border: 1px solid #454545;
     border-radius: 5px;
+}
+
+QWoPasswordInput {
+    background-color: #252526;
+    border: 1px solid #4e4e52;
+    border-radius: 8px;
+}
+
+QWoPasswordInput QLabel#title {
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: bold;
+}
+
+QWoPasswordInput QFrame#line {
+    background-color: #3a3a3d;
+    border: none;
+}
+
+QWoPasswordInput QLabel#tip {
+    color: #b8b8b8;
+    font-size: 12px;
+}
+
+QWoPasswordInput QLineEdit#password {
+    background-color: #1b1b1c;
+    color: #f0f0f0;
+    border: 1px solid #4d4d50;
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 13px;
+    selection-background-color: #264f78;
+}
+
+QWoPasswordInput QLineEdit#password:focus {
+    border: 1px solid #007acc;
+    background-color: #161617;
+}
+
+QWoPasswordInput QCheckBox {
+    color: #d8d8d8;
+    font-size: 12px;
+    spacing: 7px;
+    padding: 2px 0px;
+}
+
+QWoPasswordInput QPushButton#btnFinish {
+    background-color: #0e639c;
+    color: #ffffff;
+    border: 1px solid #1177bb;
+    border-radius: 4px;
+    padding: 5px 18px;
+    font-size: 12px;
+    font-weight: bold;
+}
+
+QWoPasswordInput QPushButton#btnFinish:hover {
+    background-color: #1177bb;
+    border-color: #3794ff;
+}
+
+QWoPasswordInput QPushButton#btnFinish:pressed {
+    background-color: #094771;
 }
 
 QWoSftpTransferWidget {

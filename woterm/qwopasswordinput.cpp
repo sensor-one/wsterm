@@ -17,6 +17,8 @@
 #include <QPainter>
 #include <QMouseEvent>
 #include <QTimer>
+#include <QPixmap>
+#include <QGraphicsDropShadowEffect>
 
 QWoPasswordInput::QWoPasswordInput(QWidget *parent)
     : QWoWidget(parent)
@@ -25,17 +27,35 @@ QWoPasswordInput::QWoPasswordInput(QWidget *parent)
 {
     setAttribute(Qt::WA_DeleteOnClose);
     ui->setupUi(this);
+    setMinimumWidth(360);
+
+    QPixmap lockPix("../private/skins/black/lock2.png");
+    if(!lockPix.isNull()) {
+        ui->iconLabel->setPixmap(lockPix.scaled(16, 16, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        ui->iconLabel->setAlignment(Qt::AlignCenter);
+    }else{
+        ui->iconLabel->setVisible(false);
+    }
+
+    QGraphicsDropShadowEffect *shadow = new QGraphicsDropShadowEffect(this);
+    shadow->setBlurRadius(24);
+    shadow->setOffset(0, 6);
+    shadow->setColor(QColor(0, 0, 0, 160));
+    setGraphicsEffect(shadow);
 
     QObject::connect(ui->visible, SIGNAL(clicked(bool)), this, SLOT(onPasswordVisible(bool)));
     QObject::connect(ui->btnFinish, SIGNAL(clicked()), this, SLOT(onClose()));
     QObject::connect(ui->password, SIGNAL(returnPressed()), this, SLOT(onClose()));
 
+    ui->save->setCursor(Qt::PointingHandCursor);
+    ui->visible->setCursor(Qt::PointingHandCursor);
+    ui->btnFinish->setCursor(Qt::PointingHandCursor);
     ui->password->setFocusPolicy(Qt::StrongFocus);
     ui->password->setFocus();
     QFont ft = ui->title->font();
     ft.setBold(true);
     ui->title->setFont(ft);
-    ui->title->setAlignment(Qt::AlignHCenter);
+    ui->title->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
     adjustSize();
 }
 
@@ -47,13 +67,15 @@ QWoPasswordInput::~QWoPasswordInput()
 void QWoPasswordInput::reset(const QString &title, const QString &prompt, bool echo)
 {
     ui->title->setText(title);
-    ui->tip->setText(prompt);
+    ui->tip->setText(prompt.trimmed());
     ui->save->setChecked(false);
     ui->save->setVisible(!echo);
     ui->visible->setVisible(!echo);
     ui->visible->setChecked(echo);
     ui->password->clear();
+    ui->password->setPlaceholderText(echo ? tr("Enter response...") : tr("Enter password..."));
     ui->password->setEchoMode(echo ? QLineEdit::Normal : QLineEdit::Password);
+    QTimer::singleShot(0, ui->password, SLOT(setFocus()));
 }
 
 void QWoPasswordInput::onPasswordVisible(bool checked)
