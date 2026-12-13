@@ -24,6 +24,7 @@
 #include <QDir>
 #include <QDateTime>
 #include <QDebug>
+#include <QSet>
 #include <QTimer>
 
 
@@ -150,6 +151,42 @@ static bool createGroupsTable(SQLite::Database& db) {
     return false;
 }
 
+static bool ensureServersSchema(SQLite::Database& db) {
+    createIdentitiesTable(db);
+    createServersTable(db);
+    createGroupsTable(db);
+    QSet<QString> cols;
+    SQLite::Statement info(db, "PRAGMA table_info(servers)");
+    while(info.executeStep()) {
+        cols.insert(QString::fromStdString(info.getColumn("name").getString()));
+    }
+    struct ColDef {
+        const char *name;
+        const char *ddl;
+    };
+    const ColDef required[] = {
+        {"groupName",   "ALTER TABLE servers ADD COLUMN groupName VARCHAR(100) DEFAULT 'Default'"},
+        {"baudRate",    "ALTER TABLE servers ADD COLUMN baudRate VARCHAR(100) DEFAULT ''"},
+        {"dataBits",    "ALTER TABLE servers ADD COLUMN dataBits VARCHAR(100) DEFAULT ''"},
+        {"parity",      "ALTER TABLE servers ADD COLUMN parity VARCHAR(100) DEFAULT ''"},
+        {"stopBits",    "ALTER TABLE servers ADD COLUMN stopBits VARCHAR(100) DEFAULT ''"},
+        {"flowControl", "ALTER TABLE servers ADD COLUMN flowControl VARCHAR(100) DEFAULT ''"},
+    };
+    bool addedGroupName = false;
+    for(size_t i = 0; i < sizeof(required) / sizeof(required[0]); ++i) {
+        if(!cols.contains(QString::fromLatin1(required[i].name))) {
+            db.exec(required[i].ddl);
+            if(QString::fromLatin1(required[i].name) == QLatin1String("groupName")) {
+                addedGroupName = true;
+            }
+        }
+    }
+    if(addedGroupName && cols.contains(QStringLiteral("path"))) {
+        db.exec("UPDATE servers SET groupName=CASE WHEN path IS NOT NULL AND path!='' THEN path ELSE 'Default' END WHERE groupName IS NULL OR groupName=''");
+    }
+    return true;
+}
+
 QWoSshConf::QWoSshConf(const QString& dbFile, QObject *parent)
     : QObject (parent)
     , m_dbFile(dbFile)
@@ -199,6 +236,14 @@ void QWoSshConf::init()
         }
     }
     m_bInit = databaseValid(m_dbFile);
+    if(m_bInit) {
+        try {
+            SQLite::Database db(m_dbFile.toUtf8(), SQLite::OPEN_READWRITE);
+            ensureServersSchema(db);
+        } catch(std::exception& e) {
+            qWarning() << "QWoSshConf::init schema migration failed:" << e.what();
+        }
+    }
 }
 
 QWoSshConf *QWoSshConf::instance()
@@ -216,6 +261,7 @@ bool QWoSshConf::restore(const QString &dbBackup)
         QFile::remove(m_dbFile);
         SQLite::Database db(m_dbFile.toUtf8(), SQLite::OPEN_READWRITE|SQLite::OPEN_CREATE);
         db.backup(dbBackup.toUtf8(), db.Load);
+        ensureServersSchema(db);
         resetLater();
         return true;
     } catch (...) {
@@ -625,10 +671,13 @@ QList<GroupInfo> QWoSshConf::loadGroupFromSqlite(const QString& dbFile)
 
 bool QWoSshConf::save(const HostInfo &hi)
 {
+    if(!m_bInit) {
+        init();
+    }
     try{
         SQLite::Database db(m_dbFile.toUtf8(), SQLite::OPEN_READWRITE|SQLite::OPEN_CREATE);
         if(!db.tableExists("servers")) {
-            return false;
+            ensureServersSchema(db);
         }
         SQLite::Statement query(db, "select name from servers where name=@name and delFlag=0");
         query.bind("@name", hi.name.toStdString());
@@ -691,7 +740,8 @@ bool QWoSshConf::save(const HostInfo &hi)
         }
     }catch(std::exception& e) {
         QByteArray err = e.what();
-        qDebug() << "convertConfToSqlite" << err;
+        qWarning() << "QWoSshConf::save failed:" << err;
+        return false;
     }
     return true;
 }
