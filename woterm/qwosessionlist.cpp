@@ -315,9 +315,41 @@ void QWoSessionList::buildUi()
         btnLocal->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         btnLocal->setIcon(QIcon("../private/skins/black/console.png"));
         btnLocal->setText(tr("Local"));
-        btnLocal->setToolTip(tr("Open local shell (Alt+L)"));
+        btnLocal->setToolTip(tr("Open local shell (Alt+L) — click arrow for PowerShell / CMD / WSL"));
         btnLocal->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         btnLocal->setMinimumHeight(24);
+        btnLocal->setPopupMode(QToolButton::MenuButtonPopup);
+        QMenu *localMenu = new QMenu(btnLocal);
+        QObject::connect(localMenu, &QMenu::aboutToShow, this, [=]() {
+            localMenu->clear();
+            QList<QWoUtils::LocalShellProfile> shells = QWoUtils::availableLocalShells(false);
+            bool hasShell = false;
+            bool hasWsl = false;
+            for(const QWoUtils::LocalShellProfile &p : shells) {
+                if(p.category == "shell") {
+                    hasShell = true;
+                    localMenu->addAction(QIcon("../private/skins/black/console.png"), p.name, this, [=]() {
+                        emit openLocalShellWithCommandRequested(p.command, p.name);
+                    });
+                }
+            }
+            for(const QWoUtils::LocalShellProfile &p : shells) {
+                if(p.category == "wsl") {
+                    if(!hasWsl && hasShell) {
+                        localMenu->addSeparator();
+                    }
+                    hasWsl = true;
+                    localMenu->addAction(QIcon("../private/skins/black/console.png"), p.name, this, [=]() {
+                        emit openLocalShellWithCommandRequested(p.command, p.name);
+                    });
+                }
+            }
+            localMenu->addSeparator();
+            localMenu->addAction(QIcon("../private/skins/black/reload.png"), tr("Refresh Local Shells / WSL"), this, [=]() {
+                QWoUtils::availableLocalShells(true);
+            });
+        });
+        btnLocal->setMenu(localMenu);
 
         QToolButton *btnSerial = new QToolButton(this);
         btnSerial->setObjectName("sessionToolBtn");

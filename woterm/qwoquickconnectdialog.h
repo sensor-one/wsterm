@@ -33,6 +33,7 @@ public:
 signals:
     void readyToConnect(const QString& target, int type);
     void openLocalShellRequested();
+    void openLocalShellWithCommandRequested(const QString& command, const QString& title);
     void openSerialPortRequested();
     void sessionSaved(const QString& name);
 

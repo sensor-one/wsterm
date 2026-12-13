@@ -18,6 +18,7 @@
 #include "qwovncwidgetimpl.h"
 #include "qwordpwidgetimpl.h"
 #include "qwoptytermwidgetimpl.h"
+#include "qwoptytermwidget.h"
 #include "qwomainwindow.h"
 #include "qwosshconf.h"
 #include "qwoevent.h"
@@ -125,6 +126,9 @@ bool QWoShower::openSessionManagerTab(bool focusQuickConnect)
         }
     });
     QObject::connect(mgr, SIGNAL(openLocalShellRequested()), this, SLOT(onOpenLocalSession()));
+    QObject::connect(mgr, &QWoSessionManagerTab::openLocalShellWithCommandRequested, this, [=](const QString& cmd, const QString& title) {
+        openLocalShell(cmd, title);
+    });
     QObject::connect(mgr, SIGNAL(openSerialPortRequested()), this, SLOT(onOpenSerialPortSession()));
     QObject::connect(mgr, &QWoSessionManagerTab::activateSessionTabRequested, this, [=](const QString& target) {
         activateTabByTarget(target);
@@ -323,14 +327,14 @@ bool QWoShower::openPlayBook(const QString& name, const QString &path)
     return true;
 }
 
-bool QWoShower::openLocalShell()
+bool QWoShower::openLocalShell(const QString &shellCommand, const QString &tabTitle)
 {
     if(m_implCount >= QKxVer::instance()->maxTabCount()) {
         QKxMessageBox::information(this, tr("Version restrictions"), tr("The tab's count has reached the limit."));
         return false;
     }
-    QString target = tr("Local shell");
-    QWoPtyTermWidgetImpl *impl = new QWoPtyTermWidgetImpl(target, QWoUtils::gid(), m_tab, this);
+    QString target = tabTitle.trimmed().isEmpty() ? tr("Local shell") : tabTitle.trimmed();
+    QWoPtyTermWidgetImpl *impl = new QWoPtyTermWidgetImpl(target, QWoUtils::gid(), m_tab, this, shellCommand);
     impl->setProperty("ETabLimitType", ELT_LOCALSHELL);
     createTab(impl, m_ptyico, target);
     impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Term);
@@ -345,7 +349,11 @@ void QWoShower::attachLocalShell(QWoTermWidget *term, int idx)
 {
     QString target = term->target();
     int gid = term->gid();
-    QWoPtyTermWidgetImpl *impl = new QWoPtyTermWidgetImpl(target, gid, m_tab, this);
+    QString shellCmd;
+    if(QWoPtyTermWidget *ptyTerm = qobject_cast<QWoPtyTermWidget*>(term)) {
+        shellCmd = ptyTerm->shellCommand();
+    }
+    QWoPtyTermWidgetImpl *impl = new QWoPtyTermWidgetImpl(target, gid, m_tab, this, shellCmd);
     impl->setProperty("ETabLimitType", ELT_LOCALSHELL);
     impl->setForCreated(term);
     createTab(impl, m_ptyico, target, idx);
@@ -1156,7 +1164,11 @@ bool QWoShower::duplicateSession(QWoShowerWidget *impl)
     ELimitType t = static_cast<ELimitType>(impl->property("ETabLimitType").toInt());
     bool ok = false;
     if(t == ELT_LOCALSHELL) {
-        ok = openLocalShell();
+        QString shellCmd;
+        if(QWoPtyTermWidgetImpl *ptyImpl = qobject_cast<QWoPtyTermWidgetImpl*>(impl)) {
+            shellCmd = ptyImpl->shellCommand();
+        }
+        ok = openLocalShell(shellCmd, target);
     }else if(t == ELT_SSH) {
         ok = openSsh(target);
     }else if(t == ELT_SFTP) {

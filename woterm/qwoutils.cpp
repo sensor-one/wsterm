@@ -875,6 +875,153 @@ QString QWoUtils::findShellPath()
     return "";
 }
 
+QString QWoUtils::extractExecutableFromCommand(const QString &cmd)
+{
+    QString trimmed = cmd.trimmed();
+    if(trimmed.isEmpty()) {
+        return QString();
+    }
+    QString exe;
+    if(trimmed.startsWith('"')) {
+        int endQuote = trimmed.indexOf('"', 1);
+        exe = (endQuote > 1) ? trimmed.mid(1, endQuote - 1) : trimmed.mid(1);
+    }else if(QFileInfo::exists(trimmed)) {
+        exe = trimmed;
+    }else{
+        int sp = trimmed.indexOf(' ');
+        exe = (sp > 0) ? trimmed.left(sp) : trimmed;
+    }
+    if(QFileInfo::exists(exe)) {
+        return QDir::toNativeSeparators(exe);
+    }
+    QString found = QStandardPaths::findExecutable(exe);
+    return found.isEmpty() ? QString() : QDir::toNativeSeparators(found);
+}
+
+QList<QWoUtils::LocalShellProfile> QWoUtils::availableLocalShells(bool forceRefresh)
+{
+    static QList<LocalShellProfile> s_cache;
+    static bool s_initialized = false;
+    if(s_initialized && !forceRefresh) {
+        return s_cache;
+    }
+    QList<LocalShellProfile> list;
+    auto quoteIfSpace = [](const QString &p) -> QString {
+        QString native = QDir::toNativeSeparators(p);
+        return native.contains(' ') ? QString("\"%1\"").arg(native) : native;
+    };
+#ifdef Q_OS_WIN
+    auto findFirstExisting = [](const QStringList &candidates) -> QString {
+        for(const QString &c : candidates) {
+            if(c.isEmpty()) {
+                continue;
+            }
+            if(QFileInfo::exists(c)) {
+                return QDir::toNativeSeparators(c);
+            }
+            QString found = QStandardPaths::findExecutable(c);
+            if(!found.isEmpty()) {
+                return QDir::toNativeSeparators(found);
+            }
+        }
+        return QString();
+    };
+
+    // 1. Windows PowerShell
+    QString psPath = findFirstExisting(QStringList()
+        << "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+        << "powershell.exe");
+    if(!psPath.isEmpty()) {
+        list.append({"powershell", "PowerShell", quoteIfSpace(psPath), "shell"});
+    }
+
+    // 2. PowerShell 7 (pwsh)
+    QString pwshPath = findFirstExisting(QStringList()
+        << "pwsh.exe"
+        << "C:\\Program Files\\PowerShell\\7\\pwsh.exe"
+        << "C:\\Program Files\\PowerShell\\7-preview\\pwsh.exe");
+    if(!pwshPath.isEmpty()) {
+        list.append({"pwsh", "PowerShell 7", quoteIfSpace(pwshPath), "shell"});
+    }
+
+    // 3. Command Prompt (CMD)
+    QString cmdPath = findFirstExisting(QStringList()
+        << QString::fromLocal8Bit(qgetenv("ComSpec"))
+        << "C:\\Windows\\System32\\cmd.exe"
+        << "cmd.exe");
+    if(!cmdPath.isEmpty()) {
+        list.append({"cmd", "CMD", quoteIfSpace(cmdPath), "shell"});
+    }
+
+    // 4. Git Bash
+    QStringList gitBashCandidates;
+    gitBashCandidates << "C:\\Program Files\\Git\\bin\\bash.exe"
+                      << "C:\\Program Files (x86)\\Git\\bin\\bash.exe";
+    QString gitExe = QStandardPaths::findExecutable("git.exe");
+    if(!gitExe.isEmpty()) {
+        QDir gd(QFileInfo(gitExe).absolutePath());
+        gd.cdUp();
+        gitBashCandidates << gd.filePath("bin/bash.exe");
+    }
+    QString gitBashPath = findFirstExisting(gitBashCandidates);
+    if(!gitBashPath.isEmpty()) {
+        list.append({"gitbash", "Git Bash", QString("\"%1\" --login -i").arg(gitBashPath), "shell"});
+    }
+
+    // 5. Local WSL distributions
+    QString wslPath = findFirstExisting(QStringList()
+        << "C:\\Windows\\System32\\wsl.exe"
+        << "wsl.exe");
+    if(!wslPath.isEmpty()) {
+        QProcess proc;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert("WSL_UTF8", "1");
+        proc.setProcessEnvironment(env);
+        proc.start(wslPath, QStringList() << "-l" << "-q");
+        if(proc.waitForFinished(2000) && proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 0) {
+            QByteArray raw = proc.readAllStandardOutput();
+            QString text;
+            if(raw.contains('\0') && (raw.size() >= 2)) {
+                text = QString::fromUtf16(reinterpret_cast<const ushort*>(raw.constData()), raw.size() / 2);
+            }else{
+                text = QString::fromUtf8(raw);
+            }
+            text.remove(QChar(0xFEFF));
+            QStringList lines = text.split(QRegExp("[\r\n]+"), QString::SkipEmptyParts);
+            for(QString line : lines) {
+                line = line.trimmed();
+                if(line.isEmpty() || line.compare("docker-desktop-data", Qt::CaseInsensitive) == 0) {
+                    continue;
+                }
+                list.append({
+                    QString("wsl:%1").arg(line),
+                    QString("WSL: %1").arg(line),
+                    QString("\"%1\" -d \"%2\"").arg(wslPath, line),
+                    "wsl"
+                });
+            }
+        }
+    }
+#else
+    QStringList unixShells = {QString::fromUtf8(qgetenv("SHELL")), "/bin/bash", "/bin/zsh", "/bin/sh"};
+    QSet<QString> seen;
+    for(const QString &sh : unixShells) {
+        if(sh.isEmpty() || seen.contains(sh)) {
+            continue;
+        }
+        QString found = QStandardPaths::findExecutable(sh);
+        if(!found.isEmpty() && !seen.contains(found)) {
+            seen.insert(found);
+            QString base = QFileInfo(found).fileName();
+            list.append({base, base, found, "shell"});
+        }
+    }
+#endif
+    s_cache = list;
+    s_initialized = true;
+    return s_cache;
+}
+
 QString QWoUtils::qmlCleanPath(const QString &path)
 {
     return QDir::cleanPath(path);

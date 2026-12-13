@@ -43,9 +43,10 @@
 #include <QResizeEvent>
 #include <QPushButton>
 
-QWoPtyTermWidget::QWoPtyTermWidget(const QString& target, int gid, QWidget *parent)
+QWoPtyTermWidget::QWoPtyTermWidget(const QString& target, int gid, QWidget *parent, const QString& shellCommand)
     : QWoTermWidget(target, gid, ETTLocalShell, parent)
     , m_stateConnected(ESC_Ready)
+    , m_shellCommand(shellCommand.trimmed())
 {
     QObject::connect(m_term, SIGNAL(termSizeChanged(int,int)), this, SLOT(onTermSizeChanged(int,int)));
     QObject::connect(m_term, SIGNAL(sendData(const QByteArray&)), this, SLOT(onSendData(const QByteArray&)));
@@ -220,14 +221,19 @@ void QWoPtyTermWidget::reconnect()
     QObject::connect(m_pty, SIGNAL(connectionFinished(bool)), this, SLOT(onConnectionFinished(bool)));
     m_term->resetState();
     QSize sz = m_term->termSize();
-    QString val = QWoSetting::value("property/localShell").toString();
-    QVariantMap mdata = QWoUtils::qBase64ToVariant(val).toMap();
-    QString path = mdata.value("shellPath").toString();
-    if(!QFile::exists(path)) {
-        path = QWoUtils::findShellPath();
+    QString cmdLine = m_shellCommand;
+    if(cmdLine.isEmpty()) {
+        QString val = QWoSetting::value("property/localShell").toString();
+        QVariantMap mdata = QWoUtils::qBase64ToVariant(val).toMap();
+        cmdLine = mdata.value("shellPath").toString().trimmed();
     }
-    path = QDir::toNativeSeparators(path);
-    m_pty->start(sz.width(), sz.height(), path);
+    if(QWoUtils::extractExecutableFromCommand(cmdLine).isEmpty()) {
+        cmdLine = QWoUtils::findShellPath();
+    }
+    if(QFile::exists(cmdLine)) {
+        cmdLine = QDir::toNativeSeparators(cmdLine);
+    }
+    m_pty->start(sz.width(), sz.height(), cmdLine);
 }
 
 QString QWoPtyTermWidget::shellPath() const

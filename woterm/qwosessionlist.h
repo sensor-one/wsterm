@@ -52,6 +52,7 @@ signals:
     void readyToConnectBatch(const QStringList& targets, bool samePage);
     void openQuickConnectRequested(const QString& initialUri);
     void openLocalShellRequested();
+    void openLocalShellWithCommandRequested(const QString& command, const QString& title);
     void openSerialPortRequested();
     void activateSessionTabRequested(const QString& target);
 

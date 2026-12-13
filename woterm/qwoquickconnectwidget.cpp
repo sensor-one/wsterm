@@ -341,17 +341,46 @@ void QWoQuickConnectWidget::buildUi()
         m_paramStack->addWidget(serialPage);
     }
 
-    // Page 2: Local Shell
+    // Page 2: Local Shell / WSL
     {
         QWidget *localPage = new QWidget(m_paramStack);
         QVBoxLayout *localLayout = new QVBoxLayout(localPage);
-        localLayout->setContentsMargins(6, 16, 6, 16);
+        localLayout->setContentsMargins(2, 6, 2, 6);
         localLayout->setSpacing(8);
+
+        QFormLayout *localForm = new QFormLayout();
+        localForm->setContentsMargins(0, 0, 0, 0);
+        localForm->setSpacing(6);
+        localForm->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+
+        QHBoxLayout *shRow = new QHBoxLayout();
+        shRow->setSpacing(4);
+        m_comboLocalShell = new QComboBox(localPage);
+        QToolButton *btnRefreshSh = new QToolButton(localPage);
+        btnRefreshSh->setObjectName("sessionToolBtn");
+        btnRefreshSh->setIcon(QIcon("../private/skins/black/reload.png"));
+        btnRefreshSh->setToolTip(tr("Refresh local shells and WSL distributions"));
+        btnRefreshSh->setFixedSize(26, 24);
+        shRow->addWidget(m_comboLocalShell, 1);
+        shRow->addWidget(btnRefreshSh);
+        localForm->addRow(tr("Shell / WSL:"), shRow);
+
+        m_editLocalCommand = new QLineEdit(localPage);
+        m_editLocalCommand->setPlaceholderText(tr("Default local shell (leave empty) or custom command line"));
+        localForm->addRow(tr("Command:"), m_editLocalCommand);
+
+        localLayout->addLayout(localForm);
+
         QLabel *lblLocalDesc = new QLabel(
-            tr("Open a new local terminal shell tab immediately using your default shell profile."), localPage);
+            tr("Choose PowerShell, CMD, Git Bash, or any installed WSL distribution. You can also customize the command line (e.g. add '-u root' for WSL)."), localPage);
         lblLocalDesc->setWordWrap(true);
         localLayout->addWidget(lblLocalDesc);
         localLayout->addStretch(1);
+
+        QObject::connect(btnRefreshSh, SIGNAL(clicked()), this, SLOT(onRefreshLocalShells()));
+        QObject::connect(m_comboLocalShell, SIGNAL(currentIndexChanged(int)), this, SLOT(onLocalShellChanged(int)));
+        QObject::connect(m_editLocalCommand, SIGNAL(returnPressed()), this, SLOT(onConnectClicked()));
+
         m_paramStack->addWidget(localPage);
     }
 
@@ -501,6 +530,25 @@ void QWoQuickConnectWidget::populateFromHistoryEntry(const QVariantMap &entry)
         return;
     }
     if(openType == EOT_PTY) {
+        refreshLocalShells(false);
+        QString cmd = entry.value("shellCommand").toString();
+        if(!cmd.isEmpty() && m_comboLocalShell) {
+            int matchIdx = -1;
+            for(int i = 0; i < m_comboLocalShell->count(); ++i) {
+                if(m_comboLocalShell->itemData(i, Qt::UserRole).toString() == cmd) {
+                    matchIdx = i;
+                    break;
+                }
+            }
+            if(matchIdx >= 0) {
+                m_comboLocalShell->setCurrentIndex(matchIdx);
+            }else{
+                m_comboLocalShell->setCurrentIndex(0);
+            }
+            if(m_editLocalCommand) {
+                m_editLocalCommand->setText(cmd);
+            }
+        }
         return;
     }
     m_editHost->setText(entry.value("host").toString());
@@ -590,6 +638,91 @@ void QWoQuickConnectWidget::refreshSerialPorts()
     }
 }
 
+void QWoQuickConnectWidget::refreshLocalShells(bool forceRefresh)
+{
+    if(!m_comboLocalShell) {
+        return;
+    }
+    QString prevCmd = m_comboLocalShell->currentData(Qt::UserRole).toString();
+    m_comboLocalShell->blockSignals(true);
+    m_comboLocalShell->clear();
+    m_comboLocalShell->addItem(tr("Default Local Shell"), QString());
+    m_comboLocalShell->setItemData(0, tr("Local Shell"), Qt::UserRole + 1);
+
+    QList<QWoUtils::LocalShellProfile> shells = QWoUtils::availableLocalShells(forceRefresh);
+    for(const QWoUtils::LocalShellProfile &p : shells) {
+        int idx = m_comboLocalShell->count();
+        m_comboLocalShell->addItem(QIcon("../private/skins/black/console.png"), p.name, p.command);
+        m_comboLocalShell->setItemData(idx, p.name, Qt::UserRole + 1);
+        m_comboLocalShell->setItemData(idx, p.id, Qt::UserRole + 2);
+    }
+
+    int targetIdx = 0;
+    if(!prevCmd.isEmpty()) {
+        for(int i = 0; i < m_comboLocalShell->count(); ++i) {
+            if(m_comboLocalShell->itemData(i, Qt::UserRole).toString() == prevCmd) {
+                targetIdx = i;
+                break;
+            }
+        }
+    }
+    m_comboLocalShell->setCurrentIndex(targetIdx);
+    m_comboLocalShell->blockSignals(false);
+    onLocalShellChanged(targetIdx);
+}
+
+bool QWoQuickConnectWidget::resolveLocalShellShortcut(const QString &hint, QString &outCommand, QString &outTitle)
+{
+    outCommand.clear();
+    outTitle.clear();
+    QString h = hint.trimmed();
+    if(h.isEmpty()) {
+        return false;
+    }
+    QString lower = h.toLower();
+    QList<QWoUtils::LocalShellProfile> shells = QWoUtils::availableLocalShells(false);
+    for(const QWoUtils::LocalShellProfile &p : shells) {
+        if(p.id.compare(h, Qt::CaseInsensitive) == 0 || p.name.compare(h, Qt::CaseInsensitive) == 0) {
+            outCommand = p.command;
+            outTitle = p.name;
+            return true;
+        }
+    }
+    if(lower == "wsl") {
+        for(const QWoUtils::LocalShellProfile &p : shells) {
+            if(p.category == "wsl") {
+                outCommand = p.command;
+                outTitle = p.name;
+                return true;
+            }
+        }
+        QString wslExe = QWoUtils::extractExecutableFromCommand("wsl.exe");
+        if(!wslExe.isEmpty()) {
+            outCommand = wslExe;
+            outTitle = "WSL";
+            return true;
+        }
+        return false;
+    }
+    if(lower.startsWith("wsl:")) {
+        QString distro = h.mid(4).trimmed();
+        for(const QWoUtils::LocalShellProfile &p : shells) {
+            if(p.category == "wsl" && p.id.mid(4).compare(distro, Qt::CaseInsensitive) == 0) {
+                outCommand = p.command;
+                outTitle = p.name;
+                return true;
+            }
+        }
+        QString wslExe = QWoUtils::extractExecutableFromCommand("wsl.exe");
+        if(!wslExe.isEmpty() && !distro.isEmpty()) {
+            outCommand = QString("\"%1\" -d \"%2\"").arg(wslExe, distro);
+            outTitle = QString("WSL: %1").arg(distro);
+            return true;
+        }
+    }
+    return false;
+}
+
 void QWoQuickConnectWidget::focusPrimaryInput()
 {
     if(m_currentOpenType == EOT_PTY || m_currentOpenType == EOT_SERIALPORT) {
@@ -619,8 +752,23 @@ bool QWoQuickConnectWidget::parseQuickUri(const QString &raw, HostInfo &outInfo,
 
     // Special shortcuts
     QString lower = text.toLower();
-    if(lower == "local" || lower == "local://" || lower == "shell" || lower == "cmd" || lower == "powershell") {
+    if(lower == "local" || lower == "local://" || lower == "shell") {
         outOpenType = EOT_PTY;
+        return true;
+    }
+    if(lower == "cmd" || lower == "powershell" || lower == "pwsh" || lower == "gitbash" || lower == "bash" || lower == "wsl" || lower == "wsl://") {
+        outOpenType = EOT_PTY;
+        outInfo.host = (lower == "bash") ? QString("gitbash") : (lower == "wsl://" ? QString("wsl") : lower);
+        return true;
+    }
+    if(lower.startsWith("wsl://")) {
+        outOpenType = EOT_PTY;
+        outInfo.host = QString("wsl:%1").arg(text.mid(6).trimmed());
+        return true;
+    }
+    if(lower.startsWith("wsl:")) {
+        outOpenType = EOT_PTY;
+        outInfo.host = QString("wsl:%1").arg(text.mid(4).trimmed());
         return true;
     }
     if(lower.startsWith("serial://")) {
@@ -848,6 +996,9 @@ void QWoQuickConnectWidget::updateProtocolUi(int openType)
     if(openType == EOT_PTY) {
         m_paramStack->setCurrentIndex(2);
         m_saveSection->setVisible(false);
+        if(m_comboLocalShell && m_comboLocalShell->count() == 0) {
+            refreshLocalShells(false);
+        }
         return;
     }
 
@@ -890,6 +1041,23 @@ void QWoQuickConnectWidget::applyParsedInfo(const HostInfo &hi, int openType)
         return;
     }
     if(openType == EOT_PTY) {
+        refreshLocalShells(false);
+        if(!hi.host.isEmpty() && m_comboLocalShell) {
+            QString cmd, title;
+            if(resolveLocalShellShortcut(hi.host, cmd, title)) {
+                bool matched = false;
+                for(int i = 0; i < m_comboLocalShell->count(); ++i) {
+                    if(m_comboLocalShell->itemData(i, Qt::UserRole).toString() == cmd) {
+                        m_comboLocalShell->setCurrentIndex(i);
+                        matched = true;
+                        break;
+                    }
+                }
+                if(!matched && m_editLocalCommand) {
+                    m_editLocalCommand->setText(cmd);
+                }
+            }
+        }
         return;
     }
     m_editHost->setText(hi.host);
@@ -1061,6 +1229,20 @@ void QWoQuickConnectWidget::onRefreshSerialPorts()
     refreshSerialPorts();
 }
 
+void QWoQuickConnectWidget::onRefreshLocalShells()
+{
+    refreshLocalShells(true);
+}
+
+void QWoQuickConnectWidget::onLocalShellChanged(int idx)
+{
+    if(!m_comboLocalShell || !m_editLocalCommand || idx < 0) {
+        return;
+    }
+    QString cmd = m_comboLocalShell->itemData(idx, Qt::UserRole).toString();
+    m_editLocalCommand->setText(cmd);
+}
+
 void QWoQuickConnectWidget::onResetClicked()
 {
     m_editQuickUri->clear();
@@ -1079,15 +1261,29 @@ void QWoQuickConnectWidget::onResetClicked()
 
 void QWoQuickConnectWidget::onConnectClicked()
 {
-    // Local shell
+    // Local shell / WSL
     if(m_currentOpenType == EOT_PTY) {
+        QString cmd = m_editLocalCommand ? m_editLocalCommand->text().trimmed() : QString();
+        QString title;
+        if(m_comboLocalShell && m_comboLocalShell->currentIndex() > 0) {
+            title = m_comboLocalShell->currentData(Qt::UserRole + 1).toString();
+        }
+        if(title.isEmpty()) {
+            title = cmd.isEmpty() ? tr("Local Shell") : QFileInfo(QWoUtils::extractExecutableFromCommand(cmd)).baseName();
+        }
         QVariantMap entry;
         entry.insert("openType", EOT_PTY);
         entry.insert("protocol", protocolLabel(EOT_PTY));
-        entry.insert("display", tr("[Local] Local Shell"));
+        entry.insert("shellCommand", cmd);
+        entry.insert("shellTitle", title);
+        entry.insert("display", cmd.isEmpty() ? tr("[Local] Local Shell") : QString("[Local] %1").arg(title));
         QWoSetting::addQuickConnectHistory(entry);
         refreshHistory();
-        emit openLocalShellRequested();
+        if(cmd.isEmpty()) {
+            emit openLocalShellRequested();
+        }else{
+            emit openLocalShellWithCommandRequested(cmd, title);
+        }
         emit connectTriggered();
         return;
     }

@@ -21,10 +21,13 @@ class QWoPtyTermWidgetImpl : public QWoTermWidgetImpl
 {
     Q_OBJECT
 public:
-    explicit QWoPtyTermWidgetImpl(const QString& target, int gid, QTabBar *tab, QWidget *parent=nullptr);
+    explicit QWoPtyTermWidgetImpl(const QString& target, int gid, QTabBar *tab, QWidget *parent=nullptr, const QString& shellCommand = QString());
     ~QWoPtyTermWidgetImpl();
+    QString shellCommand() const { return m_shellCommand; }
 protected:
     virtual QWoTermWidget *createTermWidget(const QString& target, int gid, QWidget *parent);
     virtual bool handleCustomProperties();
     virtual bool isRemoteSession();
+private:
+    QString m_shellCommand;
 };

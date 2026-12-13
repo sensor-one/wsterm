@@ -67,7 +67,7 @@ public:
     bool openTargetsInDifferentTabs(const QStringList& targets);
     bool openTargetsInSameTab(const QStringList& targets);
     bool openPlayBook(const QString& name, const QString& path);
-    bool openLocalShell();
+    bool openLocalShell(const QString& shellCommand = QString(), const QString& tabTitle = QString());
     void attachLocalShell(QWoTermWidget* term, int idx);
 
     bool openSsh(const QString& target, int gid = -1);

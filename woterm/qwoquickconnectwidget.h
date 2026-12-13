@@ -41,7 +41,10 @@ public:
     void refreshGroups();
     void refreshHistory();
     void refreshSerialPorts();
+    void refreshLocalShells(bool forceRefresh = false);
     void focusPrimaryInput();
+
+    static bool resolveLocalShellShortcut(const QString& hint, QString& outCommand, QString& outTitle);
 
     static bool parseQuickUri(const QString& raw, HostInfo& outInfo, int& outOpenType);
     static int defaultPortForType(int openType);
@@ -53,6 +56,7 @@ public:
 signals:
     void readyToConnect(const QString& target, int type);
     void openLocalShellRequested();
+    void openLocalShellWithCommandRequested(const QString& command, const QString& title);
     void openSerialPortRequested();
     void sessionSaved(const QString& name);
     void connectTriggered();
@@ -75,6 +79,8 @@ private slots:
     void onSaveSessionToggled(bool checked);
     void onAddGroupClicked();
     void onRefreshSerialPorts();
+    void onRefreshLocalShells();
+    void onLocalShellChanged(int idx);
 
 private:
     void buildUi();
@@ -122,6 +128,10 @@ private:
     QPointer<QComboBox> m_comboParity;
     QPointer<QComboBox> m_comboStopBits;
     QPointer<QComboBox> m_comboFlowControl;
+
+    // Local shell / WSL fields
+    QPointer<QComboBox> m_comboLocalShell;
+    QPointer<QLineEdit> m_editLocalCommand;
 
     // Save session options
     QPointer<QWidget> m_saveSection;

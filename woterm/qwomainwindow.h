@@ -65,6 +65,7 @@ private slots:
     void onJavascriptRunner();
     void onOpenRemoteSession();
     void onOpenLocalSession();
+    void onOpenLocalShellProfile(const QString& command, const QString& title);
     void onOpenSerialPort();
     void onLayout();
     void onEditConfig();    
@@ -190,6 +191,7 @@ private:
     void initTabShortcuts();
     void focusActiveTabContent();
     void populateBottomQuickMenu(QMenu *menu);
+    void populateLocalShellMenu(QMenu *menu);
     void applyBottomQuickButtonsVisibility();
     void updateStatusBarInfo();
     void restoreLastState();
@@ -221,6 +223,7 @@ private:
     QPointer<QToolButton> m_btnStatusQuickConfig;
     QPointer<QMenu> m_viewQuickButtonsMenu;
     QPointer<QMenu> m_menuLanguage;
+    QPointer<QMenu> m_menuLocalShells;
     QPointer<QAction> m_actQuickCmdBar;
     QPointer<QAction> m_actLogSession;
     QPointer<QAction> m_actCopyAll;

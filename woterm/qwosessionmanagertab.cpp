@@ -22,6 +22,7 @@
 #include "qwogroupinputdialog.h"
 #include "qwoidentifydialog.h"
 #include "qkxmessagebox.h"
+#include "qwoutils.h"
 
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -317,7 +318,45 @@ void QWoSessionManagerTab::buildUi()
         QHBoxLayout *footRow = new QHBoxLayout();
         footRow->setSpacing(8);
 
-        QPushButton *btnLocal = new QPushButton(QIcon("../private/skins/black/console.png"), tr("Local Shell"), leftPane);
+        QPushButton *btnLocal = new QPushButton(QIcon("../private/skins/black/console.png"), tr("Local Shell / WSL"), leftPane);
+        QMenu *localMenu = new QMenu(btnLocal);
+        QObject::connect(localMenu, &QMenu::aboutToShow, this, [=]() {
+            localMenu->clear();
+            localMenu->addAction(QIcon("../private/skins/black/console.png"), tr("Default Local Shell (Alt+L)"), this, [=]() {
+                emit openLocalShellRequested();
+            });
+            QList<QWoUtils::LocalShellProfile> shells = QWoUtils::availableLocalShells(false);
+            bool addedShellSep = false;
+            bool addedWslSep = false;
+            for(const QWoUtils::LocalShellProfile &p : shells) {
+                if(p.category == "shell") {
+                    if(!addedShellSep) {
+                        localMenu->addSeparator();
+                        addedShellSep = true;
+                    }
+                    localMenu->addAction(QIcon("../private/skins/black/console.png"), p.name, this, [=]() {
+                        emit openLocalShellWithCommandRequested(p.command, p.name);
+                    });
+                }
+            }
+            for(const QWoUtils::LocalShellProfile &p : shells) {
+                if(p.category == "wsl") {
+                    if(!addedWslSep) {
+                        localMenu->addSeparator();
+                        addedWslSep = true;
+                    }
+                    localMenu->addAction(QIcon("../private/skins/black/console.png"), p.name, this, [=]() {
+                        emit openLocalShellWithCommandRequested(p.command, p.name);
+                    });
+                }
+            }
+            localMenu->addSeparator();
+            localMenu->addAction(QIcon("../private/skins/black/reload.png"), tr("Refresh Local Shells / WSL"), this, [=]() {
+                QWoUtils::availableLocalShells(true);
+            });
+        });
+        btnLocal->setMenu(localMenu);
+
         QPushButton *btnSerial = new QPushButton(QIcon("../private/skins/black/serialport.png"), tr("SerialPort"), leftPane);
         QPushButton *btnKeys = new QPushButton(QIcon("../private/skins/black/keyset.png"), tr("SSH Keys"), leftPane);
         m_lblStatus = new QLabel(leftPane);
@@ -329,7 +368,6 @@ void QWoSessionManagerTab::buildUi()
         footRow->addWidget(m_lblStatus);
         leftLayout->addLayout(footRow);
 
-        QObject::connect(btnLocal, SIGNAL(clicked()), this, SIGNAL(openLocalShellRequested()));
         QObject::connect(btnSerial, SIGNAL(clicked()), this, SIGNAL(openSerialPortRequested()));
         QObject::connect(btnKeys, &QPushButton::clicked, this, [=]() {
             QWoIdentifyDialog::open(true, this);
@@ -387,6 +425,7 @@ void QWoSessionManagerTab::buildUi()
 
     QObject::connect(m_quickConnect, SIGNAL(readyToConnect(QString,int)), this, SIGNAL(readyToConnect(QString,int)));
     QObject::connect(m_quickConnect, SIGNAL(openLocalShellRequested()), this, SIGNAL(openLocalShellRequested()));
+    QObject::connect(m_quickConnect, SIGNAL(openLocalShellWithCommandRequested(QString,QString)), this, SIGNAL(openLocalShellWithCommandRequested(QString,QString)));
     QObject::connect(m_quickConnect, SIGNAL(openSerialPortRequested()), this, SIGNAL(openSerialPortRequested()));
     QObject::connect(m_quickConnect, &QWoQuickConnectWidget::sessionSaved, this, [=](const QString& name) {
         onRefreshAll();

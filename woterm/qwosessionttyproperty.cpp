@@ -283,7 +283,8 @@ QWoSessionTTYProperty::QWoSessionTTYProperty(ETTYType type, QWidget *parent)
 
     if(m_ttyType == ETTY_LocalShell) {
         ui->shellPathGroup->setVisible(true);
-        ui->shellPath->setReadOnly(true);
+        ui->shellPath->setReadOnly(false);
+        ui->shellPath->setPlaceholderText(tr("Executable path or command line (e.g. powershell.exe or wsl.exe -d Ubuntu)"));
         QObject::connect(ui->btnBrowser, SIGNAL(clicked()), this, SLOT(onShellPathButtonClicked()));
     }else{
         ui->shellPathGroup->setVisible(false);

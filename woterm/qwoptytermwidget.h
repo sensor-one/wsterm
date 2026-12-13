@@ -29,8 +29,12 @@ class QWoPtyTermWidget : public QWoTermWidget
         ESC_Disconnected = 3
     };
 public:
-    explicit QWoPtyTermWidget(const QString& target, int gid, QWidget *parent=nullptr);
+    explicit QWoPtyTermWidget(const QString& target, int gid, QWidget *parent=nullptr, const QString& shellCommand = QString());
     virtual ~QWoPtyTermWidget();
+
+    QString shellCommand() const {
+        return m_shellCommand;
+    }
 
     bool isConnected() {
         return true;
@@ -73,4 +77,5 @@ private:
     QPointer<QAction> m_paste;
     QPointer<QAction> m_output;
     QPointer<QAction> m_stop;
+    QString m_shellCommand;
 };

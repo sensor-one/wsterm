@@ -16,8 +16,9 @@
 #include "qwosetting.h"
 #include "qwosessionttyproperty.h"
 
-QWoPtyTermWidgetImpl::QWoPtyTermWidgetImpl(const QString& target, int gid, QTabBar *tab, QWidget *parent)
+QWoPtyTermWidgetImpl::QWoPtyTermWidgetImpl(const QString& target, int gid, QTabBar *tab, QWidget *parent, const QString& shellCommand)
     : QWoTermWidgetImpl(target, gid, tab, parent)
+    , m_shellCommand(shellCommand)
 {
 }
 
@@ -28,7 +29,7 @@ QWoPtyTermWidgetImpl::~QWoPtyTermWidgetImpl()
 
 QWoTermWidget *QWoPtyTermWidgetImpl::createTermWidget(const QString &target, int gid, QWidget *parent)
 {
-    QWoPtyTermWidget *w = new QWoPtyTermWidget(target, gid, parent);
+    QWoPtyTermWidget *w = new QWoPtyTermWidget(target, gid, parent, m_shellCommand);
     QString name = tr("%1:%2").arg(increaseId()).arg(target);
     w->setTermName(name);
     w->setObjectName(name);

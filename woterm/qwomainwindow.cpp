@@ -203,6 +203,7 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     QObject::connect(m_sessions, SIGNAL(readyToConnectBatch(QStringList,bool)), this, SLOT(onSessionsReadyToConnect(QStringList,bool)));
     QObject::connect(m_sessions, SIGNAL(openQuickConnectRequested(QString)), this, SLOT(onQuickConnectWithUri(QString)));
     QObject::connect(m_sessions, SIGNAL(openLocalShellRequested()), this, SLOT(onOpenLocalSession()));
+    QObject::connect(m_sessions, SIGNAL(openLocalShellWithCommandRequested(QString,QString)), this, SLOT(onOpenLocalShellProfile(QString,QString)));
     QObject::connect(m_sessions, SIGNAL(openSerialPortRequested()), this, SLOT(onOpenSerialPort()));
     QObject::connect(m_sessions, SIGNAL(activateSessionTabRequested(QString)), this, SLOT(onActivateSessionTab(QString)));
 
@@ -276,6 +277,7 @@ void QWoMainWindow::onQuickConnectWithUri(const QString &uri)
     }
     QObject::connect(&dlg, SIGNAL(readyToConnect(QString,int)), this, SLOT(onSessionReadyToConnect(QString,int)));
     QObject::connect(&dlg, SIGNAL(openLocalShellRequested()), this, SLOT(onOpenLocalSession()));
+    QObject::connect(&dlg, SIGNAL(openLocalShellWithCommandRequested(QString,QString)), this, SLOT(onOpenLocalShellProfile(QString,QString)));
     QObject::connect(&dlg, SIGNAL(openSerialPortRequested()), this, SLOT(onOpenSerialPort()));
     dlg.exec();
 }
@@ -290,6 +292,7 @@ void QWoMainWindow::onQuickConnectWithProtocol(int openType)
     dlg.setProtocol(openType);
     QObject::connect(&dlg, SIGNAL(readyToConnect(QString,int)), this, SLOT(onSessionReadyToConnect(QString,int)));
     QObject::connect(&dlg, SIGNAL(openLocalShellRequested()), this, SLOT(onOpenLocalSession()));
+    QObject::connect(&dlg, SIGNAL(openLocalShellWithCommandRequested(QString,QString)), this, SLOT(onOpenLocalShellProfile(QString,QString)));
     QObject::connect(&dlg, SIGNAL(openSerialPortRequested()), this, SLOT(onOpenSerialPort()));
     dlg.exec();
 }
@@ -318,6 +321,11 @@ void QWoMainWindow::onOpenRemoteSession()
 void QWoMainWindow::onOpenLocalSession()
 {
     m_shower->openLocalShell();
+}
+
+void QWoMainWindow::onOpenLocalShellProfile(const QString &command, const QString &title)
+{
+    m_shower->openLocalShell(command, title);
 }
 
 void QWoMainWindow::onOpenSerialPort()
@@ -523,6 +531,7 @@ void QWoMainWindow::onQuickConnectAssistClicked(QToolButton *btn)
                 dlg.populateFromHistoryEntry(entry);
                 QObject::connect(&dlg, SIGNAL(readyToConnect(QString,int)), this, SLOT(onSessionReadyToConnect(QString,int)));
                 QObject::connect(&dlg, SIGNAL(openLocalShellRequested()), this, SLOT(onOpenLocalSession()));
+                QObject::connect(&dlg, SIGNAL(openLocalShellWithCommandRequested(QString,QString)), this, SLOT(onOpenLocalShellProfile(QString,QString)));
                 QObject::connect(&dlg, SIGNAL(openSerialPortRequested()), this, SLOT(onOpenSerialPort()));
                 dlg.exec();
             });
@@ -542,6 +551,8 @@ void QWoMainWindow::onNewTabMenuAboutToShow()
     m_newTabMenu->addAction(QIcon("../private/skins/black/add2.png"), tr("New Session... (Alt+N)"), this, SLOT(onNewSession()));
     m_newTabMenu->addSeparator();
     m_newTabMenu->addAction(QIcon("../private/skins/black/console.png"), tr("Local Shell (Alt+L)"), this, SLOT(onOpenLocalSession()));
+    QMenu *localShellSub = m_newTabMenu->addMenu(QIcon("../private/skins/black/console.png"), tr("Local Shell / WSL"));
+    populateLocalShellMenu(localShellSub);
     m_newTabMenu->addAction(QIcon("../private/skins/black/serialport.png"), tr("SerialPort"), this, SLOT(onOpenSerialPort()));
 
     QStringList favs = QWoSetting::favoriteSessions();
@@ -1185,6 +1196,13 @@ void QWoMainWindow::onFilterQuickConnectArrived(const QString &uri)
         return;
     }
     if(openType == EOT_PTY) {
+        if(!hi.host.isEmpty()) {
+            QString cmd, title;
+            if(QWoQuickConnectWidget::resolveLocalShellShortcut(hi.host, cmd, title)) {
+                onOpenLocalShellProfile(cmd, title);
+                return;
+            }
+        }
         onOpenLocalSession();
         return;
     }
@@ -1725,6 +1743,12 @@ void QWoMainWindow::initMenuBar()
     QObject::connect(ui->actionOpenRemote, SIGNAL(triggered()), this, SLOT(onActionOpenRemoteTriggered()));
     QObject::connect(ui->actionOpenRemote2, SIGNAL(triggered()), this, SLOT(onActionOpenRemoteTriggered()));
     QObject::connect(ui->actionOpenLocal, SIGNAL(triggered()), this, SLOT(onActionOpenLocalTriggered()));
+    m_menuLocalShells = new QMenu(tr("Local Shell / WSL"), ui->menuOpen);
+    m_menuLocalShells->setIcon(QIcon("../private/skins/black/console.png"));
+    ui->menuOpen->insertMenu(ui->actionOpenSerialport, m_menuLocalShells);
+    QObject::connect(m_menuLocalShells, &QMenu::aboutToShow, this, [=]() {
+        populateLocalShellMenu(m_menuLocalShells);
+    });
     QObject::connect(ui->actionOpenSerialport, SIGNAL(triggered()), this, SLOT(onActionOpenSerialportTriggered()));
     QObject::connect(ui->actionBackup, SIGNAL(triggered()), this, SLOT(onActionBackupTriggered()));
     QObject::connect(ui->actionRestore, SIGNAL(triggered()), this, SLOT(onActionRestoreTriggered()));
@@ -2123,6 +2147,43 @@ void QWoMainWindow::initStatusBar()
 
     applyBottomQuickButtonsVisibility();
     updateStatusBarInfo();
+}
+
+void QWoMainWindow::populateLocalShellMenu(QMenu *menu)
+{
+    if(!menu) {
+        return;
+    }
+    menu->clear();
+    QList<QWoUtils::LocalShellProfile> shells = QWoUtils::availableLocalShells(false);
+    bool hasShell = false;
+    bool hasWsl = false;
+    for(const QWoUtils::LocalShellProfile &p : shells) {
+        if(p.category == "shell") {
+            hasShell = true;
+            menu->addAction(QIcon("../private/skins/black/console.png"), p.name, this, [=]() {
+                onOpenLocalShellProfile(p.command, p.name);
+            });
+        }
+    }
+    for(const QWoUtils::LocalShellProfile &p : shells) {
+        if(p.category == "wsl") {
+            if(!hasWsl && hasShell) {
+                menu->addSeparator();
+            }
+            hasWsl = true;
+            menu->addAction(QIcon("../private/skins/black/console.png"), p.name, this, [=]() {
+                onOpenLocalShellProfile(p.command, p.name);
+            });
+        }
+    }
+    if(!hasShell && !hasWsl) {
+        menu->addAction(QIcon("../private/skins/black/console.png"), tr("Default Local Shell"), this, SLOT(onOpenLocalSession()));
+    }
+    menu->addSeparator();
+    menu->addAction(QIcon("../private/skins/black/reload.png"), tr("Refresh Local Shells / WSL"), this, [=]() {
+        QWoUtils::availableLocalShells(true);
+    });
 }
 
 void QWoMainWindow::populateBottomQuickMenu(QMenu *menu)

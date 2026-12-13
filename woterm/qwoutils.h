@@ -92,6 +92,14 @@ public:
     static void copyDirectory(const QString& src, const QString& dst);
 
     static QString findShellPath();
+    struct LocalShellProfile {
+        QString id;
+        QString name;
+        QString command;
+        QString category; // "shell" or "wsl"
+    };
+    static QList<LocalShellProfile> availableLocalShells(bool forceRefresh = false);
+    static QString extractExecutableFromCommand(const QString& cmd);
 
     Q_INVOKABLE static QString qmlCleanPath(const QString& path);
 
