@@ -986,7 +986,7 @@ bool QWoShower::tabMouseButtonPress(QMouseEvent *ev)
             }
             menu.addSeparator();
         }
-        menu.addAction(tr("Close this tab"), this, SLOT(onCloseThisTabSession()));
+        menu.addAction(tr("Close this tab (Ctrl+Shift+W)"), this, SLOT(onCloseThisTabSession()));
         menu.addAction(tr("Close other tab"), this, SLOT(onCloseOtherTabSession()));
         if(impl->showerType() != QWoShowerWidget::eSessionManager) {
             menu.addSeparator();

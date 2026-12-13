@@ -53,6 +53,7 @@ public:
 
 protected:
     void closeEvent(QCloseEvent *event);
+    bool eventFilter(QObject *obj, QEvent *ev) override;
 private slots:
     void onNewSession();
     void onQuickConnect();
@@ -187,6 +188,7 @@ private:
     void initToolBar();
     void initStatusBar();
     void initTabShortcuts();
+    void focusActiveTabContent();
     void populateBottomQuickMenu(QMenu *menu);
     void applyBottomQuickButtonsVisibility();
     void updateStatusBarInfo();

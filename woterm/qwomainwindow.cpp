@@ -238,6 +238,9 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
 
 QWoMainWindow::~QWoMainWindow()
 {
+    if(QCoreApplication::instance()) {
+        QCoreApplication::instance()->removeEventFilter(this);
+    }
     delete ui;
     if(m_dlgTunnel) {
         delete m_dlgTunnel;
@@ -691,6 +694,7 @@ void QWoMainWindow::onSwitchToNextTab()
     }
     int next = (m_tab->currentIndex() + 1) % m_tab->count();
     m_tab->setCurrentIndex(next);
+    focusActiveTabContent();
 }
 
 void QWoMainWindow::onSwitchToPrevTab()
@@ -701,6 +705,7 @@ void QWoMainWindow::onSwitchToPrevTab()
     int count = m_tab->count();
     int prev = (m_tab->currentIndex() - 1 + count) % count;
     m_tab->setCurrentIndex(prev);
+    focusActiveTabContent();
 }
 
 void QWoMainWindow::onSwitchToTabIndex(int index)
@@ -712,7 +717,33 @@ void QWoMainWindow::onSwitchToTabIndex(int index)
     int target = (index < 0) ? (count - 1) : index;
     if(target >= 0 && target < count) {
         m_tab->setCurrentIndex(target);
+        focusActiveTabContent();
     }
+}
+
+void QWoMainWindow::focusActiveTabContent()
+{
+    QWoShowerWidget *w = activeShowerWidget();
+    if(w == nullptr) {
+        return;
+    }
+    if(QWoTermWidgetImpl *impl = qobject_cast<QWoTermWidgetImpl*>(w)) {
+        QList<QPointer<QWoTermWidget>> terms = impl->termAll();
+        QWoTermWidget *last = QWoTermWidget::lastFocusTermWidget();
+        for(int i = 0; i < terms.size(); ++i) {
+            if(terms.at(i) != nullptr && terms.at(i) == last) {
+                last->setFocus();
+                return;
+            }
+        }
+        for(int i = 0; i < terms.size(); ++i) {
+            if(terms.at(i) != nullptr) {
+                terms.at(i)->setFocus();
+                return;
+            }
+        }
+    }
+    w->setFocus();
 }
 
 void QWoMainWindow::onDuplicateCurrentTab()
@@ -1830,6 +1861,7 @@ void QWoMainWindow::initMenuBar()
     QObject::connect(ui->actionResetWindowSize, SIGNAL(triggered()), this, SLOT(onActionResetWindowSizeTriggered()));
 
     //Tab
+    ui->actionTabClose->setText(tr("Close Current Tab (Ctrl+Shift+W / Ctrl+F4)"));
     QObject::connect(ui->actionTabClose, SIGNAL(triggered()), this, SLOT(onActionTabCloseTriggered()));
     QObject::connect(ui->actionLeftTabClose, SIGNAL(triggered()), this, SLOT(onActionLeftTabCloseTriggered()));
     QObject::connect(ui->actionRightTabClose, SIGNAL(triggered()), this, SLOT(onActionRightTabCloseTriggered()));
@@ -1967,38 +1999,63 @@ void QWoMainWindow::initToolBar()
 
 void QWoMainWindow::initTabShortcuts()
 {
-    auto bindShortcut = [&](const QKeySequence& seq, const char *slotName) {
-        QShortcut *sc = new QShortcut(seq, this);
-        sc->setContext(Qt::WindowShortcut);
-        QObject::connect(sc, SIGNAL(activated()), this, slotName);
-    };
-
-    // Duplicate Current Tab (Ctrl+Shift+D)
-    bindShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D), SLOT(onDuplicateCurrentTab()));
-
-    // Next / Previous Tab (WindTerm & standard browser/editor shortcuts)
-    bindShortcut(QKeySequence(Qt::CTRL | Qt::Key_Tab), SLOT(onSwitchToNextTab()));
-    bindShortcut(QKeySequence(Qt::CTRL | Qt::Key_PageDown), SLOT(onSwitchToNextTab()));
-    bindShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab), SLOT(onSwitchToPrevTab()));
-    bindShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Backtab), SLOT(onSwitchToPrevTab()));
-    bindShortcut(QKeySequence(Qt::CTRL | Qt::Key_Backtab), SLOT(onSwitchToPrevTab()));
-    bindShortcut(QKeySequence(Qt::CTRL | Qt::Key_PageUp), SLOT(onSwitchToPrevTab()));
-
-    // Direct Tab Switching: Alt+1..8 & Ctrl+1..8 -> Tab 1..8; Alt+9 & Ctrl+9 -> Last Tab
-    for(int i = 0; i < 9; ++i) {
-        int targetIdx = (i == 8) ? -1 : i;
-        QShortcut *scAlt = new QShortcut(QKeySequence(Qt::ALT | (Qt::Key_1 + i)), this);
-        scAlt->setContext(Qt::WindowShortcut);
-        QObject::connect(scAlt, &QShortcut::activated, this, [=]() {
-            onSwitchToTabIndex(targetIdx);
-        });
-
-        QShortcut *scCtrl = new QShortcut(QKeySequence(Qt::CTRL | (Qt::Key_1 + i)), this);
-        scCtrl->setContext(Qt::WindowShortcut);
-        QObject::connect(scCtrl, &QShortcut::activated, this, [=]() {
-            onSwitchToTabIndex(targetIdx);
-        });
+    // Use an application-level event filter so tab shortcuts work reliably even when
+    // terminal widgets (QKxTermItem) have focus and never suffer from Qt Ctrl+Shift+Tab
+    // / Key_Backtab QShortcutMap ambiguity or send raw control bytes to remote shells.
+    if(QCoreApplication::instance()) {
+        QCoreApplication::instance()->installEventFilter(this);
     }
+}
+
+bool QWoMainWindow::eventFilter(QObject *obj, QEvent *ev)
+{
+    QEvent::Type type = ev->type();
+    if((type == QEvent::ShortcutOverride || type == QEvent::KeyPress) && obj && obj->isWidgetType()) {
+        if(QApplication::activeWindow() == this
+           && QApplication::activeModalWidget() == nullptr
+           && QApplication::activePopupWidget() == nullptr) {
+            QKeyEvent *ke = static_cast<QKeyEvent*>(ev);
+            Qt::KeyboardModifiers mods = ke->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+            int key = ke->key();
+
+            auto dispatch = [&](auto fn, bool allowRepeat) -> bool {
+                if(type == QEvent::ShortcutOverride) {
+                    ke->accept();
+                    return true;
+                }
+                ke->accept();
+                if(allowRepeat || !ke->isAutoRepeat()) {
+                    fn();
+                }
+                return true;
+            };
+
+            // Switch to Right (Next) Tab: Ctrl+Tab / Ctrl+PageDown
+            if(mods == Qt::ControlModifier && (key == Qt::Key_Tab || key == Qt::Key_PageDown)) {
+                return dispatch([this]() { onSwitchToNextTab(); }, true);
+            }
+            // Switch to Left (Previous) Tab: Ctrl+Shift+Tab (Windows sends Key_Backtab or Key_Tab) / Ctrl+PageUp
+            if(((mods == (Qt::ControlModifier | Qt::ShiftModifier)) && (key == Qt::Key_Tab || key == Qt::Key_Backtab))
+               || (mods == Qt::ControlModifier && (key == Qt::Key_Backtab || key == Qt::Key_PageUp))) {
+                return dispatch([this]() { onSwitchToPrevTab(); }, true);
+            }
+            // Duplicate Current Tab: Ctrl+Shift+D
+            if(mods == (Qt::ControlModifier | Qt::ShiftModifier) && key == Qt::Key_D) {
+                return dispatch([this]() { onDuplicateCurrentTab(); }, false);
+            }
+            // Close Current Tab: Ctrl+Shift+W / Ctrl+F4
+            if((mods == (Qt::ControlModifier | Qt::ShiftModifier) && key == Qt::Key_W)
+               || (mods == Qt::ControlModifier && key == Qt::Key_F4)) {
+                return dispatch([this]() { onActionTabCloseTriggered(); }, false);
+            }
+            // Direct Tab Switch: Alt+1..8 / Ctrl+1..8 -> Tab 1..8; Alt+9 / Ctrl+9 -> Last Tab
+            if((mods == Qt::AltModifier || mods == Qt::ControlModifier) && key >= Qt::Key_1 && key <= Qt::Key_9) {
+                int idx = (key == Qt::Key_9) ? -1 : (key - Qt::Key_1);
+                return dispatch([this, idx]() { onSwitchToTabIndex(idx); }, false);
+            }
+        }
+    }
+    return QMainWindow::eventFilter(obj, ev);
 }
 
 void QWoMainWindow::initStatusBar()
