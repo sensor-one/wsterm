@@ -155,14 +155,31 @@ void QWoShower::bindRecentHistory(QWoRecentHistory *recent)
 QStringList QWoShower::activeSessionTargets() const
 {
     QStringList list;
-    for(int i = 0; i < m_tab->count(); ++i) {
-        QVariant v = m_tab->tabData(i);
-        QWoShowerWidget *w = v.value<QWoShowerWidget*>();
-        if(w && w->showerType() != QWoShowerWidget::eSessionManager) {
-            QString t = w->targetName();
-            if(!t.isEmpty() && !list.contains(t)) {
-                list.append(t);
+    auto collectWidget = [&](QWoShowerWidget *w) {
+        if(w == nullptr || w->showerType() == QWoShowerWidget::eSessionManager) {
+            return;
+        }
+        QString t = w->targetName();
+        if(!t.isEmpty() && !list.contains(t)) {
+            list.append(t);
+        }
+        if(QWoTermWidgetImpl *impl = qobject_cast<QWoTermWidgetImpl*>(w)) {
+            QList<QPointer<QWoTermWidget>> terms = impl->termAll();
+            for(int k = 0; k < terms.size(); ++k) {
+                QWoTermWidget *tw = terms.at(k);
+                if(tw && !tw->target().isEmpty() && !list.contains(tw->target())) {
+                    list.append(tw->target());
+                }
             }
+        }
+    };
+    for(int i = 0; i < m_tab->count(); ++i) {
+        collectWidget(m_tab->tabData(i).value<QWoShowerWidget*>());
+    }
+    for(int i = 0; i < m_floats.size(); ++i) {
+        QWoFloatWindow *wf = m_floats.at(i);
+        if(wf != nullptr) {
+            collectWidget(wf->childWidget());
         }
     }
     return list;
@@ -1185,8 +1202,14 @@ void QWoShower::onOpenSftpForTabSession()
 
 void QWoShower::onCopyTabSessionAddress()
 {
+    if(m_tabMenu == nullptr) {
+        return;
+    }
     QVariant vimpl = m_tabMenu->property(TAB_TARGET_IMPL);
     QWoShowerWidget *impl = vimpl.value<QWoShowerWidget*>();
+    if(impl == nullptr) {
+        return;
+    }
     QString target = impl->targetName();
     const HostInfo& hi = QWoSshConf::instance()->find(target);
     if(hi.isValid()) {
@@ -1197,8 +1220,14 @@ void QWoShower::onCopyTabSessionAddress()
 
 void QWoShower::onEditThisTabSession()
 {
+    if(m_tabMenu == nullptr) {
+        return;
+    }
     QVariant vimpl = m_tabMenu->property(TAB_TARGET_IMPL);
     QWoShowerWidget *impl = vimpl.value<QWoShowerWidget*>();
+    if(impl == nullptr) {
+        return;
+    }
     impl->handleCustomProperties();
 }
 
@@ -1218,11 +1247,17 @@ void QWoShower::onSaveTempTabSession()
         return;
     }
     QWoSessionProperty dlg(this);
+    QObject::connect(&dlg, SIGNAL(readyToConnect(QString,int)), QWoMainWindow::instance(), SLOT(onSessionReadyToConnect(QString,int)));
     dlg.setHostInfo(hi, true);
     int ret = dlg.exec();
     if(ret == QWoSessionProperty::Save || ret == QWoSessionProperty::Connect) {
+        QString savedName = dlg.lastSaveName();
+        if(!savedName.isEmpty() && savedName == target && QWoSshConf::instance()->isTempHost(target)) {
+            QWoSshConf::instance()->removeTempHost(target);
+        }
         QWoHostListModel::instance()->refreshList();
         QWoHostTreeModel::instance()->refreshList();
+        notifyActiveTargetsChanged();
     }
 }
 
@@ -1233,6 +1268,9 @@ void QWoShower::onFloatThisTabSession()
     }
     QVariant vimpl = m_tabMenu->property(TAB_TARGET_IMPL);
     QWoShowerWidget *impl = vimpl.value<QWoShowerWidget*>();
+    if(impl == nullptr) {
+        return;
+    }
 
     floatSession(impl, false);
 }
@@ -1349,9 +1387,34 @@ void QWoShower::notifyActiveTargetsChanged()
 
 bool QWoShower::isTargetReferencedElsewhere(const QString &target, QWidget *exclude) const
 {
+    auto matchesWidget = [&](QWoShowerWidget *w) -> bool {
+        if(w == nullptr || w == exclude) {
+            return false;
+        }
+        if(w->targetName() == target) {
+            return true;
+        }
+        if(QWoTermWidgetImpl *impl = qobject_cast<QWoTermWidgetImpl*>(w)) {
+            QList<QPointer<QWoTermWidget>> terms = impl->termAll();
+            for(int k = 0; k < terms.size(); ++k) {
+                QWoTermWidget *tw = terms.at(k);
+                if(tw != nullptr && tw->target() == target) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
     for(int i = 0; i < m_tab->count(); ++i) {
         QWoShowerWidget *w = m_tab->tabData(i).value<QWoShowerWidget*>();
-        if(w && w != exclude && w->targetName() == target) {
+        if(matchesWidget(w)) {
+            return true;
+        }
+    }
+    for(int i = 0; i < m_floats.size(); ++i) {
+        QWoFloatWindow *wf = m_floats.at(i);
+        if(wf != nullptr && matchesWidget(wf->childWidget())) {
             return true;
         }
     }

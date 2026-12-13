@@ -531,3 +531,50 @@ QStatusBar#windStatusBar QToolButton#statusBarBtn:hover {
     background-color: rgba(255, 255, 255, 36);
     border-radius: 3px;
 }
+
+QWidget#quickCommandBar {
+    background-color: rgb(88,66,12);
+    border-top: 1px solid rgb(150,115,24);
+}
+
+QScrollArea#quickCmdScroll,
+QWidget#quickCmdContainer {
+    background-color: transparent;
+    border: 0px;
+}
+
+QComboBox#quickCmdGroupCombo {
+    background-color: rgb(70,52,10);
+    border: 1px solid rgb(165,125,28);
+    border-radius: 3px;
+    padding: 0px 6px;
+    min-height: 22px;
+    max-height: 22px;
+    color: #fffbe6;
+}
+
+QToolButton#quickCmdBtn {
+    background-color: rgb(118,90,20);
+    border: 1px solid #CD9B1D;
+    border-radius: 3px;
+    padding: 1px 9px;
+    color: #fffbe6;
+}
+
+QToolButton#quickCmdBtn:hover {
+    background-color: #CD9B1D;
+    border: 1px solid rgb(255,230,130);
+    color: rgb(35,35,35);
+}
+
+QToolButton#quickCmdActionBtn {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    padding: 2px;
+}
+
+QToolButton#quickCmdActionBtn:hover {
+    background-color: rgba(255,255,255,28);
+    border: 1px solid #CD9B1D;
+}

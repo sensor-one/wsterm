@@ -76,6 +76,11 @@ void QWoFloatWindow::restoreToShower()
 #endif
 }
 
+QWoShowerWidget *QWoFloatWindow::childWidget() const
+{
+    return m_child;
+}
+
 void QWoFloatWindow::onToolEnter()
 {
     QRect rt = m_tool->geometry();

@@ -40,9 +40,19 @@ QWoTermWidget *QWoSshTermWidgetImpl::createTermWidget(const QString &target, int
     w->setObjectName(name);
     w->setImplementWidget(this);
 
-    QObject::connect(w, SIGNAL(activePathArrived(QString)), this, SLOT(onActivePathArrived(QString)));
-    QObject::connect(w, SIGNAL(sftpAssistant()), this, SLOT(onSftpAssistOpen()));
+    QObject::connect(w, SIGNAL(activePathArrived(QString)), this, SLOT(onActivePathArrived(QString)), Qt::UniqueConnection);
+    QObject::connect(w, SIGNAL(sftpAssistant()), this, SLOT(onSftpAssistOpen()), Qt::UniqueConnection);
     return w;
+}
+
+void QWoSshTermWidgetImpl::onTermAttached(QWoTermWidget *term)
+{
+    QWoSshTermWidget *w = qobject_cast<QWoSshTermWidget*>(term);
+    if(w == nullptr) {
+        return;
+    }
+    QObject::connect(w, SIGNAL(activePathArrived(QString)), this, SLOT(onActivePathArrived(QString)), Qt::UniqueConnection);
+    QObject::connect(w, SIGNAL(sftpAssistant()), this, SLOT(onSftpAssistOpen()), Qt::UniqueConnection);
 }
 
 void QWoSshTermWidgetImpl::handleTabContextMenu(QMenu *menu)

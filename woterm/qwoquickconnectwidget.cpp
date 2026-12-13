@@ -706,6 +706,9 @@ bool QWoQuickConnectWidget::parseQuickUri(const QString &raw, HostInfo &outInfo,
             }
             port = parsedPort;
         }
+    }else if(text.count(':') > 1){
+        // Bare IPv6 address without brackets (e.g. ::1 or fe80::1)
+        hostPart = text;
     }else{
         int colonPos = text.lastIndexOf(':');
         if(colonPos > 0) {

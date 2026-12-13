@@ -352,15 +352,19 @@ void QWoTermWidgetImpl::broadcastMessage(int type, QVariant msg)
     }
 }
 
+void QWoTermWidgetImpl::onTermAttached(QWoTermWidget *term)
+{
+    Q_UNUSED(term);
+}
+
 void QWoTermWidgetImpl::addToList(QWoTermWidget *w)
 {
-    if(m_terms.contains(w)) {
+    if(w == nullptr || m_terms.contains(w)) {
         return;
     }
     m_terms.append(w);
+    onTermAttached(w);
     resetTabText();
-
-
 }
 
 void QWoTermWidgetImpl::removeFromList(QWoTermWidget *w)

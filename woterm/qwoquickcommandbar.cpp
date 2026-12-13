@@ -607,7 +607,7 @@ void QWoQuickCommandBar::onButtonContextMenu(const QPoint &pos)
         menu.addAction(tr("Move Left"), this, [=]() {
             int p = findIndexById(id);
             if(p > 0) {
-                m_items.swap(p, p - 1);
+                m_items.swapItemsAt(p, p - 1);
                 saveToSettings();
                 rebuildButtons();
             }
@@ -617,7 +617,7 @@ void QWoQuickCommandBar::onButtonContextMenu(const QPoint &pos)
         menu.addAction(tr("Move Right"), this, [=]() {
             int p = findIndexById(id);
             if(p >= 0 && p + 1 < m_items.size()) {
-                m_items.swap(p, p + 1);
+                m_items.swapItemsAt(p, p + 1);
                 saveToSettings();
                 rebuildButtons();
             }
@@ -708,7 +708,7 @@ bool QWoQuickCommandBar::showEditDialog(QuickCommandItem *item, bool isNew)
     editCmd->setMinimumHeight(110);
     cmdBoxLayout->addWidget(editCmd);
 
-    QLabel *lblDelayHint = new QLabel(tr("Syntax: \"@delay 2\" on its own line, or \"@delay(1.5) cmd\" at line start (supports decimals & ms)."), cmdBox);
+    QLabel *lblDelayHint = new QLabel(tr("Syntax: \"@delay 2\" on its own line, or \"@delay(1.5) cmd\" at line start (supports decimals & ms).\nNote: Quick commands are stored in plain settings; avoid saving sensitive passwords."), cmdBox);
     lblDelayHint->setWordWrap(true);
     lblDelayHint->setStyleSheet("color: #8e949e; font-size: 11px;");
     cmdBoxLayout->addWidget(lblDelayHint);
@@ -938,7 +938,7 @@ void QWoQuickCommandBar::openManageDialog()
         if(!cur) return;
         int idx = findIndexById(cur->data(0, Qt::UserRole).toString());
         if(idx > 0) {
-            m_items.swap(idx, idx - 1);
+            m_items.swapItemsAt(idx, idx - 1);
             saveToSettings();
             populateTree();
             tree->setCurrentItem(tree->topLevelItem(idx - 1));
@@ -950,7 +950,7 @@ void QWoQuickCommandBar::openManageDialog()
         if(!cur) return;
         int idx = findIndexById(cur->data(0, Qt::UserRole).toString());
         if(idx >= 0 && idx + 1 < m_items.size()) {
-            m_items.swap(idx, idx + 1);
+            m_items.swapItemsAt(idx, idx + 1);
             saveToSettings();
             populateTree();
             tree->setCurrentItem(tree->topLevelItem(idx + 1));

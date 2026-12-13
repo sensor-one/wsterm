@@ -225,10 +225,16 @@ private:
     QMap<QString, QList<QPointer<QToolButton>>> m_statusQuickButtons;
     QPointer<QLabel> m_lblStatusTab;
     QPointer<QLabel> m_lblStatusCount;
+    struct QuickSeqTask {
+        quint64 token;
+        QString label;
+        QList<QuickCommandStep> steps;
+        int index;
+        int currentWaitMs;
+        QPointer<QWoShowerWidget> owner;
+        QList<QPointer<QWoTermWidget>> targets;
+    };
     quint64 m_quickSeqToken;
-    QString m_quickSeqLabel;
-    QList<QuickCommandStep> m_quickSeqSteps;
-    int m_quickSeqIndex;
-    QPointer<QWoShowerWidget> m_quickSeqOwner;
-    QList<QPointer<QWoTermWidget>> m_quickSeqTargets;
+    QMap<quint64, QuickSeqTask> m_activeQuickSeqs;
+    void refreshQuickSeqStatusUi();
 };

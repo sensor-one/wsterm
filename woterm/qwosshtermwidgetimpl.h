@@ -30,6 +30,7 @@ public:
     ~QWoSshTermWidgetImpl();
 protected:
     virtual QWoTermWidget *createTermWidget(const QString& target, int gid, QWidget *parent);
+    virtual void onTermAttached(QWoTermWidget *term) override;
     virtual void handleTabContextMenu(QMenu *menu);
     virtual ESessionState sessionState();
     virtual void stopSession();

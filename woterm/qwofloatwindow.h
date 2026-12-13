@@ -36,6 +36,7 @@ public:
 public:
     explicit QWoFloatWindow(QWoShowerWidget *child, QWoShower *shower, EToolType type);
     void restoreToShower();
+    QWoShowerWidget *childWidget() const;
 signals:
 
 public slots:

@@ -94,7 +94,6 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     : QMainWindow(parent)
     , ui(new Ui::QWoMainWindow)
     , m_quickSeqToken(0)
-    , m_quickSeqIndex(0)
 {
     ui->setupUi(this);
     setMinimumSize(QSize(800, 600));
@@ -825,58 +824,56 @@ void QWoMainWindow::onSendQuickCommandSequence(const QString &label, const QList
         return;
     }
 
-    quint64 token = ++m_quickSeqToken;
-    m_quickSeqLabel = label;
-    m_quickSeqSteps = steps;
-    m_quickSeqIndex = 0;
-    m_quickSeqOwner = w;
-    m_quickSeqTargets = targets;
+    QuickSeqTask task;
+    task.token = ++m_quickSeqToken;
+    task.label = label;
+    task.steps = steps;
+    task.index = 0;
+    task.currentWaitMs = 0;
+    task.owner = w;
+    task.targets = targets;
+    m_activeQuickSeqs.insert(task.token, task);
 
-    if(m_btnStopQuickSeq) {
-        m_btnStopQuickSeq->setVisible(true);
-    }
-
-    onRunNextQuickCommandStep(token);
+    refreshQuickSeqStatusUi();
+    onRunNextQuickCommandStep(task.token);
 }
 
 void QWoMainWindow::onRunNextQuickCommandStep(quint64 token)
 {
-    if(token != m_quickSeqToken) {
+    if(!m_activeQuickSeqs.contains(token)) {
         return;
     }
-    if(m_quickSeqIndex >= m_quickSeqSteps.size()) {
-        m_quickSeqSteps.clear();
-        m_quickSeqTargets.clear();
-        if(m_btnStopQuickSeq) {
-            m_btnStopQuickSeq->setVisible(false);
-        }
-        updateStatusBarInfo();
+    QuickSeqTask &task = m_activeQuickSeqs[token];
+    if(task.index >= task.steps.size()) {
+        m_activeQuickSeqs.remove(token);
+        refreshQuickSeqStatusUi();
         return;
     }
 
     bool anyAlive = false;
-    for(int t = 0; t < m_quickSeqTargets.size(); ++t) {
-        if(m_quickSeqTargets.at(t) != nullptr) {
+    for(int t = 0; t < task.targets.size(); ++t) {
+        if(task.targets.at(t) != nullptr) {
             anyAlive = true;
             break;
         }
     }
     if(!anyAlive) {
-        onCancelQuickCommandSequence();
+        m_activeQuickSeqs.remove(token);
+        refreshQuickSeqStatusUi();
         return;
     }
 
-    const QuickCommandStep step = m_quickSeqSteps.at(m_quickSeqIndex);
-    int stepNum = m_quickSeqIndex + 1;
-    int total = m_quickSeqSteps.size();
+    const QuickCommandStep step = task.steps.at(task.index);
+    task.currentWaitMs = step.delayMs;
 
     auto dispatchStep = [=]() {
-        if(token != m_quickSeqToken) {
+        if(!m_activeQuickSeqs.contains(token)) {
             return;
         }
+        QuickSeqTask &cur = m_activeQuickSeqs[token];
         QWoTermWidget *focusTarget = nullptr;
-        for(int t = 0; t < m_quickSeqTargets.size(); ++t) {
-            QWoTermWidget *tw = m_quickSeqTargets.at(t);
+        for(int t = 0; t < cur.targets.size(); ++t) {
+            QWoTermWidget *tw = cur.targets.at(t);
             if(tw != nullptr) {
                 if(!step.payload.isEmpty()) {
                     tw->sendInput(step.payload);
@@ -886,20 +883,16 @@ void QWoMainWindow::onRunNextQuickCommandStep(quint64 token)
                 }
             }
         }
-        if(focusTarget != nullptr && activeShowerWidget() == m_quickSeqOwner) {
+        if(focusTarget != nullptr && activeShowerWidget() == cur.owner) {
             focusTarget->setFocus();
         }
-        m_quickSeqIndex++;
+        cur.index++;
+        cur.currentWaitMs = 0;
         onRunNextQuickCommandStep(token);
     };
 
     if(step.delayMs > 0) {
-        if(m_lblStatusTab) {
-            double sec = step.delayMs / 1000.0;
-            m_lblStatusTab->setText(
-                QStringLiteral("  ") + tr("Quick \"%1\" [%2/%3] — waiting %4s...")
-                .arg(m_quickSeqLabel).arg(stepNum).arg(total).arg(QString::number(sec, 'f', 1)));
-        }
+        refreshQuickSeqStatusUi();
         QTimer::singleShot(step.delayMs, this, dispatchStep);
     }else{
         dispatchStep();
@@ -908,14 +901,34 @@ void QWoMainWindow::onRunNextQuickCommandStep(quint64 token)
 
 void QWoMainWindow::onCancelQuickCommandSequence()
 {
-    ++m_quickSeqToken;
-    m_quickSeqSteps.clear();
-    m_quickSeqTargets.clear();
-    m_quickSeqIndex = 0;
+    m_activeQuickSeqs.clear();
+    refreshQuickSeqStatusUi();
+}
+
+void QWoMainWindow::refreshQuickSeqStatusUi()
+{
+    int count = m_activeQuickSeqs.size();
     if(m_btnStopQuickSeq) {
-        m_btnStopQuickSeq->setVisible(false);
+        m_btnStopQuickSeq->setVisible(count > 0);
+        m_btnStopQuickSeq->setText(count > 1 ? tr("Stop Delay (%1)").arg(count) : tr("Stop Delay"));
     }
-    updateStatusBarInfo();
+    if(count == 0) {
+        updateStatusBarInfo();
+        return;
+    }
+    if(m_lblStatusTab) {
+        const QuickSeqTask &latest = m_activeQuickSeqs.last();
+        double sec = latest.currentWaitMs / 1000.0;
+        if(count == 1) {
+            m_lblStatusTab->setText(
+                QStringLiteral("  ") + tr("Quick \"%1\" [%2/%3] — waiting %4s...")
+                .arg(latest.label).arg(latest.index + 1).arg(latest.steps.size()).arg(QString::number(sec, 'f', 1)));
+        }else{
+            m_lblStatusTab->setText(
+                QStringLiteral("  ") + tr("Running %1 delayed commands (latest: \"%2\" [%3/%4], waiting %5s...)")
+                .arg(count).arg(latest.label).arg(latest.index + 1).arg(latest.steps.size()).arg(QString::number(sec, 'f', 1)));
+        }
+    }
 }
 
 void QWoMainWindow::onToggleQuickCommandBar(bool visible)

@@ -436,6 +436,9 @@ bool QWoTermWidget::attachWidget(QWoTermWidget *term, bool vertical)
 
 void QWoTermWidget::detachWidget()
 {
+    if(QWoTermWidgetImpl *oldImpl = findTermImpl()) {
+        QObject::disconnect(this, nullptr, oldImpl, nullptr);
+    }
     removeFromTermImpl();
     QSplitter *splitParent = qobject_cast<QSplitter*>(parent());
     setParent(nullptr);

@@ -55,6 +55,7 @@ private:
     Q_INVOKABLE void init();
 protected:
     virtual QWoTermWidget *createTermWidget(const QString& target, int gid, QWidget *parent) = 0;
+    virtual void onTermAttached(QWoTermWidget *term);
     virtual QMap<QString, QString> collectUnsafeCloseMessage();
     virtual void closeEvent(QCloseEvent *event);
     virtual bool handleTabMouseEvent(QMouseEvent* ev);
