@@ -86,6 +86,7 @@
 #include <QSslSocket>
 #include <QSpacerItem>
 #include <QWindow>
+#include <QActionGroup>
 
 QWoMainWindow::QWoMainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -1666,6 +1667,45 @@ void QWoMainWindow::onMenuHelpAboutToShow()
 
 }
 
+void QWoMainWindow::onLanguageMenuAboutToShow()
+{
+    if(!m_menuLanguage) {
+        return;
+    }
+    m_menuLanguage->clear();
+    QMap<QString, QString> langs = QWoSetting::allLanguages();
+    QString currentFile = QWoSetting::languageFileName();
+    QActionGroup *grp = new QActionGroup(m_menuLanguage);
+    grp->setExclusive(true);
+    for(auto it = langs.constBegin(); it != langs.constEnd(); ++it) {
+        QAction *act = m_menuLanguage->addAction(it.key());
+        act->setCheckable(true);
+        act->setChecked(it.value() == currentFile);
+        act->setData(it.value());
+        grp->addAction(act);
+    }
+}
+
+void QWoMainWindow::onLanguageActionTriggered(QAction *action)
+{
+    if(!action) {
+        return;
+    }
+    QString targetFile = action->data().toString();
+    if(targetFile.isEmpty() || targetFile == QWoSetting::languageFileName()) {
+        return;
+    }
+    QWoSetting::setLanguageFileName(targetFile);
+    if(QKxMessageBox::warning(this, tr("Configure information"),
+                              tr("The configure has been changed, restart application to take effect right now."),
+                              QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes) {
+        QString path = QCoreApplication::instance()->applicationFilePath();
+        if(QKxProcessLaunch::startDetached(path)) {
+            QMetaObject::invokeMethod(QCoreApplication::instance(), "quit", Qt::QueuedConnection);
+        }
+    }
+}
+
 void QWoMainWindow::initMenuBar()
 {
     ui->menuBar->setNativeMenuBar(false);
@@ -1697,6 +1737,10 @@ void QWoMainWindow::initMenuBar()
     QObject::connect(ui->actionRDPOptions, SIGNAL(triggered()), this, SLOT(onActionRDPOptionsTriggered()));
     QObject::connect(ui->actionFtpOptions, SIGNAL(triggered()), this, SLOT(onActionFtpOptionsTriggered()));
     QObject::connect(ui->actionSystemOptions, SIGNAL(triggered()), this, SLOT(onActionSystemOptionsTriggered()));
+    m_menuLanguage = new QMenu(tr("Language"), ui->menuTool);
+    ui->menuTool->insertMenu(ui->actionSystemOptions, m_menuLanguage);
+    QObject::connect(m_menuLanguage, SIGNAL(aboutToShow()), this, SLOT(onLanguageMenuAboutToShow()));
+    QObject::connect(m_menuLanguage, SIGNAL(triggered(QAction*)), this, SLOT(onLanguageActionTriggered(QAction*)));
     QObject::connect(ui->actionIdentityManage, SIGNAL(triggered()), this, SLOT(onActionSshKeyManageTriggered()));
     QObject::connect(ui->actionAbout, SIGNAL(triggered()), this, SLOT(onActionAboutTriggered()));
     QObject::connect(ui->actionRestart, SIGNAL(triggered()), this, SLOT(onActionRestartOptionsTriggered()));

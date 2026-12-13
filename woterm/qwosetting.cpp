@@ -18,6 +18,8 @@
 #include <QStandardPaths>
 #include <QProcess>
 #include <QTranslator>
+#include <QLocale>
+#include <QFileInfo>
 
 #include "qwoutils.h"
 
@@ -268,6 +270,11 @@ QString QWoSetting::languageFileName()
         name = name.mid(pos+1);
     }
     if(name.isEmpty()) {
+        if(QLocale::system().language() == QLocale::Chinese) {
+            if(QFileInfo::exists(privateLanguagesPath() + "/woterm_zh.qm")) {
+                return QString("woterm_zh.qm");
+            }
+        }
         return QString("woterm_en.qm");
     }
     return name;

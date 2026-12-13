@@ -179,6 +179,8 @@ private slots:
     void onMenuTabAboutToShow();
     void onMenuWindowAboutToShow();
     void onMenuHelpAboutToShow();
+    void onLanguageMenuAboutToShow();
+    void onLanguageActionTriggered(QAction *action);
 
 
 private:
@@ -218,6 +220,7 @@ private:
     QPointer<QToolButton> m_btnStopQuickSeq;
     QPointer<QToolButton> m_btnStatusQuickConfig;
     QPointer<QMenu> m_viewQuickButtonsMenu;
+    QPointer<QMenu> m_menuLanguage;
     QPointer<QAction> m_actQuickCmdBar;
     QPointer<QAction> m_actLogSession;
     QPointer<QAction> m_actCopyAll;

@@ -490,13 +490,13 @@ void QWoQuickCommandBar::rebuildButtons()
 
         QString tip = it.command;
         if(hasDelayedSteps(it)) {
-            tip += QStringLiteral("\n[Timed / Delayed Sequence]");
+            tip += tr("\n[Timed / Delayed Sequence]");
         }
         if(it.appendEnter) {
-            tip += QStringLiteral("  [Enter]");
+            tip += tr("  [Enter]");
         }
         if(it.sendToAllPanes) {
-            tip += QStringLiteral("  [All Panes]");
+            tip += tr("  [All Panes]");
         }
         btn->setToolTip(tip);
 
@@ -596,7 +596,7 @@ void QWoQuickCommandBar::onButtonContextMenu(const QPoint &pos)
         if(p >= 0) {
             QuickCommandItem copy = m_items.at(p);
             copy.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-            copy.label += QStringLiteral(" (Copy)");
+            copy.label += tr(" (Copy)");
             m_items.insert(p + 1, copy);
             saveToSettings();
             refreshGroups();

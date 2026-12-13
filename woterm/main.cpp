@@ -142,6 +142,13 @@ int main_pc_tunnel(int argc, char *argv[])
 
     QWoTheme::instance();
 
+    QTranslator qtTranslator;
+    if(QWoSetting::isChineseLanguageFile()) {
+        QString qtLang = QCoreApplication::applicationDirPath() + "/translations/qt_zh_CN.qm";
+        if(qtTranslator.load(qtLang)) {
+            app.installTranslator(&qtTranslator);
+        }
+    }
     QTranslator translator;
     QString lang = QWoSetting::absoluteLanguageFilePath();
     if(!lang.isEmpty() && translator.load(lang)){
@@ -175,6 +182,13 @@ int main_pc_main(int argc, char *argv[])
 
     QWoTheme::instance();
 
+    QTranslator qtTranslator;
+    if(QWoSetting::isChineseLanguageFile()) {
+        QString qtLang = QCoreApplication::applicationDirPath() + "/translations/qt_zh_CN.qm";
+        if(qtTranslator.load(qtLang)) {
+            app.installTranslator(&qtTranslator);
+        }
+    }
     QTranslator translator;
     QString lang = QWoSetting::absoluteLanguageFilePath();
     if(!lang.isEmpty() && translator.load(lang)){
@@ -222,6 +236,13 @@ int main_qml(int argc, char *argv[])
     setDebugMessageToFile("trace.log", true);
     test();
 
+    QTranslator qtTranslator;
+    if(QWoSetting::isChineseLanguageFile()) {
+        QString qtLang = QCoreApplication::applicationDirPath() + "/translations/qt_zh_CN.qm";
+        if(qtTranslator.load(qtLang)) {
+            app.installTranslator(&qtTranslator);
+        }
+    }
     QTranslator translator;
     QString lang = QWoSetting::absoluteLanguageFilePath();
     if(!lang.isEmpty() && translator.load(lang)){
