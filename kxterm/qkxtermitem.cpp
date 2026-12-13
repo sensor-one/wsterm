@@ -91,6 +91,10 @@ QKxTermItem::QKxTermItem(QWidget* parent)
     , m_deleteMode(EDM_Keytab)
     , m_logFile(nullptr)
     , m_logAnsiState(0)
+#if !defined(Q_OS_MAC)
+    , m_pasteShortcut(QKeySequence(Qt::CTRL | Qt::Key_V))
+    , m_copyShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C))
+#endif
 {
     static int idx = 0;
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -485,6 +489,26 @@ QKxTermItem::DeleteMode QKxTermItem::deleteMode() const
 void QKxTermItem::setDeleteMode(DeleteMode mode)
 {
     m_deleteMode = mode;
+}
+
+QKeySequence QKxTermItem::pasteShortcut() const
+{
+    return m_pasteShortcut;
+}
+
+void QKxTermItem::setPasteShortcut(const QKeySequence &seq)
+{
+    m_pasteShortcut = seq;
+}
+
+QKeySequence QKxTermItem::copyShortcut() const
+{
+    return m_copyShortcut;
+}
+
+void QKxTermItem::setCopyShortcut(const QKeySequence &seq)
+{
+    m_copyShortcut = seq;
 }
 
 QString QKxTermItem::colorSchema() const
@@ -2212,23 +2236,34 @@ void QKxTermItem::handleKeyEvent(QKeyEvent *ev)
     vtmode |= states & TF_DECKPAM ? QKxKeyTranslator::VM_APPKEYPAD_YES : QKxKeyTranslator::VM_APPKEYPAD_NO;
     int key = ev->key();
     Qt::KeyboardModifiers modifiers = ev->modifiers();
-
-    //if(modifiers & Qt::MetaModifier && key == Qt::Key_C) {
-    //    qDebug() << modifiers << ev->key();
-    //}
+    Qt::KeyboardModifiers cleanMod = modifiers & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+    int normKey = (key == Qt::Key_Backtab) ? Qt::Key_Tab : key;
+    if(key == Qt::Key_Backtab) {
+        cleanMod |= Qt::ShiftModifier;
+    }
+    int pressedCombo = normKey | static_cast<int>(cleanMod);
+    if(!m_pasteShortcut.isEmpty() && pressedCombo == m_pasteShortcut[0]) {
+        tryToPaste();
+        return;
+    }
+    if(!m_copyShortcut.isEmpty() && pressedCombo == m_copyShortcut[0]) {
+        if(m_copyShortcut == QKeySequence(Qt::CTRL | Qt::Key_C)) {
+            if(!selectedText().isEmpty()) {
+                tryToCopy();
+                clearSelection();
+                return;
+            }
+        }else{
+            tryToCopy();
+            return;
+        }
+    }
 
     QByteArray buf;
     QKxKeyTranslator::EOperation op = QKxKeyTranslator::ENotDefined;
     m_keyTranslator->match(key, modifiers, vtmode, op, buf);
 
     if(op == QKxKeyTranslator::ENotDefined) {
-        Qt::KeyboardModifiers cleanMod = modifiers & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
-#if !defined(Q_OS_MAC)
-        if(key == Qt::Key_V && cleanMod == Qt::ControlModifier) {
-            tryToPaste();
-            return;
-        }
-#endif
         if(key == Qt::Key_Backspace && m_backspaceMode != EBM_Keytab) {
             if(cleanMod == Qt::NoModifier || cleanMod == Qt::AltModifier) {
                 if(m_backspaceMode == EBM_AsciiDel) {

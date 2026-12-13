@@ -14,11 +14,84 @@
 
 #include "qwosetting.h"
 #include "qwotheme.h"
+#include "qwosessionttyproperty.h"
 
 #include <QStringListModel>
 #include <QComboBox>
 #include <QDebug>
 #include <QMessageBox>
+#include <QTabWidget>
+#include <QVBoxLayout>
+#include <QHBoxLayout>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QRadioButton>
+#include <QCheckBox>
+#include <QLabel>
+#include <QPushButton>
+#include <QToolButton>
+#include <QScrollArea>
+#include <QKeySequenceEdit>
+#include <QKeyEvent>
+
+namespace {
+
+class ShortcutCaptureEdit : public QKeySequenceEdit
+{
+public:
+    explicit ShortcutCaptureEdit(QWidget *parent = nullptr)
+        : QKeySequenceEdit(parent)
+    {
+        setToolTip(QWoSystemOptionDialog::tr("Click and press the desired key combination"));
+    }
+
+protected:
+    bool event(QEvent *ev) override
+    {
+        if(ev->type() == QEvent::ShortcutOverride || ev->type() == QEvent::KeyPress) {
+            QKeyEvent *ke = static_cast<QKeyEvent*>(ev);
+            int key = ke->key();
+            if(key == Qt::Key_Tab || key == Qt::Key_Backtab) {
+                Qt::KeyboardModifiers mods = ke->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+                if(mods != Qt::NoModifier) {
+                    if(ev->type() == QEvent::KeyPress) {
+                        if(key == Qt::Key_Backtab) {
+                            key = Qt::Key_Tab;
+                            mods |= Qt::ShiftModifier;
+                        }
+                        setKeySequence(QKeySequence(key | static_cast<int>(mods)));
+                    }
+                    ev->accept();
+                    return true;
+                }
+            }
+        }
+        return QKeySequenceEdit::event(ev);
+    }
+
+    void keyPressEvent(QKeyEvent *ev) override
+    {
+        int key = ev->key();
+        if(key == Qt::Key_Control || key == Qt::Key_Shift || key == Qt::Key_Alt
+           || key == Qt::Key_Meta || key == Qt::Key_unknown) {
+            ev->accept();
+            return;
+        }
+        Qt::KeyboardModifiers mods = ev->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+        if(key == Qt::Key_Backtab) {
+            key = Qt::Key_Tab;
+            mods |= Qt::ShiftModifier;
+        }
+        if(mods == Qt::NoModifier && (key == Qt::Key_Escape)) {
+            ev->ignore();
+            return;
+        }
+        setKeySequence(QKeySequence(key | static_cast<int>(mods)));
+        ev->accept();
+    }
+};
+
+} // namespace
 
 QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
     QDialog(parent),
@@ -30,11 +103,9 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
 
     setWindowTitle(tr("System options"));
 
-
     m_langs = QWoSetting::allLanguages();
     ui->langChooser->setModel(new QStringListModel(m_langs.keys(), this));
     QString lang = QWoSetting::languageFileName();
-
     if(m_langs.values().contains(lang)) {
         QString name = m_langs.key(lang);
         ui->langChooser->setCurrentText(name);
@@ -44,17 +115,172 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
     m_skins = theme->skinFriendNames();
     ui->skinChooser->setModel(new QStringListModel(m_skins.values(), this));
     QString uname = theme->skinUniqueName();
-    qDebug() << "QWoSystemOptionDialog" << uname << m_skins;
     if(m_skins.contains(uname)) {
         QString friendName = m_skins.value(uname);
         ui->skinChooser->setCurrentText(friendName);
     }
 
+    // Reorganize dialog into 3 clean tabs: General, Mouse & Copy/Paste, Shortcuts
+    QTabWidget *tabs = new QTabWidget(this);
+
+    // Tab 1: General (Language & Skin)
+    {
+        QWidget *tabGeneral = new QWidget(tabs);
+        QVBoxLayout *lay = new QVBoxLayout(tabGeneral);
+        lay->setContentsMargins(12, 12, 12, 12);
+        lay->setSpacing(10);
+
+        ui->verticalLayout->removeWidget(ui->groupBox_4);
+        ui->verticalLayout->removeWidget(ui->groupBox_5);
+        ui->verticalLayout->removeWidget(ui->label_4);
+        ui->groupBox_4->setParent(tabGeneral);
+        ui->groupBox_5->setParent(tabGeneral);
+        ui->label_4->setParent(tabGeneral);
+
+        lay->addWidget(ui->groupBox_4);
+        lay->addWidget(ui->groupBox_5);
+        lay->addWidget(ui->label_4);
+        lay->addStretch(1);
+
+        tabs->addTab(tabGeneral, tr("General"));
+    }
+
+    // Tab 2: Mouse & Copy/Paste habits
+    {
+        QWidget *tabMouse = new QWidget(tabs);
+        QVBoxLayout *lay = new QVBoxLayout(tabMouse);
+        lay->setContentsMargins(12, 12, 12, 12);
+        lay->setSpacing(12);
+
+        QGroupBox *grpRightClick = new QGroupBox(tr("Terminal Right-Click Behavior"), tabMouse);
+        QVBoxLayout *rcLay = new QVBoxLayout(grpRightClick);
+        rcLay->setSpacing(8);
+
+        m_radRightClickMenu = new QRadioButton(
+            tr("Right-click opens context menu (paste with shortcut, default Ctrl+V)"), grpRightClick);
+        m_radRightClickPaste = new QRadioButton(
+            tr("Right-click pastes clipboard directly (Shift+Right-click opens context menu)"), grpRightClick);
+
+        bool directPaste = QWoSetting::rightClickDirectPaste();
+        m_radRightClickPaste->setChecked(directPaste);
+        m_radRightClickMenu->setChecked(!directPaste);
+
+        rcLay->addWidget(m_radRightClickMenu);
+        rcLay->addWidget(m_radRightClickPaste);
+        lay->addWidget(grpRightClick);
+
+        QGroupBox *grpSelect = new QGroupBox(tr("Selection & Copy"), tabMouse);
+        QVBoxLayout *selLay = new QVBoxLayout(grpSelect);
+        selLay->setSpacing(8);
+
+        m_chkAutoCopyOnSelect = new QCheckBox(
+            tr("Auto-copy selected text to clipboard on mouse release"), grpSelect);
+        m_chkAutoCopyOnSelect->setChecked(QWoSetting::autoCopyOnSelect());
+        selLay->addWidget(m_chkAutoCopyOnSelect);
+        lay->addWidget(grpSelect);
+
+        QLabel *lblTip = new QLabel(
+            tr("These mouse and copy/paste settings take effect immediately on all open terminals without restarting."),
+            tabMouse);
+        lblTip->setWordWrap(true);
+        lay->addWidget(lblTip);
+        lay->addStretch(1);
+
+        tabs->addTab(tabMouse, tr("Mouse && Copy/Paste"));
+    }
+
+    // Tab 3: Customizable Shortcuts
+    {
+        QWidget *tabKeys = new QWidget(tabs);
+        QVBoxLayout *lay = new QVBoxLayout(tabKeys);
+        lay->setContentsMargins(12, 12, 12, 10);
+        lay->setSpacing(8);
+
+        QLabel *lblHint = new QLabel(
+            tr("Click any shortcut box and press a key combination to customize it. Changes take effect immediately.\n"
+               "Tip: Setting Terminal Copy to Ctrl+C smartly copies when text is selected and sends ^C otherwise."),
+            tabKeys);
+        lblHint->setWordWrap(true);
+        lay->addWidget(lblHint);
+
+        QScrollArea *scroll = new QScrollArea(tabKeys);
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+
+        QWidget *container = new QWidget(scroll);
+        QFormLayout *form = new QFormLayout(container);
+        form->setContentsMargins(4, 4, 8, 4);
+        form->setSpacing(7);
+        form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+
+        struct ShortcutEntry {
+            const char *id;
+            QString label;
+        };
+        QList<ShortcutEntry> entries = {
+            {"termPaste",      tr("Paste in Terminal:")},
+            {"termCopy",       tr("Copy in Terminal:")},
+            {"selectAll",      tr("Select All Session Content:")},
+            {"copyAll",        tr("Copy All Session Content:")},
+            {"nextTab",        tr("Next Tab (Right):")},
+            {"prevTab",        tr("Previous Tab (Left):")},
+            {"duplicateTab",   tr("Duplicate Current Tab:")},
+            {"closeTab",       tr("Close Current Tab:")},
+            {"sessionOptions", tr("Session Options:")},
+            {"sessionManager", tr("Session Manager Tab:")},
+            {"quickConnect",   tr("Quick Connect:")},
+            {"newSession",     tr("New Session:")},
+            {"localShell",     tr("Open Default Local Shell:")},
+            {"logSession",     tr("Log Session (From Now):")}
+        };
+
+        for(const ShortcutEntry &e : entries) {
+            QHBoxLayout *row = new QHBoxLayout();
+            row->setContentsMargins(0, 0, 0, 0);
+            row->setSpacing(4);
+
+            ShortcutCaptureEdit *edit = new ShortcutCaptureEdit(container);
+            edit->setKeySequence(QWoSetting::customShortcut(QString::fromLatin1(e.id)));
+            edit->setMinimumWidth(190);
+
+            QToolButton *btnClear = new QToolButton(container);
+            btnClear->setText(QStringLiteral("×"));
+            btnClear->setToolTip(tr("Clear shortcut"));
+            btnClear->setFixedSize(24, 24);
+            QObject::connect(btnClear, &QToolButton::clicked, edit, &QKeySequenceEdit::clear);
+
+            row->addWidget(edit, 1);
+            row->addWidget(btnClear);
+            form->addRow(e.label, row);
+
+            m_shortcutEdits.insert(QString::fromLatin1(e.id), edit);
+        }
+
+        scroll->setWidget(container);
+        lay->addWidget(scroll, 1);
+
+        QHBoxLayout *btnRow = new QHBoxLayout();
+        btnRow->setSpacing(8);
+        QPushButton *btnReset = new QPushButton(tr("Restore Defaults"), tabKeys);
+        QPushButton *btnKeyMap = new QPushButton(tr("Terminal Key Mapping (Backspace / Delete)..."), tabKeys);
+        btnRow->addWidget(btnReset);
+        btnRow->addStretch(1);
+        btnRow->addWidget(btnKeyMap);
+        lay->addLayout(btnRow);
+
+        QObject::connect(btnReset, SIGNAL(clicked()), this, SLOT(onRestoreDefaultShortcuts()));
+        QObject::connect(btnKeyMap, SIGNAL(clicked()), this, SLOT(onOpenTerminalKeyMapping()));
+
+        tabs->addTab(tabKeys, tr("Shortcuts"));
+    }
+
+    ui->verticalLayout->insertWidget(0, tabs, 1);
+
     QObject::connect(ui->btnSave, SIGNAL(clicked()), this, SLOT(onButtonSaveClicked()));
     QObject::connect(ui->btnCancel, SIGNAL(clicked()), this, SLOT(close()));
     QObject::connect(ui->skinChooser, SIGNAL(currentIndexChanged(QString)), this, SLOT(onSkinCurrentIndexChanged(QString)));
 
-    adjustSize();
+    resize(560, 480);
 }
 
 QWoSystemOptionDialog::~QWoSystemOptionDialog()
@@ -84,15 +310,48 @@ QString QWoSystemOptionDialog::skin() const
 
 void QWoSystemOptionDialog::onButtonSaveClicked()
 {
+    if(m_radRightClickPaste) {
+        QWoSetting::setRightClickDirectPaste(m_radRightClickPaste->isChecked());
+    }
+    if(m_chkAutoCopyOnSelect) {
+        QWoSetting::setAutoCopyOnSelect(m_chkAutoCopyOnSelect->isChecked());
+    }
+    for(auto it = m_shortcutEdits.constBegin(); it != m_shortcutEdits.constEnd(); ++it) {
+        if(it.value()) {
+            QWoSetting::setCustomShortcut(it.key(), it.value()->keySequence());
+        }
+    }
     done(QDialog::Accepted);
 }
 
 void QWoSystemOptionDialog::onSkinCurrentIndexChanged(const QString &name)
 {
-    QWoTheme *theme = QWoTheme::instance();
     for(auto it = m_skins.begin(); it != m_skins.end(); it++) {
         if(it.value() == name) {
             return;
         }
+    }
+}
+
+void QWoSystemOptionDialog::onRestoreDefaultShortcuts()
+{
+    for(auto it = m_shortcutEdits.constBegin(); it != m_shortcutEdits.constEnd(); ++it) {
+        if(it.value()) {
+            QString def = QWoSetting::defaultShortcut(it.key());
+            it.value()->setKeySequence(QKeySequence::fromString(def, QKeySequence::PortableText));
+        }
+    }
+}
+
+void QWoSystemOptionDialog::onOpenTerminalKeyMapping()
+{
+    QWoSessionTTYProperty dlg(QWoSessionTTYProperty::ETTY_Default, this);
+    QVariantMap prop = QWoSetting::ttyDefault();
+    dlg.setCustom(prop);
+    dlg.selectCategory(1); // Mapped Keys
+    dlg.exec();
+    QVariantMap result = dlg.result();
+    if(!result.isEmpty()) {
+        QWoSetting::setTtyDefault(result);
     }
 }

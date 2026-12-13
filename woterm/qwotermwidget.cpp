@@ -169,6 +169,16 @@ void QWoTermWidget::reloadProperty()
     initCustom();
 }
 
+void QWoTermWidget::applyGlobalInputPreferences()
+{
+    m_rkeyMode = QWoSetting::rightClickDirectPaste() ? ERKM_DirectPaste : ERKM_NotDefined;
+    m_selectCopy = QWoSetting::autoCopyOnSelect();
+    if(m_term) {
+        m_term->setPasteShortcut(QWoSetting::customShortcut("termPaste"));
+        m_term->setCopyShortcut(QWoSetting::customShortcut("termCopy"));
+    }
+}
+
 bool QWoTermWidget::hasHistoryFile() const
 {
     return m_term->hasHistoryFile();
@@ -492,10 +502,12 @@ void QWoTermWidget::resetProperty(QVariantMap mdata, bool force)
     }else{
         m_term->setDragTextMode(QKxTermItem::DTM_NotDefined);
     }
-    bool hasCopyPasteV2 = mdata.contains("copyPasteV2");
-    bool rkeyCopy = hasCopyPasteV2 ? mdata.value("rkeyCopy", false).toBool() : false;
-    bool rkeyPaste = hasCopyPasteV2 ? mdata.value("rkeyPaste", false).toBool() : false;
-    bool rkeyDirectPaste = hasCopyPasteV2 ? mdata.value("rkeyDirectPaste", false).toBool() : false;
+    bool hasSessionOverride = mdata.value("sessionMouseOverride", false).toBool();
+    bool rkeyCopy = hasSessionOverride ? mdata.value("rkeyCopy", false).toBool() : false;
+    bool rkeyPaste = hasSessionOverride ? mdata.value("rkeyPaste", false).toBool() : false;
+    bool rkeyDirectPaste = hasSessionOverride
+            ? mdata.value("rkeyDirectPaste", false).toBool()
+            : QWoSetting::rightClickDirectPaste();
     if(rkeyDirectPaste) {
         m_rkeyMode = ERKM_DirectPaste;
     }else if(rkeyCopy) {
@@ -505,7 +517,11 @@ void QWoTermWidget::resetProperty(QVariantMap mdata, bool force)
     }else{
         m_rkeyMode = ERKM_NotDefined;
     }
-    m_selectCopy = hasCopyPasteV2 ? mdata.value("selectCopy", true).toBool() : true;
+    m_selectCopy = hasSessionOverride
+            ? mdata.value("selectCopy", QWoSetting::autoCopyOnSelect()).toBool()
+            : QWoSetting::autoCopyOnSelect();
+    m_term->setPasteShortcut(QWoSetting::customShortcut("termPaste"));
+    m_term->setCopyShortcut(QWoSetting::customShortcut("termCopy"));
 
 
     QString path = QWoSetting::terminalBackgroundImage();

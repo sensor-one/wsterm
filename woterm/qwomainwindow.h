@@ -189,6 +189,8 @@ private:
     void initToolBar();
     void initStatusBar();
     void initTabShortcuts();
+    void applyCustomShortcuts();
+    void applyGlobalInputPreferences();
     void focusActiveTabContent();
     void populateBottomQuickMenu(QMenu *menu);
     void populateLocalShellMenu(QMenu *menu);

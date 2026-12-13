@@ -814,3 +814,95 @@ void QWoSetting::setShowSessionManagerOnStartup(bool on)
 {
     QWoSetting::setValue("sessionManager/showOnStartup", on);
 }
+
+bool QWoSetting::rightClickDirectPaste()
+{
+    return QWoSetting::value("input/rightClickDirectPaste", false).toBool();
+}
+
+void QWoSetting::setRightClickDirectPaste(bool on)
+{
+    QWoSetting::setValue("input/rightClickDirectPaste", on);
+}
+
+bool QWoSetting::autoCopyOnSelect()
+{
+    return QWoSetting::value("input/autoCopyOnSelect", true).toBool();
+}
+
+void QWoSetting::setAutoCopyOnSelect(bool on)
+{
+    QWoSetting::setValue("input/autoCopyOnSelect", on);
+}
+
+QString QWoSetting::defaultShortcut(const QString &actionId)
+{
+    static const QMap<QString, QString> kDefaults = {
+        {"termPaste",      "Ctrl+V"},
+        {"termCopy",       "Ctrl+Shift+C"},
+        {"selectAll",      "Ctrl+Shift+A"},
+        {"nextTab",        "Ctrl+Tab"},
+        {"prevTab",        "Ctrl+Shift+Tab"},
+        {"duplicateTab",   "Ctrl+Shift+D"},
+        {"closeTab",       "Ctrl+Shift+W"},
+        {"sessionOptions", "Alt+O"},
+        {"sessionManager", "Alt+S"},
+        {"quickConnect",   "Alt+Q"},
+        {"newSession",     "Alt+N"},
+        {"localShell",     "Alt+L"},
+        {"logSession",     ""},
+        {"copyAll",        ""}
+    };
+    return kDefaults.value(actionId);
+}
+
+QKeySequence QWoSetting::customShortcut(const QString &actionId)
+{
+    QString key = QString("shortcuts/%1").arg(actionId);
+    QVariant v = QWoSetting::value(key);
+    if(!v.isValid()) {
+        return QKeySequence::fromString(defaultShortcut(actionId), QKeySequence::PortableText);
+    }
+    return QKeySequence::fromString(v.toString(), QKeySequence::PortableText);
+}
+
+void QWoSetting::setCustomShortcut(const QString &actionId, const QKeySequence &seq)
+{
+    QString key = QString("shortcuts/%1").arg(actionId);
+    QWoSetting::setValue(key, seq.toString(QKeySequence::PortableText));
+}
+
+void QWoSetting::resetCustomShortcuts()
+{
+    static const QStringList kIds = {
+        "termPaste", "termCopy", "selectAll", "copyAll",
+        "nextTab", "prevTab", "duplicateTab", "closeTab",
+        "sessionOptions", "sessionManager", "quickConnect",
+        "newSession", "localShell", "logSession"
+    };
+    for(const QString &id : kIds) {
+        setCustomShortcut(id, QKeySequence::fromString(defaultShortcut(id), QKeySequence::PortableText));
+    }
+}
+
+bool QWoSetting::matchesKeyEvent(int key, Qt::KeyboardModifiers mods, const QKeySequence &seq)
+{
+    if(seq.isEmpty()) {
+        return false;
+    }
+    Qt::KeyboardModifiers cleanMods = mods & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+    int normKey = key;
+    if(normKey == Qt::Key_Backtab) {
+        normKey = Qt::Key_Tab;
+        cleanMods |= Qt::ShiftModifier;
+    }
+    int pressed = normKey | static_cast<int>(cleanMods);
+    int target = seq[0];
+    int targetKey = target & ~static_cast<int>(Qt::KeyboardModifierMask);
+    int targetMods = target & static_cast<int>(Qt::KeyboardModifierMask);
+    if(targetKey == Qt::Key_Backtab) {
+        targetKey = Qt::Key_Tab;
+        targetMods |= static_cast<int>(Qt::ShiftModifier);
+    }
+    return pressed == (targetKey | targetMods);
+}

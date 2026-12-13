@@ -1075,6 +1075,10 @@ void QWoMainWindow::onActionSystemOptionsTriggered()
 {
     QWoSystemOptionDialog dlg(this);
     if(dlg.exec() == QDialog::Accepted) {
+        // Apply mouse, copy/paste, and custom shortcut changes immediately
+        applyGlobalInputPreferences();
+        applyCustomShortcuts();
+
         QString lang = dlg.language();
         QString skin = dlg.skin();
         if(!lang.isEmpty() || !skin.isEmpty()) {
@@ -1089,7 +1093,7 @@ void QWoMainWindow::onActionSystemOptionsTriggered()
                         QMetaObject::invokeMethod(QCoreApplication::instance(), "quit", Qt::QueuedConnection);
                     }
                 }
-            }            
+            }
         }
     }
 }
@@ -1952,11 +1956,75 @@ void QWoMainWindow::initToolBar()
 
 void QWoMainWindow::initTabShortcuts()
 {
-    // Use an application-level event filter so tab shortcuts work reliably even when
+    // Use an application-level event filter so shortcuts work reliably even when
     // terminal widgets (QKxTermItem) have focus and never suffer from Qt Ctrl+Shift+Tab
     // / Key_Backtab QShortcutMap ambiguity or send raw control bytes to remote shells.
     if(QCoreApplication::instance()) {
         QCoreApplication::instance()->installEventFilter(this);
+    }
+    applyCustomShortcuts();
+}
+
+void QWoMainWindow::applyGlobalInputPreferences()
+{
+    QList<QPointer<QWoTermWidget>> all = QWoTermWidget::termsAll();
+    for(int i = 0; i < all.size(); ++i) {
+        QWoTermWidget *t = all.at(i);
+        if(t) {
+            t->applyGlobalInputPreferences();
+        }
+    }
+}
+
+void QWoMainWindow::applyCustomShortcuts()
+{
+    auto fmtLabel = [](const QString &base, const QKeySequence &seq) -> QString {
+        QString s = seq.toString(QKeySequence::NativeText);
+        return s.isEmpty() ? base : QString("%1 (%2)").arg(base, s);
+    };
+    // Clear QAction built-in shortcuts that are now dispatched uniformly by eventFilter
+    if(ui->actionQuickConnect) {
+        ui->actionQuickConnect->setShortcut(QKeySequence());
+        ui->actionQuickConnect->setText(fmtLabel(tr("Quick Connect..."), QWoSetting::customShortcut("quickConnect")));
+    }
+    if(ui->actionSessionManagerTab) {
+        ui->actionSessionManagerTab->setShortcut(QKeySequence());
+        ui->actionSessionManagerTab->setText(fmtLabel(tr("Session Manager Tab"), QWoSetting::customShortcut("sessionManager")));
+    }
+    if(ui->actionSessionNew) {
+        ui->actionSessionNew->setShortcut(QKeySequence());
+        ui->actionSessionNew->setText(fmtLabel(tr("New"), QWoSetting::customShortcut("newSession")));
+    }
+    if(ui->actionOpenLocal) {
+        ui->actionOpenLocal->setShortcut(QKeySequence());
+        ui->actionOpenLocal->setText(fmtLabel(tr("Open local session"), QWoSetting::customShortcut("localShell")));
+    }
+    if(ui->actionOpenRemote) {
+        ui->actionOpenRemote->setShortcut(QKeySequence());
+    }
+    if(ui->actionSelectAll) {
+        ui->actionSelectAll->setText(fmtLabel(tr("Select All"), QWoSetting::customShortcut("selectAll")));
+    }
+    if(m_actCopyAll) {
+        m_actCopyAll->setText(fmtLabel(tr("Copy All Session Content"), QWoSetting::customShortcut("copyAll")));
+    }
+    if(m_actLogSession) {
+        m_actLogSession->setText(fmtLabel(tr("Log Session (From Now)"), QWoSetting::customShortcut("logSession")));
+    }
+    if(ui->actionTabClose) {
+        ui->actionTabClose->setText(fmtLabel(tr("Close Current Tab"), QWoSetting::customShortcut("closeTab")));
+    }
+    if(m_actDuplicateTab) {
+        m_actDuplicateTab->setText(fmtLabel(tr("Duplicate Tab"), QWoSetting::customShortcut("duplicateTab")));
+    }
+    if(m_actSessionOptions) {
+        m_actSessionOptions->setText(fmtLabel(tr("Session Options..."), QWoSetting::customShortcut("sessionOptions")));
+    }
+    if(m_actNextTab) {
+        m_actNextTab->setText(fmtLabel(tr("Next Tab"), QWoSetting::customShortcut("nextTab")));
+    }
+    if(m_actPrevTab) {
+        m_actPrevTab->setText(fmtLabel(tr("Previous Tab"), QWoSetting::customShortcut("prevTab")));
     }
 }
 
@@ -1971,6 +2039,10 @@ bool QWoMainWindow::eventFilter(QObject *obj, QEvent *ev)
             Qt::KeyboardModifiers mods = ke->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
             int key = ke->key();
 
+            QWidget *fw = QApplication::focusWidget();
+            bool inTextInput = (fw != nullptr) && (fw->inherits("QLineEdit") || fw->inherits("QTextEdit")
+                                || fw->inherits("QPlainTextEdit") || fw->inherits("QKeySequenceEdit"));
+
             auto dispatch = [&](auto fn, bool allowRepeat) -> bool {
                 if(type == QEvent::ShortcutOverride) {
                     ke->accept();
@@ -1983,32 +2055,61 @@ bool QWoMainWindow::eventFilter(QObject *obj, QEvent *ev)
                 return true;
             };
 
-            // Switch to Right (Next) Tab: Ctrl+Tab / Ctrl+PageDown
-            if(mods == Qt::ControlModifier && (key == Qt::Key_Tab || key == Qt::Key_PageDown)) {
+            // Switch to Right (Next) Tab: customizable (default Ctrl+Tab) + Ctrl+PageDown
+            if(QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("nextTab"))
+               || (mods == Qt::ControlModifier && key == Qt::Key_PageDown)) {
                 return dispatch([this]() { onSwitchToNextTab(); }, true);
             }
-            // Switch to Left (Previous) Tab: Ctrl+Shift+Tab (Windows sends Key_Backtab or Key_Tab) / Ctrl+PageUp
-            if(((mods == (Qt::ControlModifier | Qt::ShiftModifier)) && (key == Qt::Key_Tab || key == Qt::Key_Backtab))
-               || (mods == Qt::ControlModifier && (key == Qt::Key_Backtab || key == Qt::Key_PageUp))) {
+            // Switch to Left (Previous) Tab: customizable (default Ctrl+Shift+Tab) + Ctrl+PageUp
+            if(QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("prevTab"))
+               || (mods == Qt::ControlModifier && key == Qt::Key_PageUp)) {
                 return dispatch([this]() { onSwitchToPrevTab(); }, true);
             }
-            // Duplicate Current Tab: Ctrl+Shift+D
-            if(mods == (Qt::ControlModifier | Qt::ShiftModifier) && key == Qt::Key_D) {
+            // Duplicate Current Tab: customizable (default Ctrl+Shift+D)
+            if(QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("duplicateTab"))) {
                 return dispatch([this]() { onDuplicateCurrentTab(); }, false);
             }
-            // Close Current Tab: Ctrl+Shift+W / Ctrl+F4
-            if((mods == (Qt::ControlModifier | Qt::ShiftModifier) && key == Qt::Key_W)
+            // Close Current Tab: customizable (default Ctrl+Shift+W) + Ctrl+F4
+            if(QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("closeTab"))
                || (mods == Qt::ControlModifier && key == Qt::Key_F4)) {
                 return dispatch([this]() { onActionTabCloseTriggered(); }, false);
             }
-            // Session Options (SecureCRT-style): Alt+O
-            if(mods == Qt::AltModifier && key == Qt::Key_O) {
+            // Session Options: customizable (default Alt+O)
+            if(QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("sessionOptions"))) {
                 return dispatch([this]() { onSessionOptions(); }, false);
             }
-            // Select All Session Content: Ctrl+Shift+A
-            if(mods == (Qt::ControlModifier | Qt::ShiftModifier) && key == Qt::Key_A) {
+            // Session Manager Tab: customizable (default Alt+S)
+            if(QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("sessionManager"))) {
+                return dispatch([this]() { onActionSessionManagerTabTriggered(); }, false);
+            }
+            // Quick Connect: customizable (default Alt+Q)
+            if(QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("quickConnect"))) {
+                return dispatch([this]() { onActionQuickConnectTriggered(); }, false);
+            }
+            // New Session: customizable (default Alt+N)
+            if(QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("newSession"))) {
+                return dispatch([this]() { onActionNewTriggered(); }, false);
+            }
+            // Open Default Local Shell: customizable (default Alt+L)
+            if(QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("localShell"))) {
+                return dispatch([this]() { onActionOpenLocalTriggered(); }, false);
+            }
+            // Log Session (From Now): customizable
+            if(QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("logSession"))) {
+                if(activeTermWidget() != nullptr) {
+                    return dispatch([this]() { onToggleLogSession(); }, false);
+                }
+            }
+            // Select All Session Content: customizable (default Ctrl+Shift+A)
+            if(!inTextInput && QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("selectAll"))) {
                 if(activeTermWidget() != nullptr) {
                     return dispatch([this]() { onActionSelectAllTriggered(); }, false);
+                }
+            }
+            // Copy All Session Content: customizable
+            if(!inTextInput && QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("copyAll"))) {
+                if(activeTermWidget() != nullptr) {
+                    return dispatch([this]() { onActionCopyAllTriggered(); }, false);
                 }
             }
             // Direct Tab Switch: Alt+1..8 / Ctrl+1..8 -> Tab 1..8; Alt+9 / Ctrl+9 -> Last Tab

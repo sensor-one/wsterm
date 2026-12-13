@@ -259,7 +259,7 @@ QWoSessionTTYProperty::QWoSessionTTYProperty(ETTYType type, QWidget *parent)
     }
 
     {
-        m_chkRKeyDirectPaste = new QCheckBox(tr("Right click to paste clipboard (Ctrl+Right click for menu)."), ui->groupBox_3);
+        m_chkRKeyDirectPaste = new QCheckBox(tr("Right click to paste clipboard (Shift+Right click for menu)."), ui->groupBox_3);
         ui->verticalLayout_5->insertWidget(3, m_chkRKeyDirectPaste);
         QObject::connect(m_chkRKeyDirectPaste, &QAbstractButton::clicked, this, [=](){
             if(m_chkRKeyDirectPaste->isChecked()) {
@@ -585,12 +585,12 @@ void QWoSessionTTYProperty::setCustom(const QVariantMap &_mdata)
         ui->chkDragToInput->setChecked(checked);
     }
     {
-        bool hasCopyPasteV2 = mdata.contains("copyPasteV2");
-        bool checked = hasCopyPasteV2 ? mdata.value("selectCopy", true).toBool() : true;
+        bool hasOverride = mdata.value("sessionMouseOverride", false).toBool();
+        bool checked = hasOverride ? mdata.value("selectCopy", QWoSetting::autoCopyOnSelect()).toBool() : QWoSetting::autoCopyOnSelect();
         ui->chkSelectToCopy->setChecked(checked);
-        bool rkeyCopy = hasCopyPasteV2 ? mdata.value("rkeyCopy", false).toBool() : false;
-        bool rkeyPaste = hasCopyPasteV2 ? mdata.value("rkeyPaste", false).toBool() : false;
-        bool rkeyDirectPaste = hasCopyPasteV2 ? mdata.value("rkeyDirectPaste", false).toBool() : false;
+        bool rkeyCopy = hasOverride ? mdata.value("rkeyCopy", false).toBool() : false;
+        bool rkeyPaste = hasOverride ? mdata.value("rkeyPaste", false).toBool() : false;
+        bool rkeyDirectPaste = hasOverride ? mdata.value("rkeyDirectPaste", false).toBool() : QWoSetting::rightClickDirectPaste();
         ui->chkRKeyCopy->setChecked(rkeyCopy);
         ui->chkRKeyCopyPaste->setChecked(rkeyPaste);
         if(m_chkRKeyDirectPaste) {
@@ -1035,7 +1035,7 @@ QVariantMap QWoSessionTTYProperty::save()
     mvar.insert("rkeyCopy", ui->chkRKeyCopy->isChecked());
     mvar.insert("rkeyPaste", ui->chkRKeyCopyPaste->isChecked());
     mvar.insert("rkeyDirectPaste", m_chkRKeyDirectPaste ? m_chkRKeyDirectPaste->isChecked() : false);
-    mvar.insert("copyPasteV2", true);
+    mvar.insert("sessionMouseOverride", true);
     mvar.insert("dragPaste", ui->chkDragCopyPaste->isChecked());
     mvar.insert("dragInput", ui->chkDragToInput->isChecked());
     mvar.insert("selectCopy", ui->chkSelectToCopy->isChecked());
@@ -1108,16 +1108,16 @@ void QWoSessionTTYProperty::initDefault()
         ui->chkDragToInput->setChecked(checked);
     }    
     {
-        bool hasCopyPasteV2 = mdata.contains("copyPasteV2");
-        bool rkeyCopy = hasCopyPasteV2 ? mdata.value("rkeyCopy", false).toBool() : false;
-        bool rkeyPaste = hasCopyPasteV2 ? mdata.value("rkeyPaste", false).toBool() : false;
-        bool rkeyDirectPaste = hasCopyPasteV2 ? mdata.value("rkeyDirectPaste", false).toBool() : false;
+        bool hasOverride = mdata.value("sessionMouseOverride", false).toBool();
+        bool rkeyCopy = hasOverride ? mdata.value("rkeyCopy", false).toBool() : false;
+        bool rkeyPaste = hasOverride ? mdata.value("rkeyPaste", false).toBool() : false;
+        bool rkeyDirectPaste = hasOverride ? mdata.value("rkeyDirectPaste", false).toBool() : QWoSetting::rightClickDirectPaste();
         ui->chkRKeyCopy->setChecked(rkeyCopy);
         ui->chkRKeyCopyPaste->setChecked(rkeyPaste);
         if(m_chkRKeyDirectPaste) {
             m_chkRKeyDirectPaste->setChecked(rkeyDirectPaste);
         }
-        bool checked = hasCopyPasteV2 ? mdata.value("selectCopy", true).toBool() : true;
+        bool checked = hasOverride ? mdata.value("selectCopy", QWoSetting::autoCopyOnSelect()).toBool() : QWoSetting::autoCopyOnSelect();
         ui->chkSelectToCopy->setChecked(checked);
     }
 

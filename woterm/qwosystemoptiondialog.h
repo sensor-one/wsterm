@@ -15,10 +15,15 @@
 #include <QDialog>
 #include <QMap>
 #include <QList>
+#include <QPointer>
 
 namespace Ui {
 class QWoSystemOptionDialog;
 }
+
+class QRadioButton;
+class QCheckBox;
+class QKeySequenceEdit;
 
 class QWoSystemOptionDialog : public QDialog
 {
@@ -32,12 +37,19 @@ public:
 private slots:
     void onButtonSaveClicked();
     void onSkinCurrentIndexChanged(const QString& name);
+    void onRestoreDefaultShortcuts();
+    void onOpenTerminalKeyMapping();
 private:
     Ui::QWoSystemOptionDialog *ui;
     QMap<QString, QString> m_langs;
     QMap<QString, QString> m_skins;
     QString m_lang;
     QString m_result;
+
+    QPointer<QRadioButton> m_radRightClickMenu;
+    QPointer<QRadioButton> m_radRightClickPaste;
+    QPointer<QCheckBox> m_chkAutoCopyOnSelect;
+    QMap<QString, QPointer<QKeySequenceEdit>> m_shortcutEdits;
 };
 
 #endif // QWOSYSTEMOPTIONDIALOG_H

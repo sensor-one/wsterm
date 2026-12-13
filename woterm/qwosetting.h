@@ -15,6 +15,7 @@
 #include "qkxsetting.h"
 
 #include <QVariant>
+#include <QKeySequence>
 #include <QDate>
 
 class QWoSetting : public QKxSetting
@@ -170,6 +171,18 @@ public:
 
     static bool showSessionManagerOnStartup();
     static void setShowSessionManagerOnStartup(bool on);
+
+    // User mouse habits & customizable shortcuts
+    static bool rightClickDirectPaste();
+    static void setRightClickDirectPaste(bool on);
+    static bool autoCopyOnSelect();
+    static void setAutoCopyOnSelect(bool on);
+
+    static QString defaultShortcut(const QString& actionId);
+    static QKeySequence customShortcut(const QString& actionId);
+    static void setCustomShortcut(const QString& actionId, const QKeySequence& seq);
+    static void resetCustomShortcuts();
+    static bool matchesKeyEvent(int key, Qt::KeyboardModifiers mods, const QKeySequence& seq);
 
 };
 

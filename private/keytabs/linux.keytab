@@ -133,7 +133,6 @@ key End     -Alt+Ctrl+Shift-AppScreen  : scrollDownToBottom
 
 key A       -Alt+Ctrl+Shift  : selectAll
 key C       -Alt+Ctrl+Shift  : copy
-key V       -Alt+Ctrl-Shift  : paste
 key V       -Alt+Ctrl+Shift  : paste
 key F       -Alt+Ctrl+Shift  : find
 

@@ -87,6 +87,7 @@ public:
 
     void showLoading(bool on);
     void reloadProperty();
+    void applyGlobalInputPreferences();
 
     bool hasHistoryFile() const;
     QString historyFilePath() const;

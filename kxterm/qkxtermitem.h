@@ -18,6 +18,7 @@
 #include <QPointer>
 #include <QCursor>
 #include <QTouchEvent>
+#include <QKeySequence>
 
 class QVteImpl;
 class QKxView;
@@ -158,6 +159,11 @@ public:
     void setBackspaceMode(BackspaceMode mode);
     DeleteMode deleteMode() const;
     void setDeleteMode(DeleteMode mode);
+
+    QKeySequence pasteShortcut() const;
+    void setPasteShortcut(const QKeySequence& seq);
+    QKeySequence copyShortcut() const;
+    void setCopyShortcut(const QKeySequence& seq);
 
     QString colorSchema() const;
     void setColorSchema(const QString& name);
@@ -403,6 +409,10 @@ private:
     QString m_logFilePath;
     int m_logAnsiState;
     QString m_logLineBuf;
+
+    // customizable terminal shortcuts
+    QKeySequence m_pasteShortcut;
+    QKeySequence m_copyShortcut;
 };
 
 #endif // QTERM_H
