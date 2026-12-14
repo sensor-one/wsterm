@@ -2109,11 +2109,19 @@ void vterm_state_reset(VTermState *state, int hard)
   state->mode.autowrap        = 1;
   state->mode.insert          = 0;
   state->mode.newline         = 0;
+  if(state->mode.alt_screen)
+    settermprop_bool(state, VTERM_PROP_ALTSCREEN, 0);
   state->mode.alt_screen      = 0;
+  state->lineinfo             = state->lineinfos[BUFIDX_PRIMARY];
   state->mode.origin          = 0;
+  if(state->mode.screen)
+    settermprop_bool(state, VTERM_PROP_REVERSE, 0);
+  state->mode.screen          = 0;
   state->mode.leftrightmargin = 0;
   state->mode.bracketpaste    = 0;
   state->mode.report_focus    = 0;
+  if(state->mode.sync_output)
+    settermprop_bool(state, VTERM_PROP_SYNCOUTPUT, 0);
   state->mode.sync_output     = 0;
   state->mode.mouse_x10       = 0;
   state->mode.mouse_highlight = 0;

@@ -86,7 +86,6 @@ private:
     void handleOscDynamicColor(int osc, const QString &payload);
     void queryColorScheme();
     void applyClipboard(const QByteArray &utf8Data);
-    void syncScreenCursorFromVTerm();
 
     // libvterm static callback bridges
     static void cbOutput(const char *s, size_t len, void *user);

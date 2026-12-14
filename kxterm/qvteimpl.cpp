@@ -960,17 +960,3 @@ void QVteImpl::applyClipboard(const QByteArray &utf8Data)
         clip->setText(text);
     }
 }
-
-void QVteImpl::syncScreenCursorFromVTerm()
-{
-    if(!m_state || !m_screen) {
-        return;
-    }
-    VTermPos pos = {0, 0};
-    vterm_state_get_cursorpos(m_state, &pos);
-    TermCursor tc = m_screen->cursorNow();
-    tc.x = qBound(0, pos.col, qMax(0, m_cols - 1));
-    tc.y = qBound(0, pos.row, qMax(0, m_rows - 1));
-    tc.cs = TermCursor::CS_Normal;
-    m_screen->updateCursor(tc);
-}

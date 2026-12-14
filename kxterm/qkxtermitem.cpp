@@ -2534,8 +2534,12 @@ void QKxTermItem::drawLine(QPainter *p, int row,  const TermLine &line)
         }
         col += cnt;
         //wchar_t c = out.at(out.length() - 1).unicode();
-        if(!m_vte->appMode()){
-            if(!(attr.flags & TermAttributes::AF_Reverse) && !bCursor && attr.bg.isDefault() && attr.fg.isDefault()) {
+        if(!m_vte->appMode() && isAsciiRun){
+            const unsigned int keepSpaceMask = TermAttributes::AF_Reverse
+                                             | TermAttributes::AF_Underline
+                                             | TermAttributes::AF_Strike
+                                             | TermAttributes::AF_Overline;
+            if(!(attr.flags & keepSpaceMask) && !bCursor && attr.bg.isDefault() && attr.fg.isDefault()) {
                 for(int i = 0; i < out.length(); i++) {
                     if(out.at(i) != QChar(32)) {
                         out.remove(0, i);
