@@ -180,7 +180,9 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
         lay->addWidget(grpSelect);
 
         QLabel *lblTip = new QLabel(
-            tr("These mouse and copy/paste settings take effect immediately on all open terminals without restarting."),
+            tr("These mouse and copy/paste settings take effect immediately on all open terminals without restarting.\n"
+               "Note: When a terminal app (such as herdr, tmux, vim, htop) enables mouse mode, right-click is forwarded "
+               "directly to the app; hold Shift+Right-Click to open FOSTerm's menu or Shift+Drag to select text."),
             tabMouse);
         lblTip->setWordWrap(true);
         lay->addWidget(lblTip);

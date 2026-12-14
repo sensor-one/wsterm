@@ -1665,12 +1665,12 @@
 <context>
     <name>QKxTermItem</name>
     <message>
-        <location filename="../../kxterm/qkxtermitem.cpp" line="869" />
+        <location filename="../../kxterm/qkxtermitem.cpp" line="938" />
         <source>In read-only mode, no commands can be executed.</source>
         <translation>在只读模式下，不能执行任何命令。</translation>
     </message>
     <message>
-        <location filename="../../kxterm/qkxtermitem.cpp" line="873" />
+        <location filename="../../kxterm/qkxtermitem.cpp" line="942" />
         <source>There are no conditions for executing commands in the current state.</source>
         <translation>在当前状态下不存在执行命令的条件。</translation>
     </message>
@@ -11782,128 +11782,130 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
     </message>
     <message>
         <location filename="../../woterm/qwosystemoptiondialog.cpp" line="183" />
-        <source>These mouse and copy/paste settings take effect immediately on all open terminals without restarting.</source>
-        <translation>以上鼠标与复制粘贴设置保存后立即对所有已打开的终端生效，无需重启。</translation>
+        <source>These mouse and copy/paste settings take effect immediately on all open terminals without restarting.
+Note: When a terminal app (such as herdr, tmux, vim, htop) enables mouse mode, right-click is forwarded directly to the app; hold Shift+Right-Click to open FOSTerm's menu or Shift+Drag to select text.</source>
+        <translation>以上鼠标和复制粘贴设置会立即在所有已打开的终端生效，无需重启。
+提示：当终端内的程序（如 herdr、tmux、vim、htop 等）启用鼠标模式时，右键会自动透传给该程序使用，不会弹出终端菜单或误粘贴；按住 Shift+右键 可呼出 FOSTerm 菜单，Shift+左键拖动 可自由划词选中。</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="189" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="191" />
         <source>Mouse &amp;&amp; Copy/Paste</source>
         <translation>鼠标与复制粘贴</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="200" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="202" />
         <source>Click any shortcut box and press a key combination to customize it. Changes take effect immediately.
 Tip: Setting Terminal Copy to Ctrl+C smartly copies when text is selected and sends ^C otherwise.</source>
         <translation>点击任意快捷键输入框后直接按下组合键即可自定义，保存后立即生效。
 提示：若将“终端内复制”设为 Ctrl+C，有选中文本时自动复制，未选中时仍发送 ^C 中断信号。</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="221" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="223" />
         <source>Paste in Terminal:</source>
         <translation>终端内粘贴：</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="222" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="224" />
         <source>Copy in Terminal:</source>
         <translation>终端内复制：</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="223" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="225" />
         <source>Select All Session Content:</source>
         <translation>全选会话内容：</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="224" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="226" />
         <source>Copy All Session Content:</source>
         <translation>复制全部会话内容：</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="225" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="227" />
         <source>Next Tab (Right):</source>
         <translation>切换到右侧标签页：</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="226" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="228" />
         <source>Previous Tab (Left):</source>
         <translation>切换到左侧标签页：</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="227" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="229" />
         <source>Duplicate Current Tab:</source>
         <translation>复制当前标签页：</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="228" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="230" />
         <source>Close Current Tab:</source>
         <translation>关闭当前标签页：</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="229" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="231" />
         <source>Session Options:</source>
         <translation>当前会话选项：</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="230" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="232" />
         <source>Session Manager Tab:</source>
         <translation>会话管理标签页：</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="231" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="233" />
         <source>Quick Connect:</source>
         <translation>快速连接：</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="232" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="234" />
         <source>New Session:</source>
         <translation>新建会话：</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="233" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="235" />
         <source>Open Default Local Shell:</source>
         <translation>打开默认本地终端：</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="234" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="236" />
         <source>Log Session (From Now):</source>
         <translation>开始/停止记录日志：</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="235" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="237" />
         <source>Zoom In Terminal:</source>
         <translation>放大终端字体：</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="236" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="238" />
         <source>Zoom Out Terminal:</source>
         <translation>缩小终端字体：</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="237" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="239" />
         <source>Reset Terminal Zoom:</source>
         <translation>重置终端缩放：</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="238" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="240" />
         <source>Toggle Full Screen:</source>
         <translation>切换全屏显示：</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="252" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="254" />
         <source>Clear shortcut</source>
         <translation>清除快捷键</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="268" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="270" />
         <source>Restore Defaults</source>
         <translation>恢复默认快捷键</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="269" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="271" />
         <source>Terminal Key Mapping (Backspace / Delete)...</source>
         <translation>终端按键映射 (Backspace / Delete)...</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="278" />
+        <location filename="../../woterm/qwosystemoptiondialog.cpp" line="280" />
         <source>Shortcuts</source>
         <translation>快捷键</translation>
     </message>

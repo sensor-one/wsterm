@@ -192,6 +192,7 @@ public:
     void cleanAll();
 
     bool appMode();
+    bool mouseTrackingEnabled() const;
     QString plainText(const QPoint& start, const QPoint& end);
 
     bool tryToCheckIdleState();
@@ -309,6 +310,7 @@ private:
     void drawCursor(QPainter *p, const QRect& rt, const QColor& bg, const QColor& fg,  bool &inverse);
     void handleKeyEvent(QKeyEvent *ev);
     void handleSendData(const QByteArray& buf);
+    void sendMouseReport(int buttonCode, bool pressed, const QPoint& pos, Qt::KeyboardModifiers mods);
     void scroll(int offsety);    
     bool isLineVisible(int y);
     // -1: timeout.
@@ -419,6 +421,7 @@ private:
     QKeySequence m_pasteShortcut;
     QKeySequence m_copyShortcut;
     int m_defaultFontSize;
+    QPoint m_lastMouseCell;
 };
 
 #endif // QTERM_H

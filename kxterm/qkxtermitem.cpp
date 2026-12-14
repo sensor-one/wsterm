@@ -96,10 +96,12 @@ QKxTermItem::QKxTermItem(QWidget* parent)
     , m_copyShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C))
 #endif
     , m_defaultFontSize(12)
+    , m_lastMouseCell(-1, -1)
 {
     static int idx = 0;
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setFocusPolicy(Qt::StrongFocus);
+    setMouseTracking(true);
     setAttribute(Qt::WA_InputMethodEnabled, true);
     setAttribute(Qt::WA_AcceptTouchEvents, true);
     setObjectName(QString("QKxTermItem:%1").arg(idx++));
@@ -837,6 +839,73 @@ void QKxTermItem::flushSessionLogLine(bool force)
 bool QKxTermItem::appMode()
 {
     return m_vte->appMode();
+}
+
+bool QKxTermItem::mouseTrackingEnabled() const
+{
+    if(m_vte == nullptr) {
+        return false;
+    }
+    unsigned int states = m_vte->states();
+    return (states & (TF_MOUSE_9 | TF_MOUSE_1000 | TF_MOUSE_1001 | TF_MOUSE_1002 | TF_MOUSE_1003)) != 0;
+}
+
+void QKxTermItem::sendMouseReport(int buttonCode, bool pressed, const QPoint &pos, Qt::KeyboardModifiers mods)
+{
+    if(m_vte == nullptr) {
+        return;
+    }
+    unsigned int states = m_vte->states();
+    if((states & (TF_MOUSE_9 | TF_MOUSE_1000 | TF_MOUSE_1001 | TF_MOUSE_1002 | TF_MOUSE_1003)) == 0) {
+        return;
+    }
+    int lineHeight = qMax(1, int(m_fontHeight + m_spaceLine + m_lineWidth));
+    int charWidth = qMax(1, int(m_fontWidth));
+    int x = qBound(1, (pos.x() / charWidth) + 1, qMax(1, m_columns));
+    int y = qBound(1, (pos.y() / lineHeight) + 1, qMax(1, m_rows));
+
+    int modifier = 0;
+    if(mods & Qt::ShiftModifier) {
+        modifier += 0x04;
+    }
+    if(mods & Qt::AltModifier) {
+        modifier += 0x08;
+    }
+    if(mods & Qt::ControlModifier) {
+        modifier += 0x10;
+    }
+
+    char buf[48] = {0};
+    // Priority 1: SGR Extended Mouse (1006) — used by modern TUI apps (herdr, tmux, vim, htop, etc.)
+    if(states & TF_MOUSE_1006) {
+        int cb = buttonCode + modifier;
+        char suffix = pressed ? 'M' : 'm';
+        int cnt = qsnprintf(buf, sizeof(buf), "\033[<%d;%d;%d%c", cb, x, y, suffix);
+        if(cnt > 0) {
+            handleSendData(QByteArray(buf, cnt));
+        }
+        return;
+    }
+    // Priority 2: URXVT Extended Mouse (1015)
+    if(states & TF_MOUSE_1015) {
+        int cb = pressed ? (buttonCode + modifier + 32) : (3 + modifier + 32);
+        int cnt = qsnprintf(buf, sizeof(buf), "\033[%d;%d;%dM", cb, x, y);
+        if(cnt > 0) {
+            handleSendData(QByteArray(buf, cnt));
+        }
+        return;
+    }
+    // Priority 3: Standard X10 / VT200 Mouse (9 / 1000 / 1001 / 1002 / 1003)
+    if((states & TF_MOUSE_9) && !pressed) {
+        return;
+    }
+    if(x <= 223 && y <= 223) {
+        int cb = pressed ? (buttonCode + modifier + 32) : (3 + modifier + 32);
+        int cnt = qsnprintf(buf, sizeof(buf), "\033[M%c%c%c", cb, x + 32, y + 32);
+        if(cnt > 0) {
+            handleSendData(QByteArray(buf, cnt));
+        }
+    }
 }
 
 QString QKxTermItem::plainText(const QPoint &start, const QPoint &end)
@@ -1588,6 +1657,32 @@ void QKxTermItem::mousePressEvent(QMouseEvent *ev)
 {
     ev->accept();
     setFocus();
+
+    // Forward mouse press directly to TUI apps when mouse reporting is enabled
+    // (unless Shift is held to bypass app mouse mode for local selection/menu).
+    if(mouseTrackingEnabled() && !(ev->modifiers() & Qt::ShiftModifier)) {
+        int key = -1;
+        switch(ev->button()) {
+        case Qt::LeftButton:
+            key = 0;
+            break;
+        case Qt::MiddleButton:
+            key = 1;
+            break;
+        case Qt::RightButton:
+            key = 2;
+            break;
+        default:
+            break;
+        }
+        if(key >= 0) {
+            m_ptClicked = ev->pos();
+            m_lastMouseCell = QPoint(-1, -1);
+            sendMouseReport(key, true, ev->pos(), ev->modifiers());
+            return;
+        }
+    }
+
     if(ev->buttons() & Qt::LeftButton) {
         m_ptDraged = QPoint(-1,-1);
         if(m_tripleClick) {
@@ -1629,6 +1724,30 @@ void QKxTermItem::mousePressEvent(QMouseEvent *ev)
 
 void QKxTermItem::mouseMoveEvent(QMouseEvent *ev)
 {
+    if(mouseTrackingEnabled() && !(ev->modifiers() & Qt::ShiftModifier)) {
+        unsigned int states = m_vte->states();
+        bool wantAnyMotion = (states & TF_MOUSE_1003) != 0;
+        bool wantDragMotion = (states & TF_MOUSE_1002) != 0 && ev->buttons() != Qt::NoButton;
+        if(wantAnyMotion || wantDragMotion) {
+            int lineHeight = qMax(1, int(m_fontHeight + m_spaceLine + m_lineWidth));
+            int charWidth = qMax(1, int(m_fontWidth));
+            QPoint cell(ev->pos().x() / charWidth, ev->pos().y() / lineHeight);
+            if(cell != m_lastMouseCell) {
+                m_lastMouseCell = cell;
+                int btn = 3; // motion with no button
+                if(ev->buttons() & Qt::LeftButton) {
+                    btn = 0;
+                }else if(ev->buttons() & Qt::MiddleButton) {
+                    btn = 1;
+                }else if(ev->buttons() & Qt::RightButton) {
+                    btn = 2;
+                }
+                sendMouseReport(32 + btn, true, ev->pos(), ev->modifiers());
+            }
+        }
+        return;
+    }
+
     if(ev->buttons() & Qt::LeftButton) {
         QPoint pt = ev->pos();
         if(m_dragMode != DTM_NotDefined && m_ptDraged != QPoint(-1,-1)) {
@@ -1672,61 +1791,24 @@ void QKxTermItem::mouseReleaseEvent(QMouseEvent *ev)
     }
     m_ptDraged = QPoint(-1,-1);
 
-    int key = 0;
-    switch(ev->button()) {
-    case Qt::LeftButton:
-        key = 0;
-        break;
-    case Qt::MiddleButton:
-        key = 1;
-        break;
-    case Qt::RightButton:
-        key = 2;
-        break;
-    default:
-        break;
-    }
-
-    int xoffset = pt.x() - m_ptClicked.x();
-    int yoffset = pt.y() - m_ptClicked.y();
-    if( qAbs(xoffset) < 3 && qAbs(yoffset) < 3) {
-        int x = m_ptClicked.x() / m_fontWidth;
-        int y = m_ptClicked.y() / (m_fontHeight + m_spaceLine + m_lineWidth);
-        x += 1;
-        y += 1;
-
-        int modifier = 0;
-        if(ev->modifiers() & Qt::ShiftModifier) {
-            modifier += 0x04;
+    if(mouseTrackingEnabled() && !(ev->modifiers() & Qt::ShiftModifier)) {
+        int key = -1;
+        switch(ev->button()) {
+        case Qt::LeftButton:
+            key = 0;
+            break;
+        case Qt::MiddleButton:
+            key = 1;
+            break;
+        case Qt::RightButton:
+            key = 2;
+            break;
+        default:
+            break;
         }
-        if(ev->modifiers() & Qt::ControlModifier) {
-            modifier += 0x10;
-        }
-        qDebug() << "mouseReleaseEvent" << xoffset << yoffset;
-        unsigned int states = m_vte->states();
-        char buf[32] = {0};
-        if(states & (TF_MOUSE_9 | TF_MOUSE_1000 | TF_MOUSE_1001 | TF_MOUSE_1002 | TF_MOUSE_1003)) {
-            if (x <= 223 && y <= 223) {
-                int cnt = 0;
-                //pressed
-                cnt = sprintf(buf, "\033[M%c%c%c", modifier + key + 32, x + 32, y + 32);
-                handleSendData(QByteArray(buf, cnt));
-                //release
-                cnt = sprintf(buf, "\033[M%c%c%c", modifier + 3 + 32, x + 32, y + 32);
-                handleSendData(QByteArray(buf, cnt));
-            }
-        }else if(states & TF_MOUSE_1006) {
-            int cnt = 0;
-            cnt = sprintf(buf, "\033[<%d;%d;%d%c", modifier, x, y, 'M');
-            handleSendData(QByteArray(buf, cnt));
-            cnt = sprintf(buf, "\033[<%d;%d;%d%c", modifier, x, y, 'm');
-            handleSendData(QByteArray(buf, cnt));
-        }else if(states & TF_MOUSE_1015) {
-            int cnt = 0;
-            cnt = sprintf(buf, "\033[%d;%d;%dM", modifier + key + 32, x, y);
-            handleSendData(QByteArray(buf, cnt));
-            cnt = sprintf(buf, "\033[%d;%d;%dM", modifier + 3 + 32, x, y);
-            handleSendData(QByteArray(buf, cnt));
+        if(key >= 0) {
+            sendMouseReport(key, false, pt, ev->modifiers());
+            m_lastMouseCell = QPoint(-1, -1);
         }
     }
 }
@@ -1734,6 +1816,16 @@ void QKxTermItem::mouseReleaseEvent(QMouseEvent *ev)
 void QKxTermItem::mouseDoubleClickEvent(QMouseEvent *ev)
 {
     ev->accept();
+    if(mouseTrackingEnabled() && !(ev->modifiers() & Qt::ShiftModifier)) {
+        int key = -1;
+        if(ev->button() == Qt::LeftButton) key = 0;
+        else if(ev->button() == Qt::MiddleButton) key = 1;
+        else if(ev->button() == Qt::RightButton) key = 2;
+        if(key >= 0) {
+            sendMouseReport(key, true, ev->pos(), ev->modifiers());
+        }
+        return;
+    }
     if(ev->buttons() & Qt::LeftButton) {
         QPoint pt = widgetPointToTermViewPosition(ev->pos());
         m_view->selectWord(pt);
@@ -1756,6 +1848,17 @@ void QKxTermItem::wheelEvent(QWheelEvent *ev)
         }
         ev->accept();
         return;
+    }
+    if(mouseTrackingEnabled() && !(ev->modifiers() & Qt::ShiftModifier)) {
+        int dy = ev->angleDelta().y();
+        if(dy == 0) {
+            dy = ev->delta();
+        }
+        if(dy != 0) {
+            sendMouseReport(dy > 0 ? 64 : 65, true, ev->pos(), ev->modifiers());
+            ev->accept();
+            return;
+        }
     }
     if (ev->orientation() != Qt::Vertical){
         return;

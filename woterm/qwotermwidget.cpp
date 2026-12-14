@@ -828,7 +828,20 @@ bool QWoTermWidget::handleWoEvent(QEvent *ev)
 
 bool QWoTermWidget::handleRightClickAction(QContextMenuEvent *ev)
 {
-    if(ev == nullptr || m_rkeyMode == ERKM_NotDefined) {
+    if(ev == nullptr) {
+        return false;
+    }
+    // When a terminal application (e.g. herdr, tmux, vim, mc, htop) has enabled
+    // mouse reporting, let the application own plain right-click exclusively so
+    // FOSTerm's context menu never covers it and direct-paste never triggers.
+    // Holding Shift+Right-Click bypasses app mouse mode to open FOSTerm's menu.
+    if(m_term && m_term->mouseTrackingEnabled()
+       && ev->reason() == QContextMenuEvent::Mouse
+       && (ev->modifiers() & Qt::ShiftModifier) == Qt::NoModifier) {
+        ev->accept();
+        return true;
+    }
+    if(m_rkeyMode == ERKM_NotDefined) {
         return false;
     }
     if(ev->reason() != QContextMenuEvent::Mouse
