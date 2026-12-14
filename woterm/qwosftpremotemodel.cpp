@@ -39,10 +39,21 @@ QString QWoSftpRemoteModel::path() const
 
 bool QWoSftpRemoteModel::exist(const QString &fileName)
 {
-    auto it = std::find_if(m_fileInfos.begin(), m_fileInfos.end(), [=](const FileInfo& fi) {
+    return findFile(fileName, nullptr);
+}
+
+bool QWoSftpRemoteModel::findFile(const QString &fileName, FileInfo *out) const
+{
+    auto it = std::find_if(m_fileInfos.begin(), m_fileInfos.end(), [&](const FileInfo& fi) {
         return fi.name == fileName;
     });
-    return it != m_fileInfos.end();
+    if(it == m_fileInfos.end()) {
+        return false;
+    }
+    if(out != nullptr) {
+        *out = *it;
+    }
+    return true;
 }
 
 int QWoSftpRemoteModel::rowCount(const QModelIndex &parent) const

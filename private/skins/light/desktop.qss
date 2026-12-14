@@ -592,9 +592,9 @@ QToolButton#btnSessionConnectPrimary:hover {
 }
 
 QStatusBar#windStatusBar {
-    background-color: #007acc;
-    color: #ffffff;
-    border-top: 1px solid #006bb3;
+    background-color: #ececec;
+    color: #333333;
+    border-top: 1px solid #d0d0d0;
 }
 
 QStatusBar#windStatusBar::item {
@@ -604,7 +604,8 @@ QStatusBar#windStatusBar::item {
 QStatusBar#windStatusBar QLabel#statusBarInfo,
 QStatusBar#windStatusBar QLabel#statusBarCount {
     background: transparent;
-    color: #ffffff;
+    color: #555555;
+    font-size: 12px;
 }
 
 QStatusBar#windStatusBar QToolButton#statusBarBtn {
@@ -612,11 +613,18 @@ QStatusBar#windStatusBar QToolButton#statusBarBtn {
     border: 0px;
     border-radius: 3px;
     padding: 1px 7px;
-    color: #ffffff;
+    color: #333333;
+    font-size: 12px;
 }
 
 QStatusBar#windStatusBar QToolButton#statusBarBtn:hover {
-    background-color: rgba(255, 255, 255, 40);
+    background-color: #dcdcdc;
+    color: #111111;
+}
+
+QStatusBar#windStatusBar QToolButton#statusBarBtn:checked {
+    background-color: #d4d4d4;
+    color: #111111;
 }
 
 QWidget#quickCommandBar {

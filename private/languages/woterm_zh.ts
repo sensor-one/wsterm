@@ -11339,6 +11339,102 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
         <source>Select File</source>
         <translation>选择文件</translation>
     </message>
+    <message>
+        <source>File Already Exists</source>
+        <translation>文件已存在</translation>
+    </message>
+    <message>
+        <source>A file named &quot;%1&quot; already exists in &quot;%2&quot; and cannot be overwritten by a folder.</source>
+        <translation>目标路径 &quot;%2&quot; 中已存在同名文件 &quot;%1&quot;，无法使用文件夹覆盖。</translation>
+    </message>
+    <message>
+        <source>A folder named &quot;%1&quot; already exists in &quot;%2&quot; and cannot be overwritten by a file.</source>
+        <translation>目标路径 &quot;%2&quot; 中已存在同名文件夹 &quot;%1&quot;，无法使用文件覆盖。</translation>
+    </message>
+    <message>
+        <source>A folder named &quot;%1&quot; already exists in &quot;%2&quot;.
+Do you want to overwrite existing files inside it?</source>
+        <translation>目标路径 &quot;%2&quot; 中已存在同名文件夹 &quot;%1&quot;。
+是否覆盖该文件夹内的同名文件？</translation>
+    </message>
+    <message>
+        <source>A file named &quot;%1&quot; already exists in &quot;%2&quot;.
+Do you want to overwrite it?</source>
+        <translation>目标路径 &quot;%2&quot; 中已存在同名文件 &quot;%1&quot;。
+是否覆盖？</translation>
+    </message>
+    <message>
+        <source>Folder</source>
+        <translation>文件夹</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation>来源</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>大小</translation>
+    </message>
+    <message>
+        <source>Modified</source>
+        <translation>修改时间</translation>
+    </message>
+    <message>
+        <source>Local (Upload)</source>
+        <translation>本地（待上传）</translation>
+    </message>
+    <message>
+        <source>Remote (Existing)</source>
+        <translation>远端（已存在）</translation>
+    </message>
+    <message>
+        <source>Local file is newer</source>
+        <translation>本地文件较新</translation>
+    </message>
+    <message>
+        <source>Remote file is newer</source>
+        <translation>远端文件较新</translation>
+    </message>
+    <message>
+        <source>Same modification time</source>
+        <translation>修改时间相同</translation>
+    </message>
+    <message>
+        <source>Local file is larger</source>
+        <translation>本地文件较大</translation>
+    </message>
+    <message>
+        <source>Remote file is larger</source>
+        <translation>远端文件较大</translation>
+    </message>
+    <message>
+        <source>Same file size</source>
+        <translation>文件大小相同</translation>
+    </message>
+    <message>
+        <source>Apply to all remaining conflicts (%1)</source>
+        <translation>对后续 %1 个同名冲突应用此操作</translation>
+    </message>
+    <message>
+        <source>Overwrite</source>
+        <translation>覆盖</translation>
+    </message>
+    <message>
+        <source>Skip</source>
+        <translation>跳过</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>The following files are already in the transfer queue:</source>
+        <translation>以下文件已在传输队列中：</translation>
+    </message>
+    <message>
+        <source>Remote directory is not ready yet.</source>
+        <translation>远端目录尚未就绪。</translation>
+    </message>
 </context>
 <context>
     <name>QWoSftpWidgetImpl</name>

@@ -38,6 +38,7 @@
 #define MT_FTP_CHMODNEXT                (26)
 #define MT_FTP_RENAME                   (27)
 #define MT_FTP_SYMLINK                  (28)
+#define MT_FTP_STAT_FILES               (29)
 
 struct MsgRequest;
 class QSshClient;
@@ -79,6 +80,7 @@ public:
     void sftpUpload(QWoSshChannel *cli, const QString& local, const QString& remote, int policy, const QVariantMap& user);
     void sftpListFile(QWoSshChannel *cli, const QString& path, const QVariantMap& user);
     void sftpFileInfo(QWoSshChannel *cli, const QString& path, const QVariantMap& user);
+    void sftpStatFiles(QWoSshChannel *cli, const QString& remoteDir, const QStringList& names, const QVariantMap& user);
     void sftpAbort(QWoSshChannel *cli);
     void internalUploadNext(QWoSshChannel *cli, const QVariantMap& user);
     void internalListFileNext(QWoSshChannel *cli, const QByteArray& path, const QVariantMap& user);
@@ -201,6 +203,7 @@ public:
     void rmDir(const QString& path, const QVariantMap& user=QVariantMap());
     void unlink(const QString &path, const QVariantMap& user=QVariantMap());
     void fileInfo(const QString& path, const QVariantMap& user=QVariantMap());
+    void statFiles(const QString& remoteDir, const QStringList& names, const QVariantMap& user=QVariantMap());
     void fileContent(const QString& remote, qint64 offset, qint64 maxSize, const QVariantMap& user=QVariantMap());
     void writeFileContent(const QString& remote, const QByteArray& content, const QVariantMap& user=QVariantMap());
     void download(const QString& remote, const QString& local, TransferPolicy policy = TP_Append, const QVariantMap& user=QVariantMap());

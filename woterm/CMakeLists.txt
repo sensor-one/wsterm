@@ -319,6 +319,7 @@ set(HEADER_FILES
     qwosftprenamedialog.h
     qwosftpmovefiledialog.h
     qwosftptreeview.h
+    qwosftpuploadpolicy.h
     qwoserialinput.h
     qwoserialtermwidget.h
     qwoserialwidgetimpl.h

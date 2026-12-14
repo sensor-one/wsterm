@@ -13,6 +13,7 @@ if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
 
 $binDir = Join-Path $RepoRoot "bin"
 $kxtermDir = Join-Path $RepoRoot "kxterm"
+$wotermDir = Join-Path $RepoRoot "woterm"
 $outDir = Join-Path $RepoRoot "build\tests"
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
@@ -20,7 +21,7 @@ $env:FOSTERM_REPO_ROOT = $RepoRoot
 $env:PATH = "$binDir;$(Join-Path $QtDir 'bin');$env:PATH"
 $env:QT_QPA_PLATFORM_PLUGIN_PATH = Join-Path $QtDir "plugins\platforms"
 
-$tests = @("test_libvterm", "test_mouse", "test_reflow")
+$tests = @("test_libvterm", "test_mouse", "test_reflow", "test_sftp_upload")
 
 foreach ($t in $tests) {
     Write-Host "=== Compiling & Running $t ==="
@@ -34,6 +35,7 @@ foreach ($t in $tests) {
         /I"$QtDir\include\QtGui" `
         /I"$QtDir\include\QtWidgets" `
         /I"$kxtermDir" `
+        /I"$wotermDir" `
         "$src" `
         /Fe:"$exe" `
         /Fo:"$obj" `

@@ -85,7 +85,60 @@
 2. 在项目根目录准备 `third/` 三方依赖（目录结构参见根 `CMakeLists.txt`）。
 3. 配置并编译 Release 版本：
    ```bat
-   cmake -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="C:/Qt/5.15.2/msvc2019_64"
+   cmake -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="C:/Qt/5.15.2/msvc2019_64" -DCMAKE_POLICY_VERSION_MINIMUM=3.5
    cmake --build build --config Release --parallel
    ```
 4. 编译产物位于 `bin/fosterm.exe`，运行时需与同级 `private/` 资源目录一起存放。
+
+---
+
+## 自动化构建与发版指南（维护者 / AI Agent 操作手册）
+
+项目已配置 GitHub Actions 工作流（[`.github/workflows/build-win64.yml`](../.github/workflows/build-win64.yml)），基于 `windows-2022`（MSVC 2022 x64 + Qt 5.15.2）自动完成编译、测试、便携版打包与 GitHub Release 发布。
+
+### 自动化触发机制
+- **推送 `main` 分支或提交 PR**：
+  1. 自动安装 Qt 5.15.2（`msvc2019_64` + `qtcharts`）并初始化 MSVC 2022 x64 环境。
+  2. 从预发布标签 `deps-win64-v1` 下载并校验三方预编译依赖包（带 SHA-256 校验与 Actions 缓存）。
+  3. 自动运行 `lrelease` 编译中文语言包 `private/languages/woterm_zh.qm`。
+  4. 全量编译 Release x64（`bin/fosterm.exe` 及 `kx*.dll`）。
+  5. 通过 `tests/run_tests.ps1` 编译并运行全部自动化测试套件。
+  6. 通过 `scripts/package_win64_portable.ps1` 打包便携版 ZIP，并在隔离 `PATH` 环境下执行冒烟启动校验。
+  7. 上传构建产物 Artifact（`FOSTerm-dev-<sha>-win64-portable`）。
+- **推送 `v*` 版本标签（如 `v0.0.3`）**：
+  - 完整执行以上所有步骤后，自动创建/更新对应的 **GitHub Release**，附带：
+    - `FOSTerm-<tag>-win64-portable.zip`（解压即用便携版）
+    - `SHA256SUMS.txt`（校验文件）
+    - 自动生成的更新日志（Release Notes）。
+
+### 自动发布新版本步骤（开发者 / AI Agent 可直接执行）
+1. 确认工作区干净、`main` 已包含所有待发布提交并已推送至远端：
+   ```powershell
+   git status
+   git push origin main   # 若远端名称为 wsterm，则替换为 git push wsterm main
+   ```
+2. 查看当前最新正式版标签（忽略 `deps-*` 依赖预发布标签）：
+   ```powershell
+   git tag -l "v*" --sort=-v:refname
+   ```
+3. 打上新的语义化版本附注标签（`vX.Y.Z`）并推送至远端，自动触发发版流水线：
+   ```powershell
+   git tag -a v0.0.3 -m "FOSTerm v0.0.3"
+   git push origin v0.0.3
+   ```
+4. 跟踪云端构建状态直至全部通过：
+   ```powershell
+   gh run list --workflow=build-win64.yml --limit 3
+   gh run watch <run-id>
+   ```
+5. 验证 Release 页面及附件是否完整发布：
+   ```powershell
+   gh release view v0.0.3
+   ```
+
+> **手动触发测试构建（不发正式版）**：在 GitHub 仓库页面进入 **Actions -> Build Windows x64 Portable -> Run workflow**（或命令行执行 `gh workflow run build-win64.yml`），即可生成可下载的便携版 Artifact 而不创建 Release。
+>
+> **注意事项**：
+> - 请勿删除或覆盖 `deps-win64-v1` 预发布标签（除非同步更新 `.github/workflows/build-win64.yml` 中的 `DEPS_TAG` 和 `DEPS_SHA256`）。
+> - 如需在本地离线打包便携版，可执行：
+>   `powershell -ExecutionPolicy Bypass -File scripts/package_win64_portable.ps1 -Version v0.0.3 -QtDir "C:\Qt\5.15.2\msvc2019_64" -SmokeTest`

@@ -30,6 +30,7 @@ public:
 public:
     QString path() const;
     bool exist(const QString& fileName);
+    bool findFile(const QString& fileName, FileInfo *out = nullptr) const;
 signals:
     void pathChanged(const QString& path);
 private slots:

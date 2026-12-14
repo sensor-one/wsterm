@@ -385,12 +385,6 @@ void QWoSshTermWidget::onZmodemFinished()
     m_term->parse("\033[?25h");
 }
 
-void QWoSshTermWidget::onSftpConnectReady()
-{
-    emit sftpAssistant();
-    //QMetaObject::invokeMethod(QWoMainWindow::instance(), "onSessionReadyToSftpConnect", Qt::QueuedConnection, Q_ARG(QString, m_target));
-}
-
 void QWoSshTermWidget::onSftpTabConnectReady()
 {
     QWoShower *shower = QWoMainWindow::instance()->shower();
@@ -593,7 +587,6 @@ void QWoSshTermWidget::contextMenuEvent(QContextMenuEvent *ev)
     QAction *hsplit = menu.addAction(QIcon("../private/skins/black/hsplit.png"), tr("Split Horizontal"));
     QObject::connect(hsplit, SIGNAL(triggered()), this, SLOT(onHorizontalSplitView()));
 
-    menu.addAction(QIcon("../private/skins/black/sftp.png"), tr("Sftp Assistant"), this, SLOT(onSftpConnectReady()));
     menu.addAction(QIcon("../private/skins/black/sftp.png"), tr("Sftp independent tab"), this, SLOT(onSftpTabConnectReady()));
     QKeySequence ksFind = m_term->keyTranslator()->shortcut(QKxKeyTranslator::EFind);
     menu.addAction(QIcon("../private/skins/black/find.png"), tr("Find..."), this, SLOT(onShowFindBar()), ksFind);

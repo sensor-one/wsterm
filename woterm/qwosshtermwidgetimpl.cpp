@@ -13,7 +13,6 @@
 #include "qwoglobal.h"
 #include "qwoshower.h"
 #include "qwosshtermwidget.h"
-#include "qwosftpwidget.h"
 #include "qwomainwindow.h"
 #include "qkxver.h"
 
@@ -41,7 +40,6 @@ QWoTermWidget *QWoSshTermWidgetImpl::createTermWidget(const QString &target, int
     w->setImplementWidget(this);
 
     QObject::connect(w, SIGNAL(activePathArrived(QString)), this, SLOT(onActivePathArrived(QString)), Qt::UniqueConnection);
-    QObject::connect(w, SIGNAL(sftpAssistant()), this, SLOT(onSftpAssistOpen()), Qt::UniqueConnection);
     return w;
 }
 
@@ -52,17 +50,11 @@ void QWoSshTermWidgetImpl::onTermAttached(QWoTermWidget *term)
         return;
     }
     QObject::connect(w, SIGNAL(activePathArrived(QString)), this, SLOT(onActivePathArrived(QString)), Qt::UniqueConnection);
-    QObject::connect(w, SIGNAL(sftpAssistant()), this, SLOT(onSftpAssistOpen()), Qt::UniqueConnection);
 }
 
 void QWoSshTermWidgetImpl::handleTabContextMenu(QMenu *menu)
 {
     QWoTermWidgetImpl::handleTabContextMenu(menu);
-    if(m_sftp == nullptr) {
-        menu->addAction(tr("Open sftp assistant"), this, SLOT(onSftpAssistOpen()));
-    }else{
-        menu->addAction(tr("Close sftp assistant"), this, SLOT(onSftpAssistOpen()));
-    }
     menu->addAction(tr("Multiplexing sftp sessions"), this, SLOT(onNewSftpSession()));
     menu->addAction(tr("Multiplexing ssh sessions"), this, SLOT(onNewSshSession()));
 }
@@ -159,18 +151,6 @@ void QWoSshTermWidgetImpl::stopOutputHistoryToFile(bool all)
     }
 }
 
-void QWoSshTermWidgetImpl::onSftpAssistOpen()
-{
-    if(m_sftp == nullptr) {
-        m_sftp = new QWoSftpWidget(m_target, m_gid, true, this);
-        addAssistant(m_sftp, true);
-        m_sftp->setMinimumWidth(30);
-        m_sftp->setVisible(true);
-    }else{
-        m_sftp->deleteLater();
-    }
-}
-
 void QWoSshTermWidgetImpl::onNewSftpSession()
 {
     QWoShower *shower = QWoMainWindow::instance()->shower();
@@ -185,9 +165,6 @@ void QWoSshTermWidgetImpl::onNewSshSession()
 
 void QWoSshTermWidgetImpl::onActivePathArrived(const QString &path)
 {
-    if(m_sftp != nullptr) {
-        m_sftp->tryToSyncPath(path);
-    }
     QWoSshTermWidget *term = qobject_cast<QWoSshTermWidget*>(sender());
     QString target = term ? term->target() : m_target;
     int gid = term ? term->gid() : m_gid;

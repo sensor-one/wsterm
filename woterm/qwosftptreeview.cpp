@@ -14,10 +14,16 @@
 #include <QMimeData>
 #include <QFile>
 #include <QDragEnterEvent>
+#include <QDragMoveEvent>
+#include <QDragLeaveEvent>
+#include <QDropEvent>
 #include <QFileInfo>
+#include <QPainter>
+#include <QPaintEvent>
 
 QWoSftpTreeView::QWoSftpTreeView(QWidget *parent)
     : QWoTreeView(parent)
+    , m_dragActive(false)
 {
 
 }
@@ -27,44 +33,85 @@ QWoSftpTreeView::~QWoSftpTreeView()
 
 }
 
+bool QWoSftpTreeView::hasValidLocalUrls(const QMimeData *md)
+{
+    if(md == nullptr || !md->hasUrls()) {
+        return false;
+    }
+    const QList<QUrl> urls = md->urls();
+    for(const QUrl &url : urls) {
+        if(!url.isLocalFile()) {
+            continue;
+        }
+        QString localFile = url.toLocalFile();
+        if(!localFile.isEmpty() && QFileInfo::exists(localFile)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void QWoSftpTreeView::setDragActive(bool active)
+{
+    if(m_dragActive != active) {
+        m_dragActive = active;
+        if(viewport()) {
+            viewport()->update();
+        }
+    }
+}
+
 void QWoSftpTreeView::dragEnterEvent(QDragEnterEvent *de)
 {
-    const QMimeData *md = de->mimeData();
-    if(md->hasUrls()) {
-        const QList<QUrl>& urls = md->urls();
-        for(auto it = urls.begin(); it != urls.end(); it++) {
-            const QUrl& url = *it;
-            QString localFile = url.toLocalFile();
-            QFileInfo fi(localFile);
-            if(fi.exists()) {
-                de->setDropAction(Qt::MoveAction);
-                de->setAccepted(true);
-                return;
-            }
-        }
-    }else{
-        de->ignore();
+    if(hasValidLocalUrls(de->mimeData())) {
+        de->setDropAction(Qt::CopyAction);
+        de->accept();
+        setDragActive(true);
+        return;
     }
+    de->ignore();
 }
 
 void QWoSftpTreeView::dragMoveEvent(QDragMoveEvent *ev)
 {
-    ev->acceptProposedAction();
-    ev->accept();
+    if(hasValidLocalUrls(ev->mimeData())) {
+        ev->setDropAction(Qt::CopyAction);
+        ev->accept();
+        setDragActive(true);
+        return;
+    }
+    ev->ignore();
 }
 
 void QWoSftpTreeView::dragLeaveEvent(QDragLeaveEvent *ev)
 {
+    setDragActive(false);
     QTreeView::dragLeaveEvent(ev);
 }
 
 void QWoSftpTreeView::dropEvent(QDropEvent *de)
 {
+    setDragActive(false);
     const QMimeData *md = de->mimeData();
-    if(md->hasUrls()) {
-        const QList<QUrl>& urls = md->urls();
-        emit dropArrived(urls);
+    if(hasValidLocalUrls(md)) {
+        de->setDropAction(Qt::CopyAction);
+        de->accept();
+        emit dropArrived(md->urls());
     }else{
         de->ignore();
+    }
+}
+
+void QWoSftpTreeView::paintEvent(QPaintEvent *ev)
+{
+    QWoTreeView::paintEvent(ev);
+    if(m_dragActive && viewport()) {
+        QPainter painter(viewport());
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        QRect rt = viewport()->rect().adjusted(3, 3, -3, -3);
+        painter.fillRect(rt, QColor(18, 150, 219, 24));
+        QPen pen(QColor(18, 150, 219, 210), 2, Qt::DashLine);
+        painter.setPen(pen);
+        painter.drawRoundedRect(rt, 4, 4);
     }
 }

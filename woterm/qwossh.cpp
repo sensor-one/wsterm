@@ -35,7 +35,7 @@
 #include <QAtomicInt>
 #include <QUrl>
 #include <QMap>
-#include <QAtomicInt>
+#include <QSet>
 
 #ifdef Q_OS_WIN
 #include <winsock2.h>
@@ -1075,7 +1075,8 @@ private:
         if(m_lfile.size() == 0) {
             sftp_close(wf);
             m_lfile.close();
-            return -3;
+            emit progress(MT_FTP_UPLOAD, 100, m_userData);
+            return 0;
         }
 
         if(fileOffset > 0) {
@@ -1130,6 +1131,115 @@ private:
             emit progress(MT_FTP_UPLOAD, v, m_userData);
         }
         return uploadNext(user) ? 1 : 0;
+    }
+
+    int runStatFiles(const QByteArray& remoteDir, const QList<QByteArray>& names, const QVariantMap& user) {
+        m_abort = false;
+        m_userData = user;
+        m_errorString.clear();
+        handleCommandStart(MT_FTP_STAT_FILES, user);
+        int code = _runStatFiles(remoteDir, names, m_userData);
+        handleCommandFinish(MT_FTP_STAT_FILES, reasonResult(code, m_userData));
+        return code;
+    }
+
+    int _runStatFiles(const QByteArray& _remoteDir, const QList<QByteArray>& names, QVariantMap& user) {
+        QByteArray dirPath = canonicalizePath(_remoteDir);
+        if(dirPath.isEmpty()) {
+            return -1;
+        }
+        auto attrToMap = [this](sftp_attributes attr) -> QVariantMap {
+            QVariantMap info;
+            QByteArray perm = filePermissionToText(attr->type, attr->permissions);
+            QString typeStr = perm.isEmpty() ? QStringLiteral("-") : QString(QChar(perm.at(0)));
+            qint64 mtime = qMax(qint64(attr->mtime), qint64(attr->mtime64));
+            if(mtime < 10) {
+                mtime = qMax(qint64(attr->atime), qint64(attr->atime64));
+            }
+            info.insert("type", typeStr);
+            info.insert("size", qint64(attr->size));
+            info.insert("mtime", mtime);
+            return info;
+        };
+        auto joinRemotePath = [&](const QByteArray& name) -> QByteArray {
+            if(dirPath == "/") {
+                return "/" + name;
+            }
+            return dirPath + "/" + name;
+        };
+
+        QVariantMap existing;
+        bool usedOpenDir = false;
+        if(names.size() > 10) {
+            sftp_dir dir = sftp_opendir(m_sftp, dirPath);
+            if(dir != nullptr) {
+                usedOpenDir = true;
+                QSet<QByteArray> wanted;
+                wanted.reserve(names.size());
+                for(const QByteArray& n : names) {
+                    wanted.insert(n);
+                }
+                sftp_attributes attr = nullptr;
+                while((attr = sftp_readdir(m_sftp, dir)) != nullptr && !m_abort) {
+                    QByteArray entryName(attr->name ? attr->name : "");
+                    if(wanted.contains(entryName)) {
+                        if(attr->type == SSH_FILEXFER_TYPE_SYMLINK) {
+                            sftp_attributes targetAttr = sftp_stat(m_sftp, joinRemotePath(entryName));
+                            if(targetAttr != nullptr) {
+                                existing.insert(QString::fromUtf8(entryName), attrToMap(targetAttr));
+                                sftp_attributes_free(targetAttr);
+                            }else{
+                                existing.insert(QString::fromUtf8(entryName), attrToMap(attr));
+                            }
+                        }else{
+                            existing.insert(QString::fromUtf8(entryName), attrToMap(attr));
+                        }
+                    }
+                    sftp_attributes_free(attr);
+                }
+                sftp_closedir(dir);
+                if(m_abort) {
+                    return -999;
+                }
+            }else{
+                int err = sftp_get_error(m_sftp);
+                if(err == SSH_FX_NO_CONNECTION || err == SSH_FX_CONNECTION_LOST || !channelValid()) {
+                    return -1;
+                }
+            }
+        }
+
+        if(!usedOpenDir) {
+            for(const QByteArray& name : names) {
+                if(m_abort) {
+                    return -999;
+                }
+                if(name.isEmpty()) {
+                    continue;
+                }
+                QByteArray fullPath = joinRemotePath(name);
+                sftp_attributes attr = sftp_stat(m_sftp, fullPath);
+                if(attr == nullptr) {
+                    int err = sftp_get_error(m_sftp);
+                    if(err == SSH_FX_NO_CONNECTION || err == SSH_FX_CONNECTION_LOST || !channelValid()) {
+                        return -1;
+                    }
+                    attr = sftp_lstat(m_sftp, fullPath);
+                    if(attr == nullptr) {
+                        err = sftp_get_error(m_sftp);
+                        if(err == SSH_FX_NO_CONNECTION || err == SSH_FX_CONNECTION_LOST || !channelValid()) {
+                            return -1;
+                        }
+                        continue;
+                    }
+                }
+                existing.insert(QString::fromUtf8(name), attrToMap(attr));
+                sftp_attributes_free(attr);
+            }
+        }
+
+        user.insert("existingFiles", existing);
+        return 0;
     }
 
     int runFileInfo(const QByteArray& path, const QVariantMap& user) {
@@ -1350,6 +1460,16 @@ private:
 
     int _runMkDir(const QByteArray& path, int mode, QVariantMap& user) {
         if(sftp_mkdir(m_sftp, path, mode) != SSH_OK) {
+            if(user.value("ignoreExistingDir").toBool()) {
+                sftp_attributes attr = sftp_stat(m_sftp, path);
+                if(attr != nullptr) {
+                    bool isDir = (attr->type == SSH_FILEXFER_TYPE_DIRECTORY);
+                    sftp_attributes_free(attr);
+                    if(isDir) {
+                        return 0;
+                    }
+                }
+            }
             return -1;
         }
         return 0;
@@ -1735,6 +1855,13 @@ private:
             QVariantMap user;
             ds >> path >> user;
             return runFileInfo(path, user);
+        }else if(type == MT_FTP_STAT_FILES) {
+            QDataStream ds(data);
+            QByteArray remoteDir;
+            QList<QByteArray> names;
+            QVariantMap user;
+            ds >> remoteDir >> names >> user;
+            return runStatFiles(remoteDir, names, user);
         }else if(type == MT_FTP_READ_FILE_CONTENT) {
             QDataStream ds(data);
             QByteArray path;
@@ -1929,6 +2056,18 @@ public:
         QDataStream ds(&buf, QIODevice::WriteOnly);
         ds << path.toUtf8() << user;
         push(MT_FTP_FILE_INFO, buf, cli);
+    }
+
+    void sftpStatFiles(QWoSshChannel *cli, const QString &remoteDir, const QStringList &names, const QVariantMap &user) {
+        QByteArray buf;
+        QDataStream ds(&buf, QIODevice::WriteOnly);
+        QList<QByteArray> rawNames;
+        rawNames.reserve(names.size());
+        for(const QString &name : names) {
+            rawNames.append(name.toUtf8());
+        }
+        ds << remoteDir.toUtf8() << rawNames << user;
+        push(MT_FTP_STAT_FILES, buf, cli);
     }
 
     void internalUploadNext(QWoSshChannel *cli, const QVariantMap& user) {
@@ -2292,6 +2431,13 @@ void QWoSSHConnection::sftpFileInfo(QWoSshChannel *cli, const QString &path, con
 {
     if(m_conn) {
         m_conn->sftpFileInfo(cli, path, user);
+    }
+}
+
+void QWoSSHConnection::sftpStatFiles(QWoSshChannel *cli, const QString &remoteDir, const QStringList &names, const QVariantMap &user)
+{
+    if(m_conn) {
+        m_conn->sftpStatFiles(cli, remoteDir, names, user);
     }
 }
 
@@ -2773,6 +2919,14 @@ void QWoSshFtp::fileInfo(const QString &path, const QVariantMap &user)
     QString tmp = QDir::cleanPath(path);
     if(m_conn) {
         m_conn->sftpFileInfo(this, tmp, user);
+    }
+}
+
+void QWoSshFtp::statFiles(const QString &remoteDir, const QStringList &names, const QVariantMap &user)
+{
+    QString tmp = QDir::cleanPath(remoteDir);
+    if(m_conn) {
+        m_conn->sftpStatFiles(this, tmp, names, user);
     }
 }
 

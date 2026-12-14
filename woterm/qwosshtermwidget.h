@@ -40,7 +40,6 @@ public:
     Q_INVOKABLE void reconnect(bool restore=false);
     Q_INVOKABLE void executeCommand(const QByteArray& cmd);
 signals:
-    void sftpAssistant();
     void sessionMultiplex(const QString& target, int gid);
 private slots:
     void onConnectionFinished(bool ok);
@@ -75,7 +74,6 @@ private slots:
     void onZmodemDataArrived(const QByteArray& buf);
     void onZmodemStatusArrived(const QByteArray& buf);
     void onZmodemFinished();
-    void onSftpConnectReady();
     void onSftpTabConnectReady();
     void onForceToReconnect();
     void onAdjustPosition();

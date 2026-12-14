@@ -26,10 +26,16 @@ public:
 signals:
     void dropArrived(const QList<QUrl>& urls);
 protected:
-    virtual void dragEnterEvent(QDragEnterEvent *ev);
-    virtual void dragMoveEvent(QDragMoveEvent *ev);
-    virtual void dragLeaveEvent(QDragLeaveEvent* ev);
-    virtual void dropEvent(QDropEvent *de);
+    virtual void dragEnterEvent(QDragEnterEvent *ev) override;
+    virtual void dragMoveEvent(QDragMoveEvent *ev) override;
+    virtual void dragLeaveEvent(QDragLeaveEvent* ev) override;
+    virtual void dropEvent(QDropEvent *de) override;
+    virtual void paintEvent(QPaintEvent *ev) override;
+private:
+    static bool hasValidLocalUrls(const QMimeData *md);
+    void setDragActive(bool active);
+private:
+    bool m_dragActive;
 };
 
 #endif // QWOSFTPTREEVIEW_H

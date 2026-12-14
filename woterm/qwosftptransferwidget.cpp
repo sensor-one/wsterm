@@ -561,6 +561,7 @@ void QWoSftpTransferWidget::remoteMkDir(const QString &_remote, int tid)
     dm.insert("taskId", tid);
     dm.insert("remote", remote);
     dm.insert("command", "mkDir");
+    dm.insert("ignoreExistingDir", true);
     m_taskDetail = dm;
     m_sftp->mkDir(remote, 0x1FF, dm);
 }

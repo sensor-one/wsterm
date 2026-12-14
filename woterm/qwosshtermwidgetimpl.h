@@ -20,7 +20,6 @@ class QWoSshTermWidget;
 class QMenu;
 class QTabBar;
 class QWoCommandLineInput;
-class QWoSftpWidget;
 
 class QWoSshTermWidgetImpl : public QWoTermWidgetImpl
 {
@@ -41,10 +40,7 @@ protected:
     virtual void outputHistoryToFile();
     virtual void stopOutputHistoryToFile(bool all);
 private slots:
-    void onSftpAssistOpen();
     void onNewSftpSession();
     void onNewSshSession();
     void onActivePathArrived(const QString& path);
-private:
-    QPointer<QWoSftpWidget> m_sftp;
 };

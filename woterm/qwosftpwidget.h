@@ -13,12 +13,15 @@
 #define QWOSFTPWIDGET_H
 
 #include "qwoglobal.h"
+#include "qwosftpuploadpolicy.h"
 
 #include <QWidget>
 #include <QPointer>
 #include <QList>
 #include <QFileInfo>
 #include <QUrl>
+#include <QHash>
+#include <QMap>
 
 namespace Ui {
 class QWoSftpWidget;
@@ -168,6 +171,16 @@ private:
     QList<QFileInfo> localSelections();
     void runUploadTask(const QList<QFileInfo>& lsf);
     Q_INVOKABLE void runUploadTask(const QStringList& lsfi);
+    struct PendingUploadBatch {
+        QString remoteDir;
+        QList<QFileInfo> files;
+    };
+    void finishUploadCheck(const PendingUploadBatch &batch, const QHash<QString, SftpRemoteEntry> &remoteEntries);
+    QHash<QString, SftpRemoteEntry> buildCachedRemoteEntries(const QList<QFileInfo> &files) const;
+    SftpConflictChoice promptUploadConflict(const QString &remoteDir,
+                                            const SftpUploadCandidate &local,
+                                            const SftpRemoteEntry &remote,
+                                            int remainingConflicts);
     QString sessionHexString() const;
     QKxBubbleSyncWidget *bubbleSyncGet();
     Q_INVOKABLE void resetTransferGeometry();
@@ -202,6 +215,8 @@ private:
     };
 
     QMap<QString, FileWatchActive> m_filesWatch;
+    QMap<int, PendingUploadBatch> m_pendingUploads;
+    int m_uploadCheckSeq;
     QPointer<QTimer> m_timerFileWatch;
     QPointer<QKxMessageBox> m_pConfirmSync;
     QPointer<QKxBubbleSyncWidget> m_bubbleSync;
