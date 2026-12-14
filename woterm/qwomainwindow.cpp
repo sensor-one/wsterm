@@ -142,7 +142,7 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
         updateSftpPanelActiveState();
     });
 
-    m_sftpDock = new QKxDockWidget(tr("Right Sidebar"), this);
+    m_sftpDock = new QKxDockWidget(tr("SFTP"), this);
     m_sftpDock->setObjectName("SftpPanel");
     m_sftpDock->setFloating(false);
     m_sftpDock->setMinimumWidth(200);
@@ -150,12 +150,8 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     m_sftpDock->setAllowedAreas(Qt::LeftDockWidgetArea|Qt::RightDockWidgetArea);
     addDockWidget(Qt::RightDockWidgetArea, m_sftpDock);
     m_sftpPanel = new QWoSftpSidePanel(this);
-    m_sftpPanel->hide();
-    m_sftpDock->setWidget(nullptr);
+    m_sftpDock->setWidget(m_sftpPanel);
     m_sftpDock->setVisible(false);
-    if(QAction *act = m_sftpDock->toggleViewAction()) {
-        act->setVisible(false);
-    }
     QObject::connect(m_sftpDock, &QDockWidget::visibilityChanged, this, [=](bool vis) {
         if(m_btnStatusSftpDock) {
             m_btnStatusSftpDock->setChecked(vis);
@@ -401,8 +397,12 @@ void QWoMainWindow::onLayout()
 
 void QWoMainWindow::onToggleSftpDock()
 {
-    if(!m_windTermSidebarsActive || m_sftpDock == nullptr) {
+    if(m_sftpDock == nullptr) {
         return;
+    }
+    if(!m_windTermSidebarsActive && m_sftpPanel && m_sftpDock->widget() != m_sftpPanel) {
+        m_sftpDock->setWidget(m_sftpPanel);
+        m_sftpPanel->show();
     }
     bool show = !m_sftpDock->isVisible();
     m_sftpDock->setVisible(show);
@@ -725,13 +725,18 @@ void QWoMainWindow::clearTabNotificationBadge(int idx)
         return;
     }
     QWoShowerWidget *sw = m_tab->tabData(idx).value<QWoShowerWidget*>();
-    if(sw && m_notifiedTabs.remove(sw)) {
-        QString txt = m_tab->tabText(idx);
-        const QString prefix = QString(QChar(0x25CF)) + QLatin1Char(' ');
-        if(txt.startsWith(prefix)) {
-            m_tab->setTabText(idx, txt.mid(prefix.length()));
+    if(sw) {
+        auto it = m_notifiedTabs.find(sw);
+        if(it != m_notifiedTabs.end()) {
+            QObject::disconnect(it.value());
+            m_notifiedTabs.erase(it);
+            QString txt = m_tab->tabText(idx);
+            const QString prefix = QString(QChar(0x25CF)) + QLatin1Char(' ');
+            if(txt.startsWith(prefix)) {
+                m_tab->setTabText(idx, txt.mid(prefix.length()));
+            }
+            m_tab->setTabTextColor(idx, QColor());
         }
-        m_tab->setTabTextColor(idx, QColor());
     }
 }
 
@@ -766,10 +771,10 @@ void QWoMainWindow::handleTerminalNotification(QWoShowerWidget *tabOwner, const 
 
     if(isBackgroundTab && tabOwner && m_tab) {
         if(!m_notifiedTabs.contains(tabOwner)) {
-            m_notifiedTabs.insert(tabOwner);
-            QObject::connect(tabOwner, &QObject::destroyed, this, [this](QObject *obj) {
+            QMetaObject::Connection conn = QObject::connect(tabOwner, &QObject::destroyed, this, [this](QObject *obj) {
                 m_notifiedTabs.remove(obj);
             });
+            m_notifiedTabs.insert(tabOwner, conn);
         }
         QString curText = m_tab->tabText(tabIdx);
         if(!curText.startsWith(badgePrefix)) {
@@ -2158,11 +2163,10 @@ void QWoMainWindow::initMenuBar()
     m_actNextTab = ui->menuTab->addAction(tr("Next Tab (Ctrl+Tab)"), this, SLOT(onSwitchToNextTab()));
     m_actPrevTab = ui->menuTab->addAction(tr("Previous Tab (Ctrl+Shift+Tab)"), this, SLOT(onSwitchToPrevTab()));
 
-    // View -> Right Sidebar (WindTerm mode), Quick Command Bar & Bottom Quick Buttons submenu
-    m_actSftpDock = ui->menuView->addAction(QIcon("../private/skins/black/layout.png"), tr("Right Sidebar"), this, SLOT(onToggleSftpDock()));
+    // View -> Right SFTP Panel / Right Sidebar, Quick Command Bar & Bottom Quick Buttons submenu
+    m_actSftpDock = ui->menuView->addAction(QIcon("../private/skins/black/sftp.png"), tr("SFTP Panel"), this, SLOT(onToggleSftpDock()));
     m_actSftpDock->setCheckable(true);
     m_actSftpDock->setChecked(false);
-    m_actSftpDock->setVisible(false);
 
     ui->menuView->addSeparator();
     m_actQuickCmdBar = ui->menuView->addAction(tr("Quick Command Bar"));
@@ -2263,7 +2267,6 @@ void QWoMainWindow::initToolBar()
         btnSftpDock->setToolTip(tr("Toggle Right Sidebar"));
         QObject::connect(btnSftpDock, SIGNAL(clicked()), this, SLOT(onToggleSftpDock()));
         m_actToolRightDock = tool->addWidget(btnSftpDock);
-        m_actToolRightDock->setVisible(false);
         m_btnToolRightDock = btnSftpDock;
     }
 
@@ -2445,9 +2448,9 @@ void QWoMainWindow::updateSidebarChromeLabels()
             m_sessionDock->setWindowTitle(tr("Session Manager"));
         }
         if(m_sftpDock) {
-            m_sftpDock->setVisible(false);
+            m_sftpDock->setWindowTitle(tr("SFTP"));
             if(QAction *act = m_sftpDock->toggleViewAction()) {
-                act->setVisible(false);
+                act->setVisible(true);
             }
         }
         if(m_btnToolLeftDock) {
@@ -2455,19 +2458,29 @@ void QWoMainWindow::updateSidebarChromeLabels()
             m_btnToolLeftDock->setToolTip(tr("Toggle Left Session Manager Panel"));
         }
         if(m_actToolRightDock) {
-            m_actToolRightDock->setVisible(false);
+            m_actToolRightDock->setVisible(true);
+        }
+        if(m_btnToolRightDock) {
+            m_btnToolRightDock->setIcon(QIcon("../private/skins/black/sftp.png"));
+            m_btnToolRightDock->setText(tr("SFTP"));
+            m_btnToolRightDock->setToolTip(tr("Toggle Right SFTP Panel"));
         }
         if(m_btnStatusDock) {
             m_btnStatusDock->setText(tr("Panel"));
             m_btnStatusDock->setToolTip(tr("Toggle Left Session Manager Panel"));
         }
         if(m_btnStatusSftpDock) {
-            m_btnStatusSftpDock->setChecked(false);
-            m_btnStatusSftpDock->setVisible(false);
+            m_btnStatusSftpDock->setIcon(QIcon("../private/skins/black/sftp.png"));
+            m_btnStatusSftpDock->setText(tr("SFTP"));
+            m_btnStatusSftpDock->setToolTip(tr("Toggle Right SFTP Panel"));
+            m_btnStatusSftpDock->setVisible(true);
+            m_btnStatusSftpDock->setChecked(m_sftpDock != nullptr && m_sftpDock->isVisible());
         }
         if(m_actSftpDock) {
-            m_actSftpDock->setChecked(false);
-            m_actSftpDock->setVisible(false);
+            m_actSftpDock->setIcon(QIcon("../private/skins/black/sftp.png"));
+            m_actSftpDock->setText(tr("SFTP Panel"));
+            m_actSftpDock->setVisible(true);
+            m_actSftpDock->setChecked(m_sftpDock != nullptr && m_sftpDock->isVisible());
         }
     }
 }
@@ -2486,6 +2499,8 @@ void QWoMainWindow::updateSftpPanelActiveState()
                  && m_rightSideContainer->currentPanelId() == QLatin1String("sftp")) {
             active = true;
         }
+    }else if(m_sftpDock && m_sftpDock->isVisible() && m_sftpDock->widget() == m_sftpPanel) {
+        active = true;
     }
     m_sftpPanel->setPanelActive(active);
 }
@@ -2596,43 +2611,48 @@ void QWoMainWindow::setWindTermSidebarsEnabled(bool enabled)
             m_sftpPanel->hide();
         }
 
-        m_leftSideContainer->takeAllPanels(this);
-        m_rightSideContainer->takeAllPanels(this);
+        {
+            const QSignalBlocker leftBlocker(m_leftSideContainer);
+            const QSignalBlocker rightBlocker(m_rightSideContainer);
 
-        QStringList leftIds = QWoSetting::windTermSidePanels(false);
-        QStringList rightIds = QWoSetting::windTermSidePanels(true);
-        if(leftIds.isEmpty() && rightIds.isEmpty()) {
-            leftIds << QStringLiteral("sessions");
-            rightIds << QStringLiteral("sftp");
-        }
+            m_leftSideContainer->takeAllPanels(this);
+            m_rightSideContainer->takeAllPanels(this);
 
-        QSet<QString> placed;
-        for(const QString &id : leftIds) {
-            QString title, iconPath;
-            if(!placed.contains(id) && sidePanelMeta(id, title, iconPath)) {
-                if(QWidget *w = sidePanelWidget(id)) {
-                    m_leftSideContainer->addPanel(id, title, iconPath, w);
-                    placed.insert(id);
+            QStringList leftIds = QWoSetting::windTermSidePanels(false);
+            QStringList rightIds = QWoSetting::windTermSidePanels(true);
+            if(leftIds.isEmpty() && rightIds.isEmpty()) {
+                leftIds << QStringLiteral("sessions");
+                rightIds << QStringLiteral("sftp");
+            }
+
+            QSet<QString> placed;
+            for(const QString &id : leftIds) {
+                QString title, iconPath;
+                if(!placed.contains(id) && sidePanelMeta(id, title, iconPath)) {
+                    if(QWidget *w = sidePanelWidget(id)) {
+                        m_leftSideContainer->addPanel(id, title, iconPath, w);
+                        placed.insert(id);
+                    }
                 }
             }
-        }
-        for(const QString &id : rightIds) {
-            QString title, iconPath;
-            if(!placed.contains(id) && sidePanelMeta(id, title, iconPath)) {
-                if(QWidget *w = sidePanelWidget(id)) {
-                    m_rightSideContainer->addPanel(id, title, iconPath, w);
-                    placed.insert(id);
+            for(const QString &id : rightIds) {
+                QString title, iconPath;
+                if(!placed.contains(id) && sidePanelMeta(id, title, iconPath)) {
+                    if(QWidget *w = sidePanelWidget(id)) {
+                        m_rightSideContainer->addPanel(id, title, iconPath, w);
+                        placed.insert(id);
+                    }
                 }
             }
-        }
 
-        QString leftActive = QWoSetting::windTermActiveSidePanel(false);
-        if(!leftActive.isEmpty()) {
-            m_leftSideContainer->setCurrentPanel(leftActive);
-        }
-        QString rightActive = QWoSetting::windTermActiveSidePanel(true);
-        if(!rightActive.isEmpty()) {
-            m_rightSideContainer->setCurrentPanel(rightActive);
+            QString leftActive = QWoSetting::windTermActiveSidePanel(false);
+            if(!leftActive.isEmpty()) {
+                m_leftSideContainer->setCurrentPanel(leftActive);
+            }
+            QString rightActive = QWoSetting::windTermActiveSidePanel(true);
+            if(!rightActive.isEmpty()) {
+                m_rightSideContainer->setCurrentPanel(rightActive);
+            }
         }
 
         if(m_sessionDock) {
@@ -2673,12 +2693,9 @@ void QWoMainWindow::setWindTermSidebarsEnabled(bool enabled)
             m_sessionDock->setWidget(m_sessions);
             m_sessions->show();
         }
-        if(m_sftpPanel) {
-            m_sftpPanel->setParent(this);
-            m_sftpPanel->hide();
-        }
-        if(m_sftpDock) {
-            m_sftpDock->setVisible(false);
+        if(m_sftpDock && m_sftpPanel) {
+            m_sftpDock->setWidget(m_sftpPanel);
+            m_sftpPanel->show();
         }
     }
 
@@ -3000,9 +3017,8 @@ void QWoMainWindow::initStatusBar()
     bar->addWidget(m_btnStatusDock);
     m_statusQuickButtons["dock"].append(m_btnStatusDock);
 
-    m_btnStatusSftpDock = makeStatusBtn("../private/skins/black/layout.png", tr("Right"), tr("Toggle Right Sidebar"), true);
+    m_btnStatusSftpDock = makeStatusBtn("../private/skins/black/sftp.png", tr("SFTP"), tr("Toggle Right SFTP Panel"), true);
     m_btnStatusSftpDock->setChecked(false);
-    m_btnStatusSftpDock->setVisible(false);
     QObject::connect(m_btnStatusSftpDock, SIGNAL(clicked()), this, SLOT(onToggleSftpDock()));
     bar->addWidget(m_btnStatusSftpDock);
 

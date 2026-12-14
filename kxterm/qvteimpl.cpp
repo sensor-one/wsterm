@@ -177,6 +177,13 @@ struct LibVTermBridge
         QVteImpl *self = static_cast<QVteImpl *>(user);
         if(self) {
             self->m_penAttrs.reset();
+            self->m_kittyStackMain.clear();
+            self->m_kittyStackApp.clear();
+            self->m_modifyOtherKeysMain = 0;
+            self->m_modifyOtherKeysApp = 0;
+            self->m_osc99PendingId.clear();
+            self->m_osc99PendingTitle.clear();
+            self->m_osc99PendingBody.clear();
         }
         return 1;
     }

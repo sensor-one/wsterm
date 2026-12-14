@@ -273,7 +273,7 @@ private:
     QPointer<QToolButton> m_btnStatusQuickConfig;
     QPointer<QSystemTrayIcon> m_notifyTrayIcon;
     QPointer<QWoShowerWidget> m_lastNotifiedTab;
-    QSet<QObject*> m_notifiedTabs;
+    QMap<QObject*, QMetaObject::Connection> m_notifiedTabs;
     qint64 m_lastTrayNotifyMs;
     QPointer<QMenu> m_viewQuickButtonsMenu;
     QPointer<QMenu> m_viewEncodingMenu;

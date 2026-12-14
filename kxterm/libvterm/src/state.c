@@ -955,8 +955,11 @@ static int on_csi(const char *leader, const long args[], int argcount, const cha
   int cancel_phantom = 1;
 
   if(leader && leader[0]) {
-    if(leader[1]) // longer than 1 char
+    if(leader[1]) { // longer than 1 char
+      if(state->fallbacks && state->fallbacks->csi)
+        return (*state->fallbacks->csi)(leader, args, argcount, intermed, command, state->fbdata);
       return 0;
+    }
 
     switch(leader[0]) {
     case '?':
@@ -964,13 +967,19 @@ static int on_csi(const char *leader, const long args[], int argcount, const cha
       leader_byte = leader[0];
       break;
     default:
+      /* FOSTerm patch: forward '<', '=', '!' etc. (e.g. Kitty CSI < u / CSI = u) to fallbacks->csi */
+      if(state->fallbacks && state->fallbacks->csi)
+        return (*state->fallbacks->csi)(leader, args, argcount, intermed, command, state->fbdata);
       return 0;
     }
   }
 
   if(intermed && intermed[0]) {
-    if(intermed[1]) // longer than 1 char
+    if(intermed[1]) { // longer than 1 char
+      if(state->fallbacks && state->fallbacks->csi)
+        return (*state->fallbacks->csi)(leader, args, argcount, intermed, command, state->fbdata);
       return 0;
+    }
 
     switch(intermed[0]) {
     case ' ':
@@ -981,6 +990,8 @@ static int on_csi(const char *leader, const long args[], int argcount, const cha
       intermed_byte = intermed[0];
       break;
     default:
+      if(state->fallbacks && state->fallbacks->csi)
+        return (*state->fallbacks->csi)(leader, args, argcount, intermed, command, state->fbdata);
       return 0;
     }
   }

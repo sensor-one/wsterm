@@ -103,6 +103,7 @@ QKxTermItem::QKxTermItem(QWidget* parent)
     , m_tuiMouseRightClickMode(ETM_RightPasteMiddleMenu)
     , m_rclickDoubleConsumed(false)
     , m_tuiRClickAsAppMenu(false)
+    , m_ctrlCConsumedForCopy(false)
 {
     static int idx = 0;
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -1710,8 +1711,13 @@ void QKxTermItem::keyReleaseEvent(QKeyEvent *ev)
             cleanMod |= Qt::ShiftModifier;
         }
         int pressedCombo = normKey | static_cast<int>(cleanMod);
+        bool isCopyShortcut = !m_copyShortcut.isEmpty() && pressedCombo == m_copyShortcut[0]
+            && (m_copyShortcut != QKeySequence(Qt::CTRL | Qt::Key_C) || m_ctrlCConsumedForCopy);
+        if(pressedCombo == QKeySequence(Qt::CTRL | Qt::Key_C)[0]) {
+            m_ctrlCConsumedForCopy = false;
+        }
         bool isLocalShortcut = (!m_pasteShortcut.isEmpty() && pressedCombo == m_pasteShortcut[0])
-            || (!m_copyShortcut.isEmpty() && pressedCombo == m_copyShortcut[0])
+            || isCopyShortcut
             || (key == Qt::Key_Insert && (cleanMod == Qt::ShiftModifier || cleanMod == Qt::ControlModifier));
         if(!isLocalShortcut) {
             QByteArray releaseBuf;
@@ -2764,10 +2770,12 @@ void QKxTermItem::handleKeyEvent(QKeyEvent *ev)
     if(!m_copyShortcut.isEmpty() && pressedCombo == m_copyShortcut[0]) {
         if(m_copyShortcut == QKeySequence(Qt::CTRL | Qt::Key_C)) {
             if(!selectedText().isEmpty()) {
+                m_ctrlCConsumedForCopy = true;
                 tryToCopy();
                 clearSelection();
                 return;
             }
+            m_ctrlCConsumedForCopy = false;
         }else{
             tryToCopy();
             return;
@@ -3044,10 +3052,10 @@ bool QKxTermItem::encodeEnhancedKeyEvent(QKeyEvent *ev, bool isRelease, QByteArr
 
         QString textPart;
         if((kflags & 16) != 0 && !isRelease && !hasNonShiftMod) {
-            const QString txt = ev->text();
+            const QVector<uint> ucs4 = ev->text().toUcs4();
             QStringList cps;
-            for(int i = 0; i < txt.size(); ++i) {
-                uint cp = txt.at(i).unicode();
+            for(int i = 0; i < ucs4.size(); ++i) {
+                uint cp = ucs4.at(i);
                 if(cp >= 0x20 && cp != 0x7F) {
                     cps.append(QString::number(cp));
                 }

@@ -439,6 +439,7 @@ private:
     QPointer<QTimer> m_rclickPasteTimer;
     bool m_rclickDoubleConsumed;
     bool m_tuiRClickAsAppMenu;
+    bool m_ctrlCConsumedForCopy;
     QHash<quint64, qreal> m_glyphWidthCache;
 };
 
