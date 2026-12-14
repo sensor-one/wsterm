@@ -11,94 +11,586 @@
 
 #include "qvteimpl.h"
 
-#include "wcwidth.h"
 #include "qkxscreen.h"
 #include "qkxhistory.h"
-#include "qkxutils.h"
 #include "qkxcolorschema.h"
 
+#include "vterm.h"
+
 #include <stdio.h>
-#include <wchar.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include <QTextCodec>
 #include <QDebug>
 #include <QFont>
-#include <QFontMetricsF>
 #include <QApplication>
 #include <QClipboard>
+#include <QTimer>
 
-static const int graphic_size = 32;
-//static quint16 vt100_graphics_std[graphic_size] =
-//{ // 0/8     1/9    2/10    3/11    4/12    5/13    6/14    7/15
-//  0x0020, 0x25C6, 0x2592, 0x2409, 0x240c, 0x240d, 0x240a, 0x00b0,
-//  0x00b1, 0x2424, 0x240b, 0x2518, 0x2510, 0x250c, 0x2514, 0x253c,
-//  0xF800, 0xF801, 0x2500, 0xF803, 0xF804, 0x251c, 0x2524, 0x2534,
-//  0x252c, 0x2502, 0x2264, 0x2265, 0x03C0, 0x2260, 0x00A3, 0x00b7
-//};
+static const int MAX_OSC_PAYLOAD_BYTES = 64 * 1024;
+static const int MAX_CLIPBOARD_BYTES   = 4 * 1024 * 1024;
+static const int MAX_TITLE_BYTES       = 4096;
 
-/*
- *  不要使用 vt100_graphics_std字符集，因为其字体长度不一致且大小也不一致，导致vttest charset 检测异常。
- *
-*/
-
-static wchar_t unitab_xterm_std[graphic_size] =
+static TermColor convertVTermColor(const VTermColor &col, bool isBg)
 {
-    0x0020, 0x2666, 0x2592, 0x2409, 0x240c, 0x240d, 0x240a, 0x00b0,
-    0x00b1, 0x2424, 0x240b, 0x2518, 0x2510, 0x250c, 0x2514, 0x253c,
-    0x23ba, 0x23bb, 0x2500, 0x23bc, 0x23bd, 0x251c, 0x2524, 0x2534,
-    0x252c, 0x2502, 0x2264, 0x2265, 0x03C0, 0x2260, 0x00a3, 0x00b7
-};
-
-//https://en.wikipedia.org/wiki/Box-drawing_character
-static wchar_t unitab_xterm_box[] =
-{
-    0x2500, //horizconnector ─ BOX DRAWINGS LIGHT HORIZONTAL */
-    0x2502, //vertbar │ BOX DRAWINGS LIGHT VERTICAL */
-    0x250c, //topleftradical ┌ BOX DRAWINGS LIGHT DOWN AND RIGHT */
-    0x2510, //uprightcorner ┐ BOX DRAWINGS LIGHT DOWN AND LEFT */
-    0x2514, //lowleftcorner └ BOX DRAWINGS LIGHT UP AND RIGHT */
-    0x2518, //lowrightcorner ┘ BOX DRAWINGS LIGHT UP AND LEFT */
-    0x251c, //leftt ├ BOX DRAWINGS LIGHT VERTICAL AND RIGHT */
-    0x2524, //rightt ┤ BOX DRAWINGS LIGHT VERTICAL AND LEFT */
-    0x252c, //topt ┬ BOX DRAWINGS LIGHT DOWN AND HORIZONTAL */
-    0x2534, //bott ┴ BOX DRAWINGS LIGHT UP AND HORIZONTAL */
-    0x253c  //crossinglines ┼ BOX DRAWINGS LIGHT VERTICAL AND HORIZONTAL */
-};
-
-static wchar_t *vt100_graphic = unitab_xterm_std;
-
-static wchar_t toGraphicChar(wchar_t c, const TermCursor &tc)
-{
-    TermCharset cs = tc.currentCharset();
-    if(cs == CS_G0 && 0x5f <= c && c <= 0x7e) {
-        return vt100_graphic[c-0x5f];
+    TermColor tc;
+    if((!isBg && VTERM_COLOR_IS_DEFAULT_FG(&col)) || (isBg && VTERM_COLOR_IS_DEFAULT_BG(&col))) {
+        tc.reset();
+        return tc;
     }
-    return c;
+    if(VTERM_COLOR_IS_INDEXED(&col)) {
+        tc.type = TermColor::CT_Indexed;
+        tc.color = col.indexed.idx;
+        return tc;
+    }
+    tc.type = TermColor::CT_Truecolor;
+    tc.color = (1u << 24)
+             | (unsigned(col.rgb.red) << 16)
+             | (unsigned(col.rgb.green) << 8)
+             | unsigned(col.rgb.blue);
+    return tc;
+}
+
+static TermTextSize convertLineTextSize(unsigned int dwl, unsigned int dhl)
+{
+    if(dhl == 1) {
+        return TS_TopHalf;
+    }
+    if(dhl == 2) {
+        return TS_BottomHalf;
+    }
+    if(dwl) {
+        return TS_DoubleWidth;
+    }
+    return TS_Normal;
+}
+
+struct LibVTermBridge
+{
+    static int onPutGlyph(VTermGlyphInfo *info, VTermPos pos, void *user)
+    {
+        QVteImpl *self = static_cast<QVteImpl *>(user);
+        if(!self || !self->m_screen || !info) {
+            return 1;
+        }
+        char32_t ch = (info->chars && info->chars[0]) ? char32_t(info->chars[0]) : char32_t(' ');
+        QString extra;
+        if(info->chars && info->chars[0]) {
+            for(int i = 1; i < VTERM_MAX_CHARS_PER_CELL && info->chars[i] != 0; ++i) {
+                uint cp = uint(info->chars[i]);
+                if(cp <= 0xFFFF) {
+                    extra.append(QChar(ushort(cp)));
+                }else{
+                    extra.append(QString::fromUcs4(&cp, 1));
+                }
+            }
+        }
+        bool continuation = false;
+        TermTextSize textSize = convertLineTextSize(info->dwl, info->dhl);
+        if(self->m_state && pos.row >= 0 && pos.row < self->m_rows) {
+            const VTermLineInfo *li = vterm_state_get_lineinfo(self->m_state, pos.row);
+            if(li) {
+                continuation = (li->continuation != 0);
+                if(textSize == TS_Normal) {
+                    textSize = convertLineTextSize(li->doublewidth, li->doubleheight);
+                }
+            }
+        }
+        self->m_screen->putGlyph(pos.row, pos.col, ch, extra, info->width,
+                                 self->m_penAttrs, continuation, textSize);
+        self->m_flags |= QVteImpl::UF_Normal;
+        return 1;
+    }
+
+    static int onMoveCursor(VTermPos pos, VTermPos oldpos, int visible, void *user)
+    {
+        Q_UNUSED(oldpos)
+        QVteImpl *self = static_cast<QVteImpl *>(user);
+        if(!self || !self->m_screen) {
+            return 1;
+        }
+        TermCursor tc = self->m_screen->cursorNow();
+        tc.x = qBound(0, pos.col, qMax(0, self->m_cols - 1));
+        tc.y = qBound(0, pos.row, qMax(0, self->m_rows - 1));
+        tc.cs = TermCursor::CS_Normal;
+        self->m_screen->updateCursor(tc);
+        self->m_screen->flagCursorVisible(visible != 0);
+        self->m_flags |= QVteImpl::UF_Normal;
+        return 1;
+    }
+
+    static int onScrollRect(VTermRect rect, int downward, int rightward, void *user)
+    {
+        QVteImpl *self = static_cast<QVteImpl *>(user);
+        if(!self || !self->m_screen) {
+            return 0;
+        }
+        // Full-screen upward scroll: push top lines into QKxHistory & history file.
+        if(rightward == 0 && downward > 0
+           && rect.start_col == 0 && rect.end_col == self->m_cols
+           && rect.start_row == 0 && rect.end_row == self->m_rows) {
+            self->m_screen->scrollUp(0, self->m_rows - 1, downward);
+            // Apply current pen background color (BCE) to newly scrolled-in bottom rows if non-default.
+            if(!self->m_penAttrs.bg.isDefault()) {
+                TermAttributes eraseAttr;
+                eraseAttr.bg = self->m_penAttrs.bg;
+                int startRow = qMax(0, self->m_rows - downward);
+                self->m_screen->eraseRect(startRow, self->m_rows, 0, self->m_cols, eraseAttr);
+            }
+            self->m_flags |= QVteImpl::UF_FullScreen;
+            return 1;
+        }
+        // Partial regions / downward / horizontal scrolls: let libvterm decompose into moverect + erase
+        // so TUI scroll regions (DECSTBM) do not pollute scrollback history and BCE works accurately.
+        return 0;
+    }
+
+    static int onMoveRect(VTermRect dest, VTermRect src, void *user)
+    {
+        QVteImpl *self = static_cast<QVteImpl *>(user);
+        if(!self || !self->m_screen) {
+            return 1;
+        }
+        self->m_screen->moveRect(dest.start_row, dest.end_row, dest.start_col, dest.end_col,
+                                 src.start_row, src.start_col);
+        self->m_flags |= QVteImpl::UF_FullScreen;
+        return 1;
+    }
+
+    static int onErase(VTermRect rect, int selective, void *user)
+    {
+        Q_UNUSED(selective)
+        QVteImpl *self = static_cast<QVteImpl *>(user);
+        if(!self || !self->m_screen) {
+            return 1;
+        }
+        TermAttributes eraseAttr;
+        eraseAttr.bg = self->m_penAttrs.bg;
+        self->m_screen->eraseRect(rect.start_row, rect.end_row, rect.start_col, rect.end_col, eraseAttr);
+        self->m_flags |= QVteImpl::UF_Normal;
+        return 1;
+    }
+
+    static int onInitPen(void *user)
+    {
+        QVteImpl *self = static_cast<QVteImpl *>(user);
+        if(self) {
+            self->m_penAttrs.reset();
+        }
+        return 1;
+    }
+
+    static int onSetPenAttr(VTermAttr attr, VTermValue *val, void *user)
+    {
+        QVteImpl *self = static_cast<QVteImpl *>(user);
+        if(!self || !val) {
+            return 1;
+        }
+        auto setBit = [&](unsigned int bit, bool on) {
+            if(on) {
+                self->m_penAttrs.flags |= bit;
+            }else{
+                self->m_penAttrs.flags &= ~bit;
+            }
+        };
+        switch(attr) {
+        case VTERM_ATTR_BOLD:
+            setBit(TermAttributes::AF_Bold, val->boolean != 0);
+            break;
+        case VTERM_ATTR_DIM:
+            setBit(TermAttributes::AF_HalfBright, val->boolean != 0);
+            break;
+        case VTERM_ATTR_UNDERLINE:
+            setBit(TermAttributes::AF_Underline, val->number != 0);
+            break;
+        case VTERM_ATTR_ITALIC:
+            setBit(TermAttributes::AF_Italic, val->boolean != 0);
+            break;
+        case VTERM_ATTR_BLINK:
+            setBit(TermAttributes::AF_Blink, val->boolean != 0);
+            break;
+        case VTERM_ATTR_REVERSE:
+            setBit(TermAttributes::AF_Reverse, val->boolean != 0);
+            break;
+        case VTERM_ATTR_CONCEAL:
+            setBit(TermAttributes::AF_Invisible, val->boolean != 0);
+            break;
+        case VTERM_ATTR_STRIKE:
+            setBit(TermAttributes::AF_Strike, val->boolean != 0);
+            break;
+        case VTERM_ATTR_FOREGROUND:
+            self->m_penAttrs.fg = convertVTermColor(val->color, false);
+            break;
+        case VTERM_ATTR_BACKGROUND:
+            self->m_penAttrs.bg = convertVTermColor(val->color, true);
+            break;
+        default:
+            break;
+        }
+        return 1;
+    }
+
+    static int onSetTermProp(VTermProp prop, VTermValue *val, void *user)
+    {
+        QVteImpl *self = static_cast<QVteImpl *>(user);
+        if(!self || !val) {
+            return 1;
+        }
+        switch(prop) {
+        case VTERM_PROP_ALTSCREEN: {
+            bool alt = (val->boolean != 0);
+            if(alt) {
+                self->m_appScreen->clearAll();
+                self->m_appScreen->resize(self->m_rows, self->m_cols);
+                self->m_screen = self->m_appScreen;
+            }else{
+                self->m_screen = self->m_cmdScreen;
+            }
+            self->m_flags |= QVteImpl::UF_FullScreen;
+            emit self->screenChanged();
+            return 1;
+        }
+        case VTERM_PROP_CURSORVISIBLE:
+            if(self->m_screen) {
+                self->m_screen->flagCursorVisible(val->boolean != 0);
+            }
+            self->m_flags |= QVteImpl::UF_Normal;
+            return 1;
+        case VTERM_PROP_REVERSE:
+            if(self->m_screen) {
+                self->m_screen->flagScreenReversed(val->boolean != 0);
+            }
+            self->m_flags |= QVteImpl::UF_FullScreen;
+            return 1;
+        case VTERM_PROP_TITLE:
+            if(val->string.initial) {
+                self->m_titleBuf.clear();
+            }
+            if(val->string.str && val->string.len > 0 && self->m_titleBuf.size() < MAX_TITLE_BYTES) {
+                int take = qMin(int(val->string.len), MAX_TITLE_BYTES - self->m_titleBuf.size());
+                self->m_titleBuf.append(val->string.str, take);
+            }
+            if(val->string.final) {
+                emit self->titleChanged(QString::fromUtf8(self->m_titleBuf));
+                self->m_titleBuf.clear();
+            }
+            return 1;
+        case VTERM_PROP_SYNCOUTPUT:
+            if(val->boolean) {
+                self->m_syncOutput = true;
+                if(self->m_syncTimer) {
+                    self->m_syncTimer->start(120);
+                }
+            }else{
+                self->m_syncOutput = false;
+                if(self->m_syncTimer) {
+                    self->m_syncTimer->stop();
+                }
+                self->flushContentChanged();
+            }
+            return 1;
+        default:
+            return 1;
+        }
+    }
+
+    static int onBell(void *user)
+    {
+        Q_UNUSED(user)
+        QApplication::beep();
+        return 1;
+    }
+
+    static int onResize(int rows, int cols, VTermStateFields *fields, void *user)
+    {
+        QVteImpl *self = static_cast<QVteImpl *>(user);
+        if(!self || !fields) {
+            return 1;
+        }
+        self->m_rows = rows;
+        self->m_cols = cols;
+
+        // Sync active screen cursor with libvterm before QKxScreen reflow maps it.
+        if(self->m_screen) {
+            TermCursor tc = self->m_screen->cursorNow();
+            tc.x = qMax(0, fields->pos.col);
+            tc.y = qMax(0, fields->pos.row);
+            self->m_screen->updateCursor(tc);
+        }
+
+        // Perform CJK-safe bidirectional reflow on primary screen and non-reflow resize on alt screen.
+        self->m_appScreen->resize(rows, cols);
+        self->m_cmdScreen->resize(rows, cols);
+
+        // Reallocate libvterm lineinfos for both primary and altscreen using the same allocator.
+        for(int bufidx = 0; bufidx < 2; ++bufidx) {
+            if(!fields->lineinfos[bufidx]) {
+                continue;
+            }
+            VTermLineInfo *newInfo = static_cast<VTermLineInfo *>(calloc(size_t(rows), sizeof(VTermLineInfo)));
+            QKxScreen *scr = (bufidx == 0) ? self->m_cmdScreen.data() : self->m_appScreen.data();
+            if(newInfo && scr) {
+                for(int r = 0; r < rows; ++r) {
+                    const TermLine &tl = scr->lineAt(r);
+                    newInfo[r].continuation = (!tl.cs.isEmpty() && tl.cs.at(0).wrap) ? 1u : 0u;
+                    if(tl.t == TS_DoubleWidth) {
+                        newInfo[r].doublewidth = 1u;
+                    }else if(tl.t == TS_TopHalf) {
+                        newInfo[r].doublewidth = 1u;
+                        newInfo[r].doubleheight = 1u;
+                    }else if(tl.t == TS_BottomHalf) {
+                        newInfo[r].doublewidth = 1u;
+                        newInfo[r].doubleheight = 2u;
+                    }
+                }
+            }
+            free(fields->lineinfos[bufidx]);
+            fields->lineinfos[bufidx] = newInfo;
+        }
+
+        if(self->m_screen) {
+            TermCursor cur = self->m_screen->cursorNow();
+            fields->pos.row = qBound(0, cur.y, qMax(0, rows - 1));
+            fields->pos.col = qBound(0, cur.x, qMax(0, cols - 1));
+        }
+
+        self->m_flags |= QVteImpl::UF_FullScreen;
+        return 1;
+    }
+
+    static int onSetLineInfo(int row, const VTermLineInfo *newinfo, const VTermLineInfo *oldinfo, void *user)
+    {
+        Q_UNUSED(oldinfo)
+        QVteImpl *self = static_cast<QVteImpl *>(user);
+        if(!self || !self->m_screen || !newinfo) {
+            return 1;
+        }
+        TermTextSize ts = convertLineTextSize(newinfo->doublewidth, newinfo->doubleheight);
+        self->m_screen->setLineInfo(row, newinfo->continuation != 0, ts);
+        return 1;
+    }
+
+    static int onSbClear(void *user)
+    {
+        QVteImpl *self = static_cast<QVteImpl *>(user);
+        if(self && self->m_cmdScreen) {
+            self->m_cmdScreen->cleanHistory();
+            self->m_flags |= QVteImpl::UF_FullScreen;
+        }
+        return 1;
+    }
+
+    static int onFallbackCsi(const char *leader, const long args[], int argcount,
+                             const char *intermed, char command, void *user)
+    {
+        QVteImpl *self = static_cast<QVteImpl *>(user);
+        if(!self) {
+            return 0;
+        }
+        // CSI ? 996 n : Color scheme dark/light query (contour/modern TUI convention)
+        if(leader && leader[0] == '?' && leader[1] == '\0'
+           && (!intermed || intermed[0] == '\0')
+           && command == 'n' && argcount >= 1 && CSI_ARG(args[0]) == 996) {
+            self->queryColorScheme();
+            return 1;
+        }
+        return 0;
+    }
+
+    static int onFallbackOsc(int command, VTermStringFragment frag, void *user)
+    {
+        QVteImpl *self = static_cast<QVteImpl *>(user);
+        if(!self) {
+            return 0;
+        }
+        if(command != 4 && command != 10 && command != 11 && command != 12 && command != 104) {
+            return 0;
+        }
+        if(frag.initial) {
+            self->m_oscBuf.clear();
+        }
+        if(frag.str && frag.len > 0 && self->m_oscBuf.size() < MAX_OSC_PAYLOAD_BYTES) {
+            int take = qMin(int(frag.len), MAX_OSC_PAYLOAD_BYTES - self->m_oscBuf.size());
+            self->m_oscBuf.append(frag.str, take);
+        }
+        if(frag.final) {
+            QString payload = QString::fromUtf8(self->m_oscBuf);
+            self->m_oscBuf.clear();
+            if(command == 4) {
+                self->handleOsc4(payload);
+            }else if(command >= 10 && command <= 12) {
+                self->handleOscDynamicColor(command, payload);
+            }else if(command == 104) {
+                if(self->m_screen) {
+                    self->m_screen->resetColor(payload.toInt());
+                }
+            }
+        }
+        return 1;
+    }
+
+    static int onSelectionSet(VTermSelectionMask mask, VTermStringFragment frag, void *user)
+    {
+        Q_UNUSED(mask)
+        QVteImpl *self = static_cast<QVteImpl *>(user);
+        if(!self) {
+            return 0;
+        }
+        if(frag.initial) {
+            self->m_clipBuf.clear();
+            self->m_clipOverflow = false;
+        }
+        if(!self->m_clipOverflow && frag.str && frag.len > 0) {
+            if(self->m_clipBuf.size() + int(frag.len) > MAX_CLIPBOARD_BYTES) {
+                self->m_clipBuf.clear();
+                self->m_clipBuf.squeeze();
+                self->m_clipOverflow = true;
+            }else{
+                self->m_clipBuf.append(frag.str, int(frag.len));
+            }
+        }
+        if(frag.final) {
+            if(!self->m_clipOverflow) {
+                self->applyClipboard(self->m_clipBuf);
+            }
+            self->m_clipBuf.clear();
+            if(self->m_clipBuf.capacity() > 4096) {
+                self->m_clipBuf.squeeze();
+            }
+            self->m_clipOverflow = false;
+        }
+        return 1;
+    }
+
+    static int onSelectionQuery(VTermSelectionMask mask, void *user)
+    {
+        Q_UNUSED(mask)
+        Q_UNUSED(user)
+        // Security: block remote OSC 52 '?' clipboard read requests.
+        return 0;
+    }
+};
+
+static void *vtermAllocMalloc(size_t size, void *allocdata)
+{
+    Q_UNUSED(allocdata)
+    return calloc(1, size > 0 ? size : 1);
+}
+
+static void vtermAllocFree(void *ptr, void *allocdata)
+{
+    Q_UNUSED(allocdata)
+    free(ptr);
+}
+
+static const VTermAllocatorFunctions s_vtermAllocator = {
+    &vtermAllocMalloc,
+    &vtermAllocFree
+};
+
+static const VTermStateCallbacks s_stateCallbacks = {
+    &LibVTermBridge::onPutGlyph,
+    &LibVTermBridge::onMoveCursor,
+    &LibVTermBridge::onScrollRect,
+    &LibVTermBridge::onMoveRect,
+    &LibVTermBridge::onErase,
+    &LibVTermBridge::onInitPen,
+    &LibVTermBridge::onSetPenAttr,
+    &LibVTermBridge::onSetTermProp,
+    &LibVTermBridge::onBell,
+    &LibVTermBridge::onResize,
+    &LibVTermBridge::onSetLineInfo,
+    &LibVTermBridge::onSbClear
+};
+
+static const VTermStateFallbacks s_stateFallbacks = {
+    nullptr,
+    &LibVTermBridge::onFallbackCsi,
+    &LibVTermBridge::onFallbackOsc,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr
+};
+
+static const VTermSelectionCallbacks s_selectionCallbacks = {
+    &LibVTermBridge::onSelectionSet,
+    &LibVTermBridge::onSelectionQuery
+};
+
+void QVteImpl::cbOutput(const char *s, size_t len, void *user)
+{
+    QVteImpl *self = static_cast<QVteImpl *>(user);
+    if(self && s && len > 0) {
+        self->ttyWrite(s, len);
+    }
 }
 
 QVteImpl::QVteImpl(QObject *parent)
     : QObject(parent)
+    , m_codec(nullptr)
+    , m_syncTimer(nullptr)
+    , m_vt(nullptr)
+    , m_state(nullptr)
+    , m_rows(40)
+    , m_cols(80)
+    , m_syncOutput(false)
+    , m_code(QString::fromLatin1(DEFAULT_TEXT_CODEC))
+    , m_clipOverflow(false)
 {
     m_cmdScreen = new QKxScreen(this);
     m_cmdScreen->setHistory(new QKxHistoryBuffer(this));
     m_appScreen = new QKxScreen(this);
     m_appScreen->setHistory(new QKxHistoryNone(this));
     m_screen = m_cmdScreen;
-    m_codec = nullptr;
-    m_code = DEFAULT_TEXT_CODEC;
+
+    m_syncTimer = new QTimer(this);
+    m_syncTimer->setSingleShot(true);
+    QObject::connect(m_syncTimer, &QTimer::timeout, this, [this]() {
+        m_syncOutput = false;
+        flushContentChanged();
+    });
+
+    initVTerm();
 }
 
 QVteImpl::~QVteImpl()
 {
+    if(m_vt) {
+        vterm_free(m_vt);
+        m_vt = nullptr;
+        m_state = nullptr;
+    }
     delete m_cmdScreen;
     delete m_appScreen;
+}
+
+void QVteImpl::initVTerm()
+{
+    VTermBuilder builder;
+    memset(&builder, 0, sizeof(builder));
+    builder.rows = m_rows;
+    builder.cols = m_cols;
+    builder.allocator = &s_vtermAllocator;
+    builder.allocdata = nullptr;
+
+    m_vt = vterm_build(&builder);
+    vterm_set_utf8(m_vt, 1);
+    vterm_output_set_callback(m_vt, &QVteImpl::cbOutput, this);
+
+    m_state = vterm_obtain_state(m_vt);
+    vterm_state_set_bold_highbright(m_state, 0);
+    vterm_state_set_callbacks(m_state, &s_stateCallbacks, this);
+    vterm_state_set_unrecognised_fallbacks(m_state, &s_stateFallbacks, this);
+    vterm_state_set_selection_callbacks(m_state, &s_selectionCallbacks, this, m_selBuf, sizeof(m_selBuf));
+    vterm_state_reset(m_state, 1);
+    m_flags = UpdateFlags();
 }
 
 void QVteImpl::setFont(const QFont &ft)
 {
     m_font = ft;
-    m_box.clear();
-    m_graphicCount.clear();
 }
 
 void QVteImpl::setColorSchema(QKxColorSchema *schema)
@@ -116,15 +608,23 @@ void QVteImpl::setTextCodec(const QString &code)
     if(m_code != code) {
         m_code = code;
         m_codec = nullptr;
+        m_bufLeft.clear();
     }
+}
+
+bool QVteImpl::isUtf8Codec() const
+{
+    QString key = m_code.trimmed();
+    return key.isEmpty()
+        || key.compare(QStringLiteral("UTF-8"), Qt::CaseInsensitive) == 0
+        || key.compare(QStringLiteral("UTF8"), Qt::CaseInsensitive) == 0;
 }
 
 QTextCodec *QVteImpl::getTextCodec()
 {
     if(m_codec == nullptr) {
         QString key = m_code.trimmed();
-        if(key.isEmpty() || key.compare(QStringLiteral("UTF-8"), Qt::CaseInsensitive) == 0
-           || key.compare(QStringLiteral("UTF8"), Qt::CaseInsensitive) == 0) {
+        if(isUtf8Codec()) {
             m_codec = QTextCodec::codecForName("UTF-8");
         }else if(key.compare(QStringLiteral("ANSI"), Qt::CaseInsensitive) == 0
                  || key.compare(QStringLiteral("Default"), Qt::CaseInsensitive) == 0
@@ -143,28 +643,151 @@ QTextCodec *QVteImpl::getTextCodec()
     return m_codec;
 }
 
+void QVteImpl::flushContentChanged()
+{
+    if(m_flags) {
+        bool full = m_flags.testFlag(UF_FullScreen);
+        m_flags = UpdateFlags();
+        emit contentChanged(full);
+    }
+}
 
 void QVteImpl::process(const QByteArray &data)
 {
-    QTextCodec *codec = getTextCodec();
-    QByteArray buf = m_bufLeft.isEmpty() ? data : m_bufLeft + data;
-    m_bufLeft.clear();
-    QTextCodec::ConverterState left;
-    QString utf16Text = codec->toUnicode(buf.data(), buf.length(), &left);
-    int cnt = left.remainingChars;
-    if(cnt > 0) {
-        m_bufLeft = data.right(cnt);
+    if(data.isEmpty() || !m_vt) {
+        return;
     }
-    unicodeProcess(utf16Text);
+    if(isUtf8Codec()) {
+        vterm_input_write(m_vt, data.constData(), size_t(data.size()));
+    }else{
+        QTextCodec *codec = getTextCodec();
+        QByteArray buf = m_bufLeft.isEmpty() ? data : (m_bufLeft + data);
+        m_bufLeft.clear();
+        QTextCodec::ConverterState left;
+        QString utf16Text = codec->toUnicode(buf.constData(), buf.length(), &left);
+        int cnt = left.remainingChars;
+        if(cnt > 0 && cnt <= buf.length()) {
+            m_bufLeft = buf.right(cnt);
+        }
+        QByteArray utf8 = utf16Text.toUtf8();
+        if(!utf8.isEmpty()) {
+            vterm_input_write(m_vt, utf8.constData(), size_t(utf8.size()));
+        }
+    }
+    if(!m_syncOutput) {
+        flushContentChanged();
+    }
 }
 
 void QVteImpl::unicodeProcess(const QString &data)
 {
-    std::wstring unicodeText = data.toStdWString();
-    QVte::process(unicodeText.c_str(), int(unicodeText.length()));
-    if(m_flags) {
-        emit contentChanged(m_flags.testFlag(UF_FullScreen));
+    if(data.isEmpty() || !m_vt) {
+        return;
     }
+    QByteArray utf8 = data.toUtf8();
+    vterm_input_write(m_vt, utf8.constData(), size_t(utf8.size()));
+    if(!m_syncOutput) {
+        flushContentChanged();
+    }
+}
+
+void QVteImpl::resize(int rows, int cols)
+{
+    if(rows < 2) {
+        rows = 2;
+    }
+    if(cols < 10) {
+        cols = 10;
+    }
+    if(!m_vt) {
+        return;
+    }
+    if(rows == m_rows && cols == m_cols) {
+        return;
+    }
+    vterm_set_size(m_vt, rows, cols);
+    if(!m_syncOutput) {
+        flushContentChanged();
+    }
+}
+
+void QVteImpl::reset()
+{
+    m_bufLeft.clear();
+    m_titleBuf.clear();
+    m_oscBuf.clear();
+    m_clipBuf.clear();
+    m_clipOverflow = false;
+    m_syncOutput = false;
+    if(m_syncTimer) {
+        m_syncTimer->stop();
+    }
+    m_penAttrs.reset();
+    if(m_state) {
+        vterm_state_reset(m_state, 1);
+    }
+    m_screen = m_cmdScreen;
+}
+
+unsigned int QVteImpl::states()
+{
+    unsigned int out = TF_DECANM | TF_UTF8;
+    if(!m_state) {
+        return out | TF_DECAWM | TF_DECTCEM;
+    }
+    VTermStateModeSnapshot snap;
+    vterm_state_get_mode_snapshot(m_state, &snap);
+
+    if(snap.cursor_keys)    out |= TF_DECCKM;
+    if(snap.keypad)         out |= TF_DECKPAM;
+    if(snap.newline)        out |= TF_LNM;
+    if(snap.autowrap)       out |= TF_DECAWM;
+    if(snap.cursor_visible) out |= TF_DECTCEM;
+    if(snap.alt_screen)     out |= TF_SCREEN;
+    if(snap.origin)         out |= TF_DECOM;
+    if(snap.screen_reverse) out |= TF_DECSCNM;
+    if(snap.insert)         out |= TF_IRM;
+
+    if(snap.mouse_x10)       out |= TF_MOUSE_9;
+    if(snap.mouse_highlight) out |= TF_MOUSE_1001;
+    if(snap.mouse_flags & 0x04) {
+        out |= TF_MOUSE_1003;
+    }else if(snap.mouse_flags & 0x02) {
+        out |= TF_MOUSE_1002;
+    }else if(snap.mouse_flags & 0x01) {
+        out |= TF_MOUSE_1000;
+    }
+    if(snap.mouse_protocol == 2) {
+        out |= TF_MOUSE_1006;
+    }else if(snap.mouse_protocol == 3) {
+        out |= TF_MOUSE_1015;
+    }
+    return out;
+}
+
+bool QVteImpl::isAnsiMode() const
+{
+    return true;
+}
+
+bool QVteImpl::bracketedPaste() const
+{
+    if(!m_state) {
+        return false;
+    }
+    VTermStateModeSnapshot snap;
+    vterm_state_get_mode_snapshot(m_state, &snap);
+    return snap.bracketpaste != 0;
+}
+
+bool QVteImpl::focusReporting() const
+{
+    if(!m_state) {
+        return false;
+    }
+    VTermStateModeSnapshot snap;
+    vterm_state_get_mode_snapshot(m_state, &snap);
+    return snap.report_focus != 0;
 }
 
 QKxScreen *QVteImpl::screen()
@@ -175,15 +798,17 @@ QKxScreen *QVteImpl::screen()
 bool QVteImpl::appMode()
 {
     unsigned int _states = states();
-    return _states & (TF_DECCKM | TF_SCREEN);
+    return (_states & (TF_DECCKM | TF_SCREEN)) != 0;
 }
 
 void QVteImpl::clearAll()
 {
-    reset();
-    m_screen = m_cmdScreen;
     m_cmdScreen->clearAll();
     m_appScreen->clearAll();
+    reset();
+    emit screenChanged();
+    m_flags |= UF_FullScreen;
+    flushContentChanged();
 }
 
 int QVteImpl::historySize()
@@ -234,47 +859,55 @@ void QVteImpl::resetState()
     m_appScreen->clearScreen();
     m_cmdScreen->clearScreen();
     reset();
-    m_bufLeft.clear();
-}
-
-void QVteImpl::screenResize(int rows, int cols)
-{
-    m_appScreen->resize(rows, cols);
-    m_cmdScreen->resize(rows, cols);
+    emit screenChanged();
     m_flags |= UF_FullScreen;
+    flushContentChanged();
 }
 
-void QVteImpl::resetColor(int c)
+void QVteImpl::ttyWrite(const char *s, size_t len)
 {
-    m_screen->resetColor(c);
+    emit sendData(QByteArray(s, int(len)));
 }
 
-void QVteImpl::defineColor(int c, const wchar_t *s)
+void QVteImpl::ttyWrite(const char *s)
 {
-    if(s != nullptr && s[0] == L'?' && s[1] == 0) {
-        if(m_colorSchema && c >= 0 && c <= 255) {
-            QColor clr = m_colorSchema->index(c);
+    emit sendData(QByteArray(s));
+}
+
+void QVteImpl::handleOsc4(const QString &payload)
+{
+    if(!m_colorSchema) {
+        return;
+    }
+    const QStringList parts = payload.split(QLatin1Char(';'));
+    for(int i = 0; i + 1 < parts.size(); i += 2) {
+        bool ok = false;
+        int idx = parts.at(i).toInt(&ok);
+        if(!ok || idx < 0 || idx > 255) {
+            continue;
+        }
+        const QString &spec = parts.at(i + 1);
+        if(spec == QLatin1String("?")) {
+            QColor clr = m_colorSchema->index(idx);
             if(clr.isValid()) {
                 char buf[64] = {0};
                 int cnt = snprintf(buf, sizeof(buf), "\033]4;%d;rgb:%02x%02x/%02x%02x/%02x%02x\033\\",
-                                   c, clr.red(), clr.red(), clr.green(), clr.green(), clr.blue(), clr.blue());
+                                   idx, clr.red(), clr.red(), clr.green(), clr.green(), clr.blue(), clr.blue());
                 if(cnt > 0 && cnt < int(sizeof(buf))) {
-                    ttyWrite(buf);
+                    ttyWrite(buf, size_t(cnt));
                 }
             }
         }
-        return;
     }
-    m_screen->defineColor(c, s);
 }
 
-void QVteImpl::queryDynamicColor(int osc, const wchar_t *arg)
+void QVteImpl::handleOscDynamicColor(int osc, const QString &payload)
 {
-    if(arg == nullptr || !m_colorSchema) {
+    if(!m_colorSchema) {
         return;
     }
     // Support both single query (\033]10;?\007) and chained queries (\033]10;?;?\007 -> OSC 10, 11, 12).
-    const QStringList parts = QString::fromWCharArray(arg).split(QLatin1Char(';'));
+    const QStringList parts = payload.split(QLatin1Char(';'));
     for(int i = 0; i < parts.size(); ++i) {
         int curOsc = osc + i;
         if(curOsc < 10 || curOsc > 12) {
@@ -298,7 +931,7 @@ void QVteImpl::queryDynamicColor(int osc, const wchar_t *arg)
         int cnt = snprintf(buf, sizeof(buf), "\033]%d;rgb:%02x%02x/%02x%02x/%02x%02x\033\\",
                            curOsc, clr.red(), clr.red(), clr.green(), clr.green(), clr.blue(), clr.blue());
         if(cnt > 0 && cnt < int(sizeof(buf))) {
-            ttyWrite(buf);
+            ttyWrite(buf, size_t(cnt));
         }
     }
 }
@@ -320,259 +953,24 @@ void QVteImpl::queryColorScheme()
     }
 }
 
-void QVteImpl::defineCharset(int n, TermCharset cs)
+void QVteImpl::applyClipboard(const QByteArray &utf8Data)
 {
-    m_screen->defineCharset(n, cs);
-}
-
-void QVteImpl::selectCharset(int n)
-{
-    m_screen->selectCharset(n);
-}
-
-void QVteImpl::showCursor(const TermCursor &tc)
-{
-    m_screen->showCursor(tc);
-}
-
-void QVteImpl::hideCursor(const TermCursor &tc)
-{
-    m_screen->hideCursor(tc);
-}
-
-void QVteImpl::clearTabs()
-{
-    m_cmdScreen->clearTabs();
-    m_appScreen->clearTabs();
-}
-
-void QVteImpl::setTab(int x)
-{
-    m_cmdScreen->setTab(x);
-    m_appScreen->setTab(x);
-}
-
-void QVteImpl::resetTab(int x)
-{
-    m_cmdScreen->resetTab(x);
-    m_appScreen->resetTab(x);
-}
-
-int QVteImpl::getNextTab(int x, int n)
-{
-    return m_screen->getNextTab(x, n);
-}
-
-int QVteImpl::getCharWidth(wchar_t c, const TermCursor &tc)
-{
-    int cnt = 0;
-    if(tc.graphicCharset()) {
-        c = toGraphicChar(c, tc);
-    }
-    cnt = specialCharactorCount(c);
-    return cnt > 0 ? cnt : countOfChar(c);
-}
-
-void QVteImpl::putReversedQuestionMark(const TermCursor &tc)
-{
-    m_screen->putReversedQuestionMark(tc);
-}
-
-void QVteImpl::putChar(wchar_t c, int char_width, const TermCursor &tc)
-{
-    //qDebug() << "putChar" << QChar(c) << char_width << cursor.x << cursor.y;
-    if(tc.graphicCharset()) {
-        c = toGraphicChar(c, tc);
-        //qDebug() << "putChar" << QChar(c) << char_width << tc.x << tc.y;
-    }
-    //if(c == 65533) {
-        //qDebug() << "putChar" << QChar(c) << char_width << tc.x << tc.y;
-    //}
-    m_screen->putChar(c, char_width, tc);
-    m_flags |= UF_Normal;
-}
-
-bool QVteImpl::requestWidth(int width)
-{
-    return false;
-}
-
-void QVteImpl::clearRegion(int x1, int y1, int x2, int y2, const TermCursor &tc)
-{
-    m_screen->clearRegion(x1, y1, x2, y2, tc);
-    m_flags |= UF_Normal;
-}
-
-void QVteImpl::insertChars(int x, int n, const TermCursor &tc)
-{
-    m_screen->insertChars(x, n, tc);
-    m_flags |= UF_Normal;
-}
-
-void QVteImpl::deleteChars(int x, int n, const TermCursor &tc)
-{
-    m_screen->deleteChars(x, n, tc);
-    m_flags |= UF_Normal;
-}
-
-void QVteImpl::scrollUp(int y1, int y2, int n)
-{
-    m_screen->scrollUp(y1, y2, n);
-    m_flags |= UF_FullScreen;
-}
-
-void QVteImpl::scrollDown(int y1, int y2, int n)
-{
-    m_screen->scrollDown(y1, y2, n);    
-    m_flags |= UF_FullScreen;
-}
-
-void QVteImpl::bell()
-{
-    //qDebug() << "bell";
-    QApplication::beep();
-}
-
-void QVteImpl::setLineTextSize(int y, TermTextSize t)
-{
-    m_screen->setLineTextSize(y, t);
-}
-
-void QVteImpl::ttyWrite(const char *s)
-{
-    emit sendData(s);
-}
-
-void QVteImpl::setWindowTitle(const wchar_t *title)
-{
-    QString tmp = QString::fromWCharArray(title);
-    emit titleChanged(tmp);
-}
-
-void QVteImpl::setClipboard(const wchar_t *data)
-{
-    if(data == nullptr) {
-        return;
-    }
-    QString raw = QString::fromWCharArray(data).trimmed();
-    if(raw.isEmpty() || raw == QLatin1String("?")) {
-        return;
-    }
-    QByteArray compact;
-    compact.reserve(raw.size());
-    for(int i = 0; i < raw.size(); ++i) {
-        QChar ch = raw.at(i);
-        if(!ch.isSpace()) {
-            compact.append(ch.toLatin1());
-        }
-    }
-    if(compact.isEmpty()) {
-        return;
-    }
-    QByteArray::FromBase64Result res = QByteArray::fromBase64Encoding(
-        compact, QByteArray::Base64Encoding | QByteArray::AbortOnBase64DecodingErrors);
-    if(res.decodingStatus != QByteArray::Base64DecodingStatus::Ok) {
-        return;
-    }
-    QString text = QString::fromUtf8(res.decoded);
+    QString text = QString::fromUtf8(utf8Data);
     if(QClipboard *clip = QGuiApplication::clipboard()) {
         clip->setText(text);
     }
 }
 
-void QVteImpl::flagLockKeyboard(bool state)
+void QVteImpl::syncScreenCursorFromVTerm()
 {
-    qDebug() << "flagLockKeyboard" << state;
-}
-
-void QVteImpl::flagApplicationScreen(bool state)
-{
-    if(state) {
-        m_appScreen->clearAll();
-        m_screen = m_appScreen;
-    }else {
-        m_screen = m_cmdScreen;
+    if(!m_state || !m_screen) {
+        return;
     }
-    m_flags |= UF_FullScreen;
-    emit screenChanged();
-   // qDebug() << "flag_application_keypad(state:" << state << ")";
-}
-
-void QVteImpl::flagApplicationKeypad(bool state)
-{
-    //qDebug() << "flag_application_keypad(state:" << state << ")";
-}
-
-void QVteImpl::flagCursorVisible(bool state)
-{
-    m_screen->flagCursorVisible(state);
-}
-
-void QVteImpl::flagSoftScroll(bool state)
-{
-    qDebug() << "flag_cursor_visible(state:" << state << ")";
-}
-
-void QVteImpl::flagScreenReversed(bool state)
-{
-    qDebug() << "flag_screen_reversed(state:" << state << ")";
-    m_screen->flagScreenReversed(state);
-    m_flags |= UF_FullScreen;
-}
-
-void QVteImpl::saveCursor(const TermCursor &cursor)
-{
-    m_screen->saveCursor(cursor);
-}
-
-TermCursor QVteImpl::restoreCursor() const
-{
-    return m_screen->restoreCursor();
-}
-
-void QVteImpl::updateCursor(const TermCursor &cursor)
-{
-    m_screen->updateCursor(cursor);
-}
-
-TermCursor QVteImpl::cursorNow() const
-{
-    return m_screen->cursorNow();
-}
-
-int QVteImpl::graphicCount(wchar_t c)
-{
-    if(m_graphicCount.isEmpty()) {
-        QFontMetricsF fm(m_font);
-        int fw = fm.width("W");
-        for(int i = 0; i < graphic_size; i++) {
-            int ch = vt100_graphic[i];
-            qreal w = fm.width(ch);
-            int cnt = qRound(w / fw);
-            m_graphicCount.insert(ch, cnt);
-            //qDebug() << ch << cnt;
-        }
-    }
-    return m_graphicCount.value(c, -1);
-}
-
-int QVteImpl::specialCharactorCount(wchar_t c)
-{
-    if(m_box.isEmpty()) {
-        for(int i = 0; i < graphic_size; i++) {
-            m_box.insert(vt100_graphic[i], 1);
-        }
-        // Box drawing (U+2500..U+257F), block elements (U+2580..U+259F), and
-        // legacy computing symbols (U+1FB00..U+1FBFF) occupy 1 terminal cell
-        // regardless of fallback CJK font glyph metrics.
-        for(int i = 0x2500; i <= 0x259F; i++) {
-            m_box.insert(i, 1);
-        }
-#if defined(WCHAR_MAX) && WCHAR_MAX > 0xFFFF
-        for(int i = 0x1FB00; i <= 0x1FBFF; i++) {
-            m_box.insert(i, 1);
-        }
-#endif
-    }
-    return m_box.value(c, 0);
+    VTermPos pos = {0, 0};
+    vterm_state_get_cursorpos(m_state, &pos);
+    TermCursor tc = m_screen->cursorNow();
+    tc.x = qBound(0, pos.col, qMax(0, m_cols - 1));
+    tc.y = qBound(0, pos.row, qMax(0, m_rows - 1));
+    tc.cs = TermCursor::CS_Normal;
+    m_screen->updateCursor(tc);
 }

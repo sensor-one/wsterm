@@ -593,7 +593,10 @@ void QWoTermWidget::resetProperty(QVariantMap mdata, bool force)
     QString keyboard = mdata.value("keyTranslator", DEFAULT_KEY_TRANSLATOR).toString();
     m_term->setKeyTranslatorByName(keyboard);
 
-    QString bsMode = mdata.value("backspaceMode", "bs").toString();
+    const QString defaultBsMode = (m_ttype == ETTLocalShell) ? QStringLiteral("del") : QStringLiteral("bs");
+    const QString defaultDelMode = (m_ttype == ETTLocalShell) ? QStringLiteral("vt220") : QStringLiteral("del");
+
+    QString bsMode = mdata.value("backspaceMode", defaultBsMode).toString();
     if(bsMode == "del") {
         m_term->setBackspaceMode(QKxTermItem::EBM_AsciiDel);
     }else if(bsMode == "bs") {
@@ -604,7 +607,7 @@ void QWoTermWidget::resetProperty(QVariantMap mdata, bool force)
         m_term->setBackspaceMode(QKxTermItem::EBM_Keytab);
     }
 
-    QString delMode = mdata.value("deleteMode", "del").toString();
+    QString delMode = mdata.value("deleteMode", defaultDelMode).toString();
     if(delMode == "vt220") {
         m_term->setDeleteMode(QKxTermItem::EDM_Vt220);
     }else if(delMode == "del") {

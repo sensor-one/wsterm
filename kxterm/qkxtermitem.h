@@ -437,7 +437,7 @@ private:
     QPointer<QTimer> m_rclickPasteTimer;
     bool m_rclickDoubleConsumed;
     bool m_tuiRClickAsAppMenu;
-    QHash<quint32, qreal> m_glyphWidthCache;
+    QHash<quint64, qreal> m_glyphWidthCache;
 };
 
 #endif // QTERM_H

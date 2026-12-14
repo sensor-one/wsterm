@@ -1128,7 +1128,17 @@ void QKxTermItem::pastePlainText(const QString &txt)
         }else{
             QTextCodec *m_codec = m_vte->getTextCodec();
             QByteArray buf = m_codec->fromUnicode(txt);
-            handleSendData(buf);
+            if(m_vte->bracketedPaste()) {
+                buf.replace("\033[201~", "");
+                QByteArray wrapped;
+                wrapped.reserve(buf.size() + 12);
+                wrapped.append("\033[200~");
+                wrapped.append(buf);
+                wrapped.append("\033[201~");
+                handleSendData(wrapped);
+            }else{
+                handleSendData(buf);
+            }
         }
     }
 }
@@ -1620,12 +1630,18 @@ void QKxTermItem::focusInEvent(QFocusEvent *ev)
     m_focus = true;
     ev->accept();
     m_ptDraged = m_ptClicked = QPoint(-1, -1);
+    if(m_vte && m_vte->focusReporting()) {
+        handleSendData(QByteArray("\033[I"));
+    }
 }
 
 void QKxTermItem::focusOutEvent(QFocusEvent *ev)
 {
     m_focus = false;
     m_ptDraged = m_ptClicked = QPoint(-1, -1);
+    if(m_vte && m_vte->focusReporting()) {
+        handleSendData(QByteArray("\033[O"));
+    }
 }
 
 void QKxTermItem::resizeEvent(QResizeEvent *ev)
@@ -2496,8 +2512,10 @@ void QKxTermItem::drawLine(QPainter *p, int row,  const TermLine &line)
             iter++;
             continue;
         }
-        bool isAsciiRun = (iter->c >= 0x20 && iter->c <= 0x7E && cnt == 1);
-        out.append(QChar(iter->c));
+        char32_t singleCodepoint = iter->c;
+        bool hasExtra = !iter->extra.isEmpty();
+        bool isAsciiRun = (iter->c >= 0x20 && iter->c <= 0x7E && cnt == 1 && !hasExtra);
+        iter->appendTo(out);
         bool bCursor = false;
         if(col == line.xcur && !m_readOnly) {
             iter++;
@@ -2505,10 +2523,10 @@ void QKxTermItem::drawLine(QPainter *p, int row,  const TermLine &line)
         }else if(isAsciiRun){
             for(iter++; iter != line.cs.end(); iter++){
                 if(!attr.equal(iter->attr) || iter->count != 1 || graphic != iter->graphic
-                   || col + cnt == line.xcur || iter->c < 0x20 || iter->c > 0x7E) {
+                   || col + cnt == line.xcur || iter->c < 0x20 || iter->c > 0x7E || !iter->extra.isEmpty()) {
                     break;
                 }
-                out.append(QChar(iter->c));
+                iter->appendTo(out);
                 cnt += iter->count;
             }
         }else{
@@ -2602,6 +2620,9 @@ void QKxTermItem::drawLine(QPainter *p, int row,  const TermLine &line)
         if(attr.flags & TermAttributes::AF_Overline) {
             ft.setOverline(true);
         }
+        if(attr.flags & TermAttributes::AF_Strike) {
+            ft.setStrikeOut(true);
+        }
         p->setFont(ft);
         if(bCursor) {
             p->setPen(reverse ? bg : fg);
@@ -2609,21 +2630,26 @@ void QKxTermItem::drawLine(QPainter *p, int row,  const TermLine &line)
             p->setPen(fg);
         }
 
-        if(!isAsciiRun && out.length() == 1) {
-            quint32 styleMask = ((attr.flags & TermAttributes::AF_Bold) ? 1u : 0u)
-                              | ((attr.flags & TermAttributes::AF_Italic) ? 2u : 0u);
-            quint32 cacheKey = (styleMask << 16) | quint32(out.at(0).unicode());
+        if(!isAsciiRun && !out.isEmpty()) {
             qreal glyphW = 0.0;
-            auto itW = m_glyphWidthCache.constFind(cacheKey);
-            if(itW != m_glyphWidthCache.constEnd()) {
-                glyphW = itW.value();
+            if(!hasExtra) {
+                quint64 styleMask = ((attr.flags & TermAttributes::AF_Bold) ? 1ULL : 0ULL)
+                                  | ((attr.flags & TermAttributes::AF_Italic) ? 2ULL : 0ULL);
+                quint64 cacheKey = (styleMask << 32) | quint64(singleCodepoint);
+                auto itW = m_glyphWidthCache.constFind(cacheKey);
+                if(itW != m_glyphWidthCache.constEnd()) {
+                    glyphW = itW.value();
+                }else{
+                    QFontMetricsF fm(ft);
+                    glyphW = fm.horizontalAdvance(out);
+                    if(m_glyphWidthCache.size() > 8192) {
+                        m_glyphWidthCache.clear();
+                    }
+                    m_glyphWidthCache.insert(cacheKey, glyphW);
+                }
             }else{
                 QFontMetricsF fm(ft);
-                glyphW = fm.horizontalAdvance(out.at(0));
-                if(m_glyphWidthCache.size() > 8192) {
-                    m_glyphWidthCache.clear();
-                }
-                m_glyphWidthCache.insert(cacheKey, glyphW);
+                glyphW = fm.horizontalAdvance(out);
             }
             qreal targetW = qreal(m_fontWidth * cnt);
             if(glyphW > targetW + 0.5 && targetW > 0.0) {

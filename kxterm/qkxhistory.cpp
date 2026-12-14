@@ -111,9 +111,9 @@ int QKxHistoryFile::append(const TermLine &line)
     }
     QString out;
     for(int i = 0; i < line.cs.length(); i++) {
-        TermChar c = line.cs.at(i);
-        if(c.count > 0) {
-            out.append(QChar(c.c));
+        const TermChar &c = line.cs.at(i);
+        if(c.count > 0 && c.c != 0) {
+            c.appendTo(out);
         }
     }
     int i = 0;

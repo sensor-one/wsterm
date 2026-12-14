@@ -68,6 +68,12 @@ protected:
     virtual int getNextTab(int x, int n);
     virtual void putReversedQuestionMark(const TermCursor& tc);
     virtual void putChar(wchar_t c, int char_width, const TermCursor& tc);
+    void putGlyph(int row, int col, char32_t c, const QString &extra, int width,
+                  const TermAttributes &attr, bool continuation, TermTextSize textSize);
+    void eraseRect(int startRow, int endRow, int startCol, int endCol, const TermAttributes &attr);
+    void moveRect(int destStartRow, int destEndRow, int destStartCol, int destEndCol,
+                  int srcStartRow, int srcStartCol);
+    void setLineInfo(int row, bool continuation, TermTextSize textSize);
     virtual void clearRegion(int x1, int y1, int x2, int y2, const TermCursor& tc);
     virtual void insertChars(int x, int n, const TermCursor& tc);
     virtual void deleteChars(int x, int n, const TermCursor& tc);
@@ -84,6 +90,7 @@ private:
     void outputToHistoryFile(const TermLine& line);
 private:
     friend class QVteImpl;
+    friend struct LibVTermBridge;
     QPointer<QKxHistory> m_history;
     QPointer<QKxHistory> m_historyFile;
     QVector<TermLine> m_image;

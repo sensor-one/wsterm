@@ -17,6 +17,7 @@
 #include <QtGlobal>
 #include <QVector>
 #include <QPoint>
+#include <QString>
 
 #if USE_FONT_DATABASE_SYSTEM_FONT
 //QFont ft = QFontDatabase::systemFont(QFontDatabase::FixedFont);
@@ -106,7 +107,8 @@ struct TermAttributes {
         AF_HalfBright = (1 <<  4),
         AF_Italic     = (1 <<  5),
         AF_Invisible  = (1 <<  6),
-        AF_Overline   = (1 <<  7)
+        AF_Overline   = (1 <<  7),
+        AF_Strike     = (1 <<  8)
     };
 
     TermAttributes() { reset(); }
@@ -207,13 +209,35 @@ enum TermFlags {
 
 typedef struct TermChar {
     TermAttributes attr;
-    wchar_t c;
+    char32_t c;
+    QString extra;
     bool wrap;
     bool graphic;
     int count;
 
     TermChar() {
         reset();
+    }
+
+    inline void appendTo(QString &out) const {
+        if (c == 0) {
+            return;
+        }
+        if (c <= 0xFFFF) {
+            out.append(QChar(ushort(c)));
+        } else {
+            uint ucs4 = uint(c);
+            out.append(QString::fromUcs4(&ucs4, 1));
+        }
+        if (!extra.isEmpty()) {
+            out.append(extra);
+        }
+    }
+
+    inline QString toQString() const {
+        QString s;
+        appendTo(s);
+        return s;
     }
 
     inline TermColor color() const {
@@ -264,12 +288,17 @@ typedef struct TermChar {
         return attr.flags & TermAttributes::AF_Underline;
     }
 
+    inline bool isStrike() const {
+        return attr.flags & TermAttributes::AF_Strike;
+    }
+
     inline bool equal(const TermChar& o) {
-        return c == o.c && graphic == o.graphic && attr.equal(o.attr);
+        return c == o.c && extra == o.extra && graphic == o.graphic && attr.equal(o.attr);
     }
 
     void reset() {
         c = 32;
+        extra.clear();
         count = 1;
         wrap = false;
         graphic = false;

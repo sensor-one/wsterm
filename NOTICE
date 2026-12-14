@@ -28,5 +28,6 @@ FOSTerm builds upon and links with open-source libraries including, but not limi
   - FreeRDP (Apache License 2.0)
   - SQLite & SQLiteCpp (Public Domain / MIT)
   - WinPTY & PtyQt (MIT)
+  - libvterm v0.3.3 (MIT, Copyright Paul Evans & Neovim contributors; see kxterm/libvterm/LICENSE)
   - libtelnet (Public Domain)
   - zlib, libjpeg-turbo, libyuv, OpenH264, Opus, PortAudio

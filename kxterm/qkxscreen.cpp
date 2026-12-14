@@ -115,7 +115,7 @@ void QKxScreen::resize(int row, int column)
     }
 
     auto isBlankCell = [](const TermChar &tc) -> bool {
-        return tc.c == 32 && tc.count == 1 && !tc.graphic
+        return tc.c == 32 && tc.extra.isEmpty() && tc.count == 1 && !tc.graphic
                && tc.attr.flags == 0 && tc.attr.fg.isDefault() && tc.attr.bg.isDefault();
     };
     auto hasVisibleContent = [&](const TermLine &line) -> bool {
@@ -619,6 +619,190 @@ void QKxScreen::putChar(wchar_t c, int char_width, const TermCursor &tc)
         tmp.count = 0;
         tmp.attr.reset();
         line.cs[tc.x+1] = tmp;
+    }
+}
+
+void QKxScreen::putGlyph(int row, int col, char32_t c, const QString &extra, int width,
+                         const TermAttributes &attr, bool continuation, TermTextSize textSize)
+{
+    if(row < 0 || col < 0 || row >= m_rows || col >= m_columns) {
+        return;
+    }
+    if(width < 1) {
+        width = 1;
+    }else if(width > 2) {
+        width = 2;
+    }
+    if(col + width > m_columns) {
+        width = m_columns - col;
+    }
+    if(m_image.length() <= row) {
+        m_image.resize(row + 1);
+    }
+    TermLine &line = m_image[row];
+    line.t = textSize;
+    if(line.cs.length() < col + width) {
+        line.cs.resize(col + width);
+    }
+
+    // If overwriting the trailing placeholder of a previous wide character, blank its leading cell.
+    if(col > 0 && line.cs.at(col).count == 0) {
+        TermChar &lead = line.cs[col - 1];
+        bool keepWrap = (col - 1 == 0) ? lead.wrap : false;
+        lead.reset();
+        lead.wrap = keepWrap;
+    }
+    // If overwriting the leading cell of an existing wide character with a narrower glyph, clear its trailing cell.
+    if(col + width < line.cs.length() && line.cs.at(col + width).count == 0) {
+        line.cs[col + width].reset();
+    }
+
+    bool firstColWrap = (col == 0) ? continuation : false;
+    TermChar tmp;
+    tmp.c = c;
+    tmp.extra = extra;
+    tmp.wrap = firstColWrap;
+    tmp.count = width;
+    tmp.attr = attr;
+    tmp.graphic = false;
+    line.cs[col] = tmp;
+    if(width == 2 && col + 1 < line.cs.length()) {
+        TermChar pad;
+        pad.c = 0;
+        pad.extra.clear();
+        pad.wrap = false;
+        pad.count = 0;
+        pad.attr.reset();
+        pad.graphic = false;
+        line.cs[col + 1] = pad;
+    }
+}
+
+void QKxScreen::eraseRect(int startRow, int endRow, int startCol, int endCol, const TermAttributes &attr)
+{
+    startRow = qBound(0, startRow, m_rows);
+    endRow = qBound(0, endRow, m_rows);
+    startCol = qBound(0, startCol, m_columns);
+    endCol = qBound(0, endCol, m_columns);
+    if(startRow >= endRow || startCol >= endCol) {
+        return;
+    }
+    const bool defaultAttrs = (attr.flags == 0 && attr.fg.isDefault() && attr.bg.isDefault());
+    if(!defaultAttrs && m_image.length() < endRow) {
+        m_image.resize(endRow);
+    }
+    for(int y = startRow; y < endRow; ++y) {
+        if(y >= m_image.length()) {
+            if(defaultAttrs) {
+                continue;
+            }
+            m_image.resize(y + 1);
+        }
+        TermLine &line = m_image[y];
+        if(defaultAttrs && endCol >= m_columns) {
+            if(startCol <= 0) {
+                line.cs.clear();
+            }else if(line.cs.length() > startCol) {
+                if(line.cs.at(startCol).count == 0 && startCol > 0) {
+                    bool keepWrap = (startCol - 1 == 0) ? line.cs.at(0).wrap : false;
+                    line.cs[startCol - 1].reset();
+                    line.cs[startCol - 1].wrap = keepWrap;
+                }
+                line.cs.resize(startCol);
+            }
+            continue;
+        }
+        if(line.cs.length() < endCol) {
+            if(defaultAttrs && startCol >= line.cs.length()) {
+                continue;
+            }
+            line.cs.resize(endCol);
+        }
+        if(startCol > 0 && startCol < line.cs.length() && line.cs.at(startCol).count == 0) {
+            bool keepWrap = (startCol - 1 == 0) ? line.cs.at(0).wrap : false;
+            line.cs[startCol - 1].reset();
+            line.cs[startCol - 1].wrap = keepWrap;
+        }
+        if(endCol < line.cs.length() && line.cs.at(endCol).count == 0) {
+            line.cs[endCol].reset();
+        }
+        for(int x = startCol; x < endCol; ++x) {
+            bool keepWrap = (x == 0 && startCol > 0) ? line.cs.at(0).wrap : false;
+            line.cs[x].reset();
+            line.cs[x].wrap = keepWrap;
+            line.cs[x].attr = attr;
+        }
+    }
+}
+
+void QKxScreen::moveRect(int destStartRow, int destEndRow, int destStartCol, int destEndCol,
+                         int srcStartRow, int srcStartCol)
+{
+    int height = destEndRow - destStartRow;
+    int width = destEndCol - destStartCol;
+    if(height <= 0 || width <= 0) {
+        return;
+    }
+    int maxRow = qMax(destEndRow, srcStartRow + height);
+    if(maxRow > m_rows) {
+        maxRow = m_rows;
+    }
+    if(m_image.length() < maxRow) {
+        m_image.resize(maxRow);
+    }
+
+    int rowStart = (destStartRow <= srcStartRow) ? 0 : height - 1;
+    int rowStep  = (destStartRow <= srcStartRow) ? 1 : -1;
+    int colStart = (destStartCol <= srcStartCol) ? 0 : width - 1;
+    int colStep  = (destStartCol <= srcStartCol) ? 1 : -1;
+
+    for(int r = 0; r < height; ++r) {
+        int dr = destStartRow + rowStart + r * rowStep;
+        int sr = srcStartRow + rowStart + r * rowStep;
+        if(dr < 0 || dr >= m_rows || sr < 0 || sr >= m_rows) {
+            continue;
+        }
+        TermLine &dstLine = m_image[dr];
+        const TermLine &srcLine = m_image.at(sr);
+        if(destStartCol == 0 && srcStartCol == 0 && width >= m_columns) {
+            dstLine = srcLine;
+            continue;
+        }
+        if(dstLine.cs.length() < destEndCol) {
+            dstLine.cs.resize(destEndCol);
+        }
+        for(int c = 0; c < width; ++c) {
+            int dc = destStartCol + colStart + c * colStep;
+            int sc = srcStartCol + colStart + c * colStep;
+            if(dc < 0 || dc >= m_columns) {
+                continue;
+            }
+            if(sc >= 0 && sc < srcLine.cs.length()) {
+                dstLine.cs[dc] = srcLine.cs.at(sc);
+                if(dc != 0) {
+                    dstLine.cs[dc].wrap = false;
+                }
+            }else{
+                dstLine.cs[dc].reset();
+            }
+        }
+    }
+}
+
+void QKxScreen::setLineInfo(int row, bool continuation, TermTextSize textSize)
+{
+    if(row < 0 || row >= m_rows) {
+        return;
+    }
+    if(m_image.length() <= row) {
+        if(!continuation && textSize == TS_Normal) {
+            return;
+        }
+        m_image.resize(row + 1);
+    }
+    m_image[row].t = textSize;
+    if(!m_image[row].cs.isEmpty()) {
+        m_image[row].cs[0].wrap = continuation;
     }
 }
 

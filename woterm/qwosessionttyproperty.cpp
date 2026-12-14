@@ -620,8 +620,10 @@ void QWoSessionTTYProperty::setCustom(const QVariantMap &_mdata)
             reloadKeytabsLater(name);
         }
     }
-    setComboByData(m_comboBackspace, mdata.value("backspaceMode", "bs").toString());
-    setComboByData(m_comboDelete, mdata.value("deleteMode", "del").toString());
+    const QString defaultBs = (m_ttyType == ETTY_LocalShell) ? QStringLiteral("del") : QStringLiteral("bs");
+    const QString defaultDel = (m_ttyType == ETTY_LocalShell) ? QStringLiteral("vt220") : QStringLiteral("del");
+    setComboByData(m_comboBackspace, mdata.value("backspaceMode", defaultBs).toString());
+    setComboByData(m_comboDelete, mdata.value("deleteMode", defaultDel).toString());
     updateMappedKeyHint();
 }
 
@@ -1267,8 +1269,10 @@ void QWoSessionTTYProperty::initDefault()
             reloadKeytabsLater(name);
         }
     }
-    setComboByData(m_comboBackspace, mdata.value("backspaceMode", "bs").toString());
-    setComboByData(m_comboDelete, mdata.value("deleteMode", "del").toString());
+    const QString defaultBs = (m_ttyType == ETTY_LocalShell) ? QStringLiteral("del") : QStringLiteral("bs");
+    const QString defaultDel = (m_ttyType == ETTY_LocalShell) ? QStringLiteral("vt220") : QStringLiteral("del");
+    setComboByData(m_comboBackspace, mdata.value("backspaceMode", defaultBs).toString());
+    setComboByData(m_comboDelete, mdata.value("deleteMode", defaultDel).toString());
     updateMappedKeyHint();
 }
 

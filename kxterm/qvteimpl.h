@@ -14,18 +14,21 @@
 
 #include <QObject>
 #include <QPointer>
-#include <QHash>
 #include <QFont>
-#include <QMap>
+#include <QByteArray>
 
-#include "qvte.h"
+#include "qvtedef.h"
 
 class QTextCodec;
 class QKxScreen;
 class QKxHistory;
 class QKxColorSchema;
+class QTimer;
 
-class QVteImpl : public QObject, public QVte
+struct VTerm;
+struct VTermState;
+
+class QVteImpl : public QObject
 {
     Q_OBJECT
 private:
@@ -46,6 +49,13 @@ public:
 
     void process(const QByteArray& data);
     void unicodeProcess(const QString& data);
+    void resize(int rows, int cols);
+    void reset();
+    unsigned int states();
+    bool isAnsiMode() const;
+    bool bracketedPaste() const;
+    bool focusReporting() const;
+
     QKxScreen *screen();
     bool appMode();
 
@@ -67,60 +77,45 @@ signals:
     void contentChanged(bool full);
     void titleChanged(const QString& title);
 private:
-    virtual void screenResize(int rows, int cols);
-    virtual void resetColor(int c);
-    virtual void defineColor(int c, const wchar_t *s);
-    virtual void queryDynamicColor(int osc, const wchar_t *arg);
-    virtual void queryColorScheme();
-    virtual void defineCharset(int n, TermCharset cs);
-    virtual void selectCharset(int n);
-    virtual void showCursor(const TermCursor& tc);
-    virtual void hideCursor(const TermCursor& tc);
-    virtual void clearTabs();
-    virtual void setTab(int x);
-    virtual void resetTab(int x);
-    virtual int getNextTab(int x, int n);
-    virtual int getCharWidth(wchar_t c, const TermCursor& tc);
-    virtual void putReversedQuestionMark(const TermCursor& tc);
-    virtual void putChar(wchar_t c, int char_width, const TermCursor& tc);
-    virtual bool requestWidth(int width);
-    virtual void clearRegion(int x1, int y1, int x2, int y2, const TermCursor& tc);
-    virtual void insertChars(int x, int n, const TermCursor& tc);
-    virtual void deleteChars(int x, int n, const TermCursor& tc);
-    virtual void scrollUp(int y1, int y2, int n);
-    virtual void scrollDown(int y1, int y2, int n);
-    virtual void bell();
-    virtual void setLineTextSize(int y, TermTextSize t);
-    virtual void ttyWrite(const char *s);
-    virtual void setWindowTitle(const wchar_t *title);
-    virtual void setClipboard(const wchar_t *data);
-    virtual void flagLockKeyboard(bool state);
-    virtual void flagApplicationScreen(bool state);
-    virtual void flagApplicationKeypad(bool state);
-    virtual void flagCursorVisible(bool state);
-    virtual void flagSoftScroll(bool state);
-    virtual void flagScreenReversed(bool state);
-    virtual void saveCursor(const TermCursor& cursor);
-    virtual TermCursor restoreCursor() const;
-    virtual void updateCursor(const TermCursor& cursor);
-    virtual TermCursor cursorNow() const;
+    void initVTerm();
+    void flushContentChanged();
+    bool isUtf8Codec() const;
+    void ttyWrite(const char *s, size_t len);
+    void ttyWrite(const char *s);
+    void handleOsc4(const QString &payload);
+    void handleOscDynamicColor(int osc, const QString &payload);
+    void queryColorScheme();
+    void applyClipboard(const QByteArray &utf8Data);
+    void syncScreenCursorFromVTerm();
+
+    // libvterm static callback bridges
+    static void cbOutput(const char *s, size_t len, void *user);
+    friend struct LibVTermBridge;
 private:
-    int graphicCount(wchar_t c);
-    int specialCharactorCount(wchar_t c);
-private:
-    QMap<int, int> m_graphicCount;
-    QHash<int, int> m_box;
     QTextCodec *m_codec;
 
     QPointer<QKxScreen> m_cmdScreen;
     QPointer<QKxScreen> m_appScreen;
     QPointer<QKxScreen> m_screen;
     QPointer<QKxColorSchema> m_colorSchema;
+    QTimer *m_syncTimer;
+
+    VTerm *m_vt;
+    VTermState *m_state;
+    int m_rows;
+    int m_cols;
+    TermAttributes m_penAttrs;
+    bool m_syncOutput;
 
     QFont m_font;
     QString m_code;
-    UpdateFlags m_flags;    
+    UpdateFlags m_flags;
     QByteArray m_bufLeft;
+    QByteArray m_titleBuf;
+    QByteArray m_oscBuf;
+    QByteArray m_clipBuf;
+    bool m_clipOverflow;
+    char m_selBuf[4096];
 };
 
 #endif // QVTEIMPL_H

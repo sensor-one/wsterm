@@ -246,7 +246,7 @@ QString QKxView::plainText(const QPoint &start, const QPoint &end, SelectionMode
         for(int x = 0; x < line.cs.length(); x++) {
             const TermChar& c = line.cs.at(x);            
             if(x >= pt1.x() && x <= pt2.x() && c.c != 0) {
-                out.append(c.c);
+                c.appendTo(out);
             }            
         }
     }else {
@@ -274,21 +274,21 @@ QString QKxView::plainText(const QPoint &start, const QPoint &end, SelectionMode
                 for(int x = 0; x < line.cs.length(); x++) {
                     const TermChar& c = line.cs.at(x);                    
                     if(x >= pt1.x() && c.c != 0) {
-                        out.append(c.c);
+                        c.appendTo(out);
                     }
                 }
             }else if(y == pt2.y()) {
                 for(int x = 0; x < line.cs.length(); x++) {
                     const TermChar& c = line.cs.at(x);                    
                     if(x <= pt2.x() && c.c != 0) {
-                        out.append(c.c);
+                        c.appendTo(out);
                     }
                 }
             }else {
                 for(int x = 0; x < line.cs.length(); x++) {
                     const TermChar& c = line.cs.at(x);
                     if(c.c != 0){
-                        out.append(c.c);
+                        c.appendTo(out);
                     }
                 }
             }
@@ -652,8 +652,12 @@ void QKxView::markSelection(QList<TermLine> &img, int y, int rows, int cols, Sel
     }
 }
 
-QChar QKxView::typeCheck(QChar c)
+QChar QKxView::typeCheck(char32_t uc)
 {
+    if(uc > 0xFFFF) {
+        return QChar(0xFFFD);
+    }
+    QChar c = QChar(static_cast<ushort>(uc));
     if(c.isSpace()) {
         return QChar::Space;
     }
@@ -671,33 +675,31 @@ bool QKxView::lineText(int y, QString& out, QList<QPoint> &pos, bool forward)
         out.clear();
         return false;
     }
+    auto appendCell = [&](const TermChar &c, int x, int row) {
+        if(c.c != 0) {
+            int before = out.length();
+            c.appendTo(out);
+            int added = out.length() - before;
+            for(int k = 0; k < added; ++k) {
+                pos.append(QPoint(x, row));
+            }
+        }
+    };
     if(!forward){
         if(line.cs.at(0).wrap) {
             const TermLine& prev = lineAt(y-1);
             for(int x = 0; x < prev.cs.length(); x++) {
-                const TermChar& c = prev.cs.at(x);
-                if(c.c != 0) {
-                    pos.append(QPoint(x, y-1));
-                    out.push_back(c.c);
-                }
+                appendCell(prev.cs.at(x), x, y - 1);
             }
         }
     }
     for(int x = 0; x < line.cs.length(); x++) {
-        const TermChar& c = line.cs.at(x);
-        if(c.c != 0) {
-            pos.append(QPoint(x, y));
-            out.push_back(c.c);
-        }
+        appendCell(line.cs.at(x), x, y);
     }
     if(forward) {
         const TermLine& next = lineAt(y+1);
         for(int x = 0; x < next.cs.length(); x++) {
-            const TermChar& c = next.cs.at(x);
-            if(c.c != 0) {
-                pos.append(QPoint(x, y+1));
-                out.push_back(c.c);
-            }
+            appendCell(next.cs.at(x), x, y + 1);
         }
     }
 

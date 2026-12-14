@@ -295,7 +295,7 @@ public:
         if (ssh_channel_open_session(m_channel) != SSH_OK) {
             return false;
         }
-        if(ssh_channel_request_pty_size(m_channel, "xterm", m_colsLast, m_rowsLast) != SSH_OK) {
+        if(ssh_channel_request_pty_size(m_channel, "xterm-256color", m_colsLast, m_rowsLast) != SSH_OK) {
             return false;
         }
         if(!m_cmd){
