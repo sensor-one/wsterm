@@ -1992,12 +1992,17 @@ void QKxTermItem::updateView(QKxTermItem::PaintFlag flags)
 
 void QKxTermItem::updateScrollValue(int val)
 {
-    if(val > m_view->historyLineCount()) {
-        val = m_view->historyLineCount();
+    int vmax = m_view->historyLineCount();
+    if(val < 0) {
+        val = 0;
     }
-    if(val != m_scrollValue) {
+    if(val > vmax) {
+        val = vmax;
+    }
+    if(val != m_scrollValue || vmax != m_scrollMaxValue) {
         m_scrollValue = val;
-        m_autoScrollToEnd = qAbs(m_view->historyLineCount() - val) < 3;
+        m_scrollMaxValue = vmax;
+        m_autoScrollToEnd = qAbs(vmax - val) < 3;
         updateView(PF_Scroll);
 #ifdef MOBILE
         int total = m_view->lineCount();
@@ -2005,7 +2010,7 @@ void QKxTermItem::updateScrollValue(int val)
         qreal pos = qreal(m_scrollValue) / qreal(total);
         emit scrollValueChanged(sz, pos);
 #else
-        emit scrollValueChanged(m_view->historyLineCount(), m_scrollValue);
+        emit scrollValueChanged(vmax, m_scrollValue);
 #endif
     }
 }
@@ -2019,7 +2024,7 @@ void QKxTermItem::updateFontInfo()
     QFontMetrics fm(ft);
     QSize sz = fm.size(TEXT_DRAW_FLAGS, LTR_OVERRIDE_CHAR+QLatin1String(REPCHAR));
     uint cnt = qstrlen(REPCHAR);
-    int w = sz.width() / cnt;
+    int w = qMax(1, qCeil(qreal(sz.width()) / qreal(cnt)));
     int h = sz.height();
     int n = fm.lineWidth();
 
@@ -2059,9 +2064,21 @@ void QKxTermItem::updateFontInfo()
 
 void QKxTermItem::updateTermSize()
 {
-    m_rows = int(height()) / int(m_fontHeight + m_spaceLine + m_lineWidth);
-    m_columns = int(width()) / int(m_fontWidth);
+    int lineHeight = int(m_fontHeight + m_spaceLine + m_lineWidth);
+    int charWidth = int(m_fontWidth);
+    if(lineHeight <= 0 || charWidth <= 0 || width() <= 0 || height() <= 0) {
+        return;
+    }
+    int newRows = qMax(2, int(height()) / lineHeight);
+    int newCols = qMax(10, int(width()) / charWidth);
+    int oldHistory = m_view->historyLineCount();
+    bool wasAtBottom = m_autoScrollToEnd || m_scrollValue < 0 || m_scrollValue >= oldHistory;
+    m_rows = newRows;
+    m_columns = newCols;
     updateTermSize(m_rows, m_columns);
+    int newHistory = m_view->historyLineCount();
+    int targetScroll = wasAtBottom ? newHistory : qBound(0, m_scrollValue + (newHistory - oldHistory), newHistory);
+    updateScrollValue(targetScroll);
     emit termSizeChanged(m_rows, m_columns);
     updateView(PF_FullScreen);
 }

@@ -107,24 +107,24 @@ void QVte::process(const wchar_t *buf, int length)
 
 void QVte::resize(int rows, int cols)
 {
-    if(rows <= 5) {
-        rows = 5;
+    if(rows < 2) {
+        rows = 2;
     }
-    if(cols < 60) {
-        cols = 60;
+    if(cols < 10) {
+        cols = 10;
     }
     this->columns = cols;
     this->rows = rows;
 
     top = 0;
     bottom = rows - 1;
+    updateCursor(cursor);
     screenResize(rows, cols);
     clearTabs();
     for (int x = 8; x < cols; x += 8) {
         setTab(x);
     }
     cursor = cursorNow();
-    cursor.attrs.reset();
 }
 
 void QVte::reset()
@@ -808,10 +808,11 @@ void QVte::sc()
 
 void QVte::setCharPre(int char_width)
 {
-    if (cursor.cs == TermCursor::CS_WrapNext) {
+    if (cursor.cs == TermCursor::CS_WrapNext
+        || (char_width > 1 && cursor.x + char_width > columns && columns >= char_width)) {
         if (hasFlag(flags, TF_DECAWM)) {
             if (NEL()) {
-                moveCursor(0, cursor.y);                
+                moveCursor(0, cursor.y);
             }else{
                 cursor.cs = TermCursor::CS_WrapNext;
             }

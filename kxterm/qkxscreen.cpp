@@ -88,39 +88,343 @@ void QKxScreen::clearScreen()
 
 void QKxScreen::resize(int row, int column)
 {
+    if(row < 1) {
+        row = 1;
+    }
+    if(column < 1) {
+        column = 1;
+    }
     if(m_rows == row && m_columns == column) {
         return;
     }
-    int n = m_image.length() - row;
-    if(n > 0) {
-        for(int i = 0; i < n; i++) {
-            if(!m_image.isEmpty()) {
-                TermLine line = m_image.takeFirst();
-                if(!line.cs.isEmpty()){
+
+    // Alternate screen (no scrollback history, e.g. vim/htop/tmux): do not reflow.
+    if(m_history == nullptr || m_history->maxLine() <= 0) {
+        if(m_image.length() > row) {
+            m_image.resize(row);
+        }
+        m_rows = row;
+        m_columns = column;
+        m_tabs.resize(column);
+        m_cursorNow.x = qBound(0, m_cursorNow.x, column - 1);
+        m_cursorNow.y = qBound(0, m_cursorNow.y, row - 1);
+        m_cursorNow.cs = TermCursor::CS_Normal;
+        m_cursorSave.x = qBound(0, m_cursorSave.x, column - 1);
+        m_cursorSave.y = qBound(0, m_cursorSave.y, row - 1);
+        return;
+    }
+
+    auto isBlankCell = [](const TermChar &tc) -> bool {
+        return tc.c == 32 && tc.count == 1 && !tc.graphic
+               && tc.attr.flags == 0 && tc.attr.fg.isDefault() && tc.attr.bg.isDefault();
+    };
+    auto hasVisibleContent = [&](const TermLine &line) -> bool {
+        for(int i = 0; i < line.cs.length(); ++i) {
+            const TermChar &tc = line.cs.at(i);
+            if(tc.count == 0) {
+                continue;
+            }
+            if(!isBlankCell(tc)) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    // Height-only resize: push/pull lines between m_image and m_history without reflow.
+    if(column == m_columns) {
+        int imgCount = m_image.length();
+        int minKeep = qBound(0, m_cursorNow.y + 1, imgCount);
+        while(imgCount > minKeep && !hasVisibleContent(m_image.at(imgCount - 1))) {
+            imgCount--;
+        }
+        if(imgCount < m_image.length()) {
+            m_image.resize(imgCount);
+        }
+
+        int n = m_image.length() - row;
+        if(n > 0) {
+            for(int i = 0; i < n; ++i) {
+                if(!m_image.isEmpty()) {
+                    TermLine line = m_image.takeFirst();
                     m_history->append(line);
-                    outputToHistoryFile(line);
+                }
+            }
+            m_cursorNow.y -= n;
+            m_cursorSave.y -= n;
+        }else if(n < 0 && m_history->lineCount() > 0) {
+            int pull = qMin(-n, m_history->lineCount());
+            for(int i = 0; i < pull; ++i) {
+                TermLine line = m_history->takeLast();
+                m_image.insert(0, line);
+            }
+            m_cursorNow.y += pull;
+            m_cursorSave.y += pull;
+        }
+
+        m_rows = row;
+        m_columns = column;
+        m_tabs.resize(column);
+        m_cursorNow.y = qBound(0, m_cursorNow.y, row - 1);
+        m_cursorSave.y = qBound(0, m_cursorSave.y, row - 1);
+        return;
+    }
+
+    // Width changed on normal screen: reflow history + viewport lines to new column width.
+    clearSelection();
+
+    const int histCount = m_history->lineCount();
+    int imgCount = m_image.length();
+    int minKeep = qBound(0, m_cursorNow.y + 1, imgCount);
+    while(imgCount > minKeep && !hasVisibleContent(m_image.at(imgCount - 1))) {
+        imgCount--;
+    }
+
+    QVector<TermLine> allLines;
+    allLines.reserve(histCount + qMax(imgCount, m_cursorNow.y + 1));
+    for(int i = 0; i < histCount; ++i) {
+        allLines.append(m_history->lineAt(i));
+    }
+    for(int i = 0; i < imgCount; ++i) {
+        allLines.append(m_image.at(i));
+    }
+
+    const int curAbsY = histCount + qMax(0, m_cursorNow.y);
+    const int curX = qMax(0, m_cursorNow.x);
+    const bool curWrapNext = (m_cursorNow.cs == TermCursor::CS_WrapNext);
+    const int saveAbsY = histCount + qMax(0, m_cursorSave.y);
+    const int saveX = qMax(0, m_cursorSave.x);
+
+    if(!allLines.isEmpty() || curAbsY > 0) {
+        while(allLines.size() <= curAbsY) {
+            allLines.append(TermLine());
+        }
+    }
+
+    if(allLines.isEmpty()) {
+        m_rows = row;
+        m_columns = column;
+        m_tabs.resize(column);
+        m_cursorNow.x = qBound(0, m_cursorNow.x, column - 1);
+        m_cursorNow.y = qBound(0, m_cursorNow.y, row - 1);
+        m_cursorNow.cs = TermCursor::CS_Normal;
+        m_cursorSave.x = qBound(0, m_cursorSave.x, column - 1);
+        m_cursorSave.y = qBound(0, m_cursorSave.y, row - 1);
+        return;
+    }
+
+    QVector<TermLine> reflowed;
+    reflowed.reserve(allLines.size());
+
+    int newCurAbsY = 0;
+    int newCurX = 0;
+    bool newCurWrapNext = false;
+    bool curMapped = false;
+
+    int newSaveAbsY = 0;
+    int newSaveX = 0;
+    bool saveMapped = false;
+
+    const int totalInput = allLines.size();
+    int p = 0;
+    while(p < totalInput) {
+        const TermTextSize lineType = allLines.at(p).t;
+        int end = p;
+        while(end + 1 < totalInput) {
+            const TermLine &nextLine = allLines.at(end + 1);
+            if(!nextLine.cs.isEmpty() && nextLine.cs.at(0).wrap && nextLine.t == lineType) {
+                end++;
+            }else{
+                break;
+            }
+        }
+
+        // Assemble logical line from physical segments [p .. end].
+        QVector<TermChar> logical;
+        int curLogicalIdx = -1;
+        int saveLogicalIdx = -1;
+        for(int q = p; q <= end; ++q) {
+            const TermLine &pl = allLines.at(q);
+            const int baseOffset = logical.size();
+            const int plen = pl.cs.length();
+
+            if(q == curAbsY) {
+                int effX = curWrapNext ? qMax(plen, curX + 1) : curX;
+                curLogicalIdx = baseOffset + effX;
+            }
+            if(q == saveAbsY) {
+                saveLogicalIdx = baseOffset + saveX;
+            }
+
+            for(int i = 0; i < plen; ++i) {
+                TermChar tc = pl.cs.at(i);
+                tc.wrap = false;
+                if(tc.count == 2) {
+                    if(i + 1 < plen && pl.cs.at(i + 1).count == 0) {
+                        TermChar pad = pl.cs.at(i + 1);
+                        pad.wrap = false;
+                        logical.append(tc);
+                        logical.append(pad);
+                        i++;
+                    }else{
+                        // Guard against malformed trailing wide cell without placeholder
+                        TermChar pad;
+                        pad.c = 0;
+                        pad.count = 0;
+                        pad.wrap = false;
+                        pad.attr.reset();
+                        logical.append(tc);
+                        logical.append(pad);
+                    }
+                }else if(tc.count == 0) {
+                    // Orphan placeholder cell; skip
+                    continue;
+                }else{
+                    logical.append(tc);
                 }
             }
         }
-        m_cursorNow.y -= n;
-        m_cursorSave.y -= n;
-    }/*else{
-       // revert to no msg reback from history.
-        n = -n;
-        if(n > m_history->lineCount()) {
-            n = m_history->lineCount();
+
+        // Trim trailing default empty cells (preserving cells up to cursor offset).
+        int minLen = 0;
+        if(curLogicalIdx >= 0) {
+            minLen = qMax(minLen, qMin(curLogicalIdx, logical.size()));
         }
-        for(int i = 0; i < n; i++) {
-            TermLine line = m_history->takeLast();
-            m_image.insert(0, line);
+        int trimmedLen = logical.size();
+        while(trimmedLen > minLen) {
+            const TermChar &last = logical.at(trimmedLen - 1);
+            if(last.count == 0) {
+                break;
+            }
+            if(isBlankCell(last)) {
+                trimmedLen--;
+            }else{
+                break;
+            }
         }
-        m_cursorNow.y += n;
-        m_cursorSave.y += n;
-    }*/
+        logical.resize(trimmedLen);
+
+        const int N = logical.size();
+        if(N == 0) {
+            TermLine emptyLine;
+            emptyLine.t = lineType;
+            int chunkAbsY = reflowed.size();
+            reflowed.append(emptyLine);
+            if(curLogicalIdx >= 0) {
+                newCurAbsY = chunkAbsY;
+                newCurX = qBound(0, curLogicalIdx, column - 1);
+                newCurWrapNext = false;
+                curMapped = true;
+            }
+            if(saveLogicalIdx >= 0) {
+                newSaveAbsY = chunkAbsY;
+                newSaveX = qBound(0, saveLogicalIdx, column - 1);
+                saveMapped = true;
+            }
+        }else{
+            int idx = 0;
+            while(idx < N) {
+                TermLine chunk;
+                chunk.t = lineType;
+                const bool isContinuation = (idx > 0);
+                const int chunkStart = idx;
+
+                while(idx < N) {
+                    int step = 1;
+                    if(logical.at(idx).count == 2 && idx + 1 < N && logical.at(idx + 1).count == 0) {
+                        step = 2;
+                    }
+                    if(!chunk.cs.isEmpty() && chunk.cs.size() + step > column) {
+                        break;
+                    }
+                    chunk.cs.append(logical.at(idx));
+                    if(step == 2) {
+                        chunk.cs.append(logical.at(idx + 1));
+                    }
+                    idx += step;
+                }
+
+                if(isContinuation && !chunk.cs.isEmpty()) {
+                    chunk.cs[0].wrap = true;
+                }
+
+                const int chunkEnd = idx;
+                const int chunkAbsY = reflowed.size();
+                reflowed.append(chunk);
+
+                if(curLogicalIdx >= chunkStart && curLogicalIdx < chunkEnd) {
+                    newCurAbsY = chunkAbsY;
+                    newCurX = curLogicalIdx - chunkStart;
+                    newCurWrapNext = false;
+                    curMapped = true;
+                }
+                if(saveLogicalIdx >= chunkStart && saveLogicalIdx < chunkEnd) {
+                    newSaveAbsY = chunkAbsY;
+                    newSaveX = saveLogicalIdx - chunkStart;
+                    saveMapped = true;
+                }
+            }
+
+            // Handle cursor at or past the end of the logical line.
+            const TermLine &lastChunk = reflowed.last();
+            const int lastChunkAbsY = reflowed.size() - 1;
+            const int lastLen = lastChunk.cs.size();
+
+            if(curLogicalIdx >= N) {
+                int posInLast = lastLen + (curLogicalIdx - N);
+                if(posInLast < column) {
+                    newCurAbsY = lastChunkAbsY;
+                    newCurX = posInLast;
+                    newCurWrapNext = false;
+                }else if(posInLast == column) {
+                    newCurAbsY = lastChunkAbsY;
+                    newCurX = (lastLen >= 2 && lastChunk.cs.at(lastLen - 1).count == 0) ? (lastLen - 2) : (column - 1);
+                    newCurWrapNext = true;
+                }else{
+                    newCurAbsY = lastChunkAbsY;
+                    newCurX = column - 1;
+                    newCurWrapNext = false;
+                }
+                curMapped = true;
+            }
+            if(saveLogicalIdx >= N) {
+                int posInLast = lastLen + (saveLogicalIdx - N);
+                newSaveAbsY = lastChunkAbsY;
+                newSaveX = qBound(0, posInLast, column - 1);
+                saveMapped = true;
+            }
+        }
+
+        p = end + 1;
+    }
+
+    const int totalReflowed = reflowed.size();
+    if(totalReflowed <= row) {
+        m_history->clear();
+        m_image = reflowed;
+        m_cursorNow.y = curMapped ? qBound(0, newCurAbsY, row - 1) : qBound(0, m_cursorNow.y, row - 1);
+        m_cursorSave.y = saveMapped ? qBound(0, newSaveAbsY, row - 1) : qBound(0, m_cursorSave.y, row - 1);
+    }else{
+        const int split = totalReflowed - row;
+        const int maxHist = m_history->maxLine();
+        const int histStart = (maxHist > 0 && split > maxHist) ? (split - maxHist) : 0;
+        QList<TermLine> newHistory;
+        newHistory.reserve(split - histStart);
+        for(int i = histStart; i < split; ++i) {
+            newHistory.append(reflowed.at(i));
+        }
+        m_history->setLines(newHistory);
+        m_image = reflowed.mid(split);
+        m_cursorNow.y = curMapped ? qBound(0, newCurAbsY - split, row - 1) : qBound(0, m_cursorNow.y, row - 1);
+        m_cursorSave.y = saveMapped ? qBound(0, newSaveAbsY - split, row - 1) : qBound(0, m_cursorSave.y, row - 1);
+    }
 
     m_rows = row;
     m_columns = column;
     m_tabs.resize(column);
+    m_cursorNow.x = curMapped ? qBound(0, newCurX, column - 1) : qBound(0, m_cursorNow.x, column - 1);
+    m_cursorNow.cs = (curMapped && newCurWrapNext) ? TermCursor::CS_WrapNext : TermCursor::CS_Normal;
+    m_cursorSave.x = saveMapped ? qBound(0, newSaveX, column - 1) : qBound(0, m_cursorSave.x, column - 1);
 }
 
 TermLine QKxScreen::lineAt(int y) const
@@ -320,8 +624,17 @@ void QKxScreen::clearRegion(int x1, int y1, int x2, int y2, const TermCursor &tc
     if(m_image.length() <= y2) {
         m_image.resize(y2+1);
     }
+    const bool defaultAttrs = (tc.attrs.flags == 0 && tc.attrs.fg.isDefault() && tc.attrs.bg.isDefault());
     for(int y = y1; y <= y2; y++) {
         TermLine &line = m_image[y];
+        if(defaultAttrs && x2 >= m_columns - 1) {
+            if(x1 <= 0) {
+                line.cs.clear();
+            }else if(line.cs.length() > x1) {
+                line.cs.resize(x1);
+            }
+            continue;
+        }
         if(line.cs.length() <= x2) {
             line.cs.resize(x2+1);
         }

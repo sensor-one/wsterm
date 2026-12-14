@@ -34,6 +34,17 @@ public:
     virtual void clear() = 0;
     virtual TermLine lineAt(int y) const = 0;
     virtual TermLine takeLast() = 0;
+    virtual void setLines(const QList<TermLine>& lines) {
+        clear();
+        int mx = maxLine();
+        if (mx <= 0) {
+            return;
+        }
+        int start = lines.length() > mx ? (lines.length() - mx) : 0;
+        for (int i = start; i < lines.length(); ++i) {
+            append(lines.at(i));
+        }
+    }
 };
 
 class QKxHistoryNone: public QKxHistory
@@ -78,6 +89,7 @@ public:
     void clear();
     TermLine lineAt(int y) const;
     TermLine takeLast();
+    void setLines(const QList<TermLine>& lines);
 private:
     QList<TermLine> m_lines;
     int m_max;

@@ -59,6 +59,19 @@ TermLine QKxHistoryBuffer::takeLast()
     return m_lines.takeLast();
 }
 
+void QKxHistoryBuffer::setLines(const QList<TermLine> &lines)
+{
+    if(m_max <= 0) {
+        m_lines.clear();
+        return;
+    }
+    if(lines.length() > m_max) {
+        m_lines = lines.mid(lines.length() - m_max);
+    }else{
+        m_lines = lines;
+    }
+}
+
 void QKxHistoryBuffer::setMaxLine(int n)
 {
     m_max = n;
