@@ -98,6 +98,7 @@ QKxTermItem::QKxTermItem(QWidget* parent)
     , m_defaultFontSize(12)
     , m_lastMouseCell(-1, -1)
     , m_appMouseClickPending(false)
+    , m_localMouseSelection(false)
 {
     static int idx = 0;
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -1659,6 +1660,7 @@ void QKxTermItem::mousePressEvent(QMouseEvent *ev)
     ev->accept();
     setFocus();
     m_appMouseClickPending = false;
+    m_localMouseSelection = false;
 
     const bool appMouse = mouseTrackingEnabled() && !(ev->modifiers() & Qt::ShiftModifier);
     if(appMouse) {
@@ -1696,6 +1698,7 @@ void QKxTermItem::mousePressEvent(QMouseEvent *ev)
     }
 
     if(ev->buttons() & Qt::LeftButton) {
+        m_localMouseSelection = true;
         m_ptDraged = QPoint(-1,-1);
         if(m_tripleClick) {
             // only world selection can come here.
@@ -1744,7 +1747,8 @@ void QKxTermItem::mouseMoveEvent(QMouseEvent *ev)
         }
         // User is dragging in click-only mouse mode: switch smoothly to local text selection.
         m_appMouseClickPending = false;
-    }else if(mouseTrackingEnabled() && !(ev->modifiers() & Qt::ShiftModifier)) {
+        m_localMouseSelection = true;
+    }else if(!m_localMouseSelection && mouseTrackingEnabled() && !(ev->modifiers() & Qt::ShiftModifier)) {
         unsigned int states = m_vte->states();
         bool wantAnyMotion = (states & TF_MOUSE_1003) != 0;
         bool wantDragMotion = (states & TF_MOUSE_1002) != 0 && ev->buttons() != Qt::NoButton;
@@ -1814,6 +1818,12 @@ void QKxTermItem::mouseReleaseEvent(QMouseEvent *ev)
     }
     m_ptDraged = QPoint(-1,-1);
 
+    if(m_localMouseSelection && ev->button() == Qt::LeftButton) {
+        // Stay strictly in local selection mode even if Shift was released before the mouse button.
+        m_localMouseSelection = false;
+        return;
+    }
+
     if(m_appMouseClickPending && ev->button() == Qt::LeftButton) {
         m_appMouseClickPending = false;
         sendMouseReport(0, true, m_ptClicked, ev->modifiers());
@@ -1825,7 +1835,6 @@ void QKxTermItem::mouseReleaseEvent(QMouseEvent *ev)
         const unsigned int states = m_vte->states();
         const bool appWantsDrag = (states & (TF_MOUSE_1002 | TF_MOUSE_1003)) != 0;
         if(ev->button() == Qt::LeftButton && !appWantsDrag) {
-            // Finished local left-drag selection in click-only mode; let auto-copy handle it.
             return;
         }
         int key = -1;
@@ -1853,16 +1862,27 @@ void QKxTermItem::mouseDoubleClickEvent(QMouseEvent *ev)
 {
     ev->accept();
     if(mouseTrackingEnabled() && !(ev->modifiers() & Qt::ShiftModifier)) {
+        const unsigned int states = m_vte->states();
+        const bool appWantsDrag = (states & (TF_MOUSE_1002 | TF_MOUSE_1003)) != 0;
+        if(ev->button() == Qt::LeftButton && !appWantsDrag) {
+            // Keep click-only (?1000h) press/release strictly paired on double-click.
+            m_ptClicked = ev->pos();
+            m_appMouseClickPending = true;
+            m_localMouseSelection = false;
+            return;
+        }
         int key = -1;
         if(ev->button() == Qt::LeftButton) key = 0;
         else if(ev->button() == Qt::MiddleButton) key = 1;
         else if(ev->button() == Qt::RightButton) key = 2;
         if(key >= 0) {
+            m_localMouseSelection = false;
             sendMouseReport(key, true, ev->pos(), ev->modifiers());
         }
         return;
     }
     if(ev->buttons() & Qt::LeftButton) {
+        m_localMouseSelection = true;
         QPoint pt = widgetPointToTermViewPosition(ev->pos());
         m_view->selectWord(pt);
         m_tripleClick = true;

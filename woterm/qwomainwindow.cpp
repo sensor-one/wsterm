@@ -662,8 +662,9 @@ void QWoMainWindow::focusActiveTabContent()
     if(w == nullptr) {
         return;
     }
-    if(QWoPasswordInput *pwd = w->findChild<QWoPasswordInput*>()) {
-        if(pwd->isVisible()) {
+    const QList<QWoPasswordInput*> pwds = w->findChildren<QWoPasswordInput*>();
+    for(QWoPasswordInput *pwd : pwds) {
+        if(pwd != nullptr && pwd->isVisible()) {
             if(QLineEdit *edit = pwd->findChild<QLineEdit*>()) {
                 edit->setFocus(Qt::OtherFocusReason);
             }else{
@@ -2466,8 +2467,11 @@ void QWoMainWindow::populateEncodingMenu(QMenu *menu)
         return;
     }
     QString current = tw->currentTextCodec().trimmed();
-    if(current.isEmpty()) {
+    if(current.isEmpty() || current.compare(QStringLiteral("UTF8"), Qt::CaseInsensitive) == 0) {
         current = QStringLiteral("UTF-8");
+    }else if(current.compare(QStringLiteral("System"), Qt::CaseInsensitive) == 0
+             || current.compare(QStringLiteral("Default"), Qt::CaseInsensitive) == 0) {
+        current = QStringLiteral("ANSI");
     }
     QTextCodec *loc = QTextCodec::codecForLocale();
     QString localeName = loc ? QString::fromLatin1(loc->name()) : QStringLiteral("System");

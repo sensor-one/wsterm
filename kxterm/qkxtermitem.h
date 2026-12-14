@@ -423,6 +423,7 @@ private:
     int m_defaultFontSize;
     QPoint m_lastMouseCell;
     bool m_appMouseClickPending;
+    bool m_localMouseSelection;
 };
 
 #endif // QTERM_H

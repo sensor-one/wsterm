@@ -234,10 +234,6 @@ void QWoSessionProperty::init()
         ui->portTip->setVisible(false);
         QObject::connect(ui->port, SIGNAL(textChanged(QString)), this, SLOT(onPortTextChanged(QString)));
         ui->password->setEchoMode(QLineEdit::Password);
-        {
-            QKxButtonAssist *assist = new QKxButtonAssist("../private/skins/black/eye.png", ui->password);
-            QObject::connect(assist, SIGNAL(clicked(int)), this, SLOT(onAssistButtonClicked(int)));
-        }
     }
 
     //---------------------Local-----------
@@ -491,29 +487,9 @@ void QWoSessionProperty::onPortTextChanged(const QString &txt)
 
 void QWoSessionProperty::onAssistButtonClicked(int idx)
 {
-    if(!QWoUtils::isUltimateVersion(this)) {
-        return;
-    }
-    QLineEdit::EchoMode mode = ui->password->echoMode();
-    if(mode == QLineEdit::Normal) {
-        ui->password->setEchoMode(QLineEdit::Password);
-    }else{
-        QString pwdAdmin = QWoSetting::adminPassword();
-        if(pwdAdmin.isEmpty()) {
-            QKxMessageBox::information(this, tr("Administrator"), tr("Please create administrator's password first!"));
-            return;
-        }
-        QString pass = QWoUtils::getPassword(this, tr("Please input the administrator password"));
-        if(pass.isEmpty()) {
-            return;
-        }
-        if(pass != QWoSetting::adminPassword()) {
-            QKxMessageBox::information(this, tr("Error"), tr("Password error!"));
-            return;
-        }
-        ui->password->setEchoMode(QLineEdit::Normal);
-        QTimer::singleShot(1000*5, this, SLOT(onSetEditToPasswordMode()));
-    }
+    Q_UNUSED(idx);
+    // Keep saved session passwords permanently masked (aligned with SecureCRT security).
+    ui->password->setEchoMode(QLineEdit::Password);
 }
 
 void QWoSessionProperty::onProxyJumpeBrowser()

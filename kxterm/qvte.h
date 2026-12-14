@@ -192,7 +192,11 @@ private:
         }
 
         void reset(StringType st) {
-            str_data.clear();
+            if (str_data.capacity() > 4096) {
+                std::vector<wchar_t>().swap(str_data);
+            } else {
+                str_data.clear();
+            }
             str_data.push_back(0);
             string_type = st;
             finished = false;

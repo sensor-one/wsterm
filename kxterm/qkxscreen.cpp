@@ -144,6 +144,7 @@ void QKxScreen::resize(int row, int column)
 
         int n = m_image.length() - row;
         if(n > 0) {
+            clearSelection();
             for(int i = 0; i < n; ++i) {
                 if(!m_image.isEmpty()) {
                     TermLine line = m_image.takeFirst();
@@ -153,6 +154,7 @@ void QKxScreen::resize(int row, int column)
             m_cursorNow.y -= n;
             m_cursorSave.y -= n;
         }else if(n < 0 && m_history->lineCount() > 0) {
+            clearSelection();
             int pull = qMin(-n, m_history->lineCount());
             for(int i = 0; i < pull; ++i) {
                 TermLine line = m_history->takeLast();
@@ -172,6 +174,7 @@ void QKxScreen::resize(int row, int column)
 
     // Width changed on normal screen: reflow history + viewport lines to new column width.
     clearSelection();
+    clearCapture();
 
     const int histCount = m_history->lineCount();
     int imgCount = m_image.length();

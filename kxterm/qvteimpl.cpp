@@ -379,12 +379,27 @@ void QVteImpl::setClipboard(const wchar_t *data)
     if(data == nullptr) {
         return;
     }
-    QString b64 = QString::fromWCharArray(data).trimmed();
-    if(b64.isEmpty() || b64 == QLatin1String("?")) {
+    QString raw = QString::fromWCharArray(data).trimmed();
+    if(raw.isEmpty() || raw == QLatin1String("?")) {
         return;
     }
-    QByteArray decoded = QByteArray::fromBase64(b64.toLatin1());
-    QString text = QString::fromUtf8(decoded);
+    QByteArray compact;
+    compact.reserve(raw.size());
+    for(int i = 0; i < raw.size(); ++i) {
+        QChar ch = raw.at(i);
+        if(!ch.isSpace()) {
+            compact.append(ch.toLatin1());
+        }
+    }
+    if(compact.isEmpty()) {
+        return;
+    }
+    QByteArray::FromBase64Result res = QByteArray::fromBase64Encoding(
+        compact, QByteArray::Base64Encoding | QByteArray::AbortOnBase64DecodingErrors);
+    if(res.decodingStatus != QByteArray::Base64DecodingStatus::Ok) {
+        return;
+    }
+    QString text = QString::fromUtf8(res.decoded);
     if(QClipboard *clip = QGuiApplication::clipboard()) {
         clip->setText(text);
     }
