@@ -1,0 +1,155 @@
+name: Build & Release Windows x64 Portable
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      version_label:
+        description: 'Optional version label for artifact naming (default: short SHA)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: win64-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  DEPS_RELEASE_TAG: deps-win64-v1
+  DEPS_ASSET_NAME: fosterm-win64-third-deps-v1.zip
+  DEPS_SHA256: 160DB250DC2A646B449157BAAE17555EFD645436A49AADE025BEB0514B1D241C
+
+jobs:
+  build-win64:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Qt 5.15.2 (MSVC 2019 x64)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '5.15.2'
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_msvc2019_64'
+          modules: 'qtcharts'
+          cache: true
+
+      - name: Setup MSVC 2022 x64 environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Cache prebuilt Windows third-party dependencies
+        id: cache-deps
+        uses: actions/cache@v4
+        with:
+          path: third
+          key: win64-third-${{ env.DEPS_RELEASE_TAG }}-${{ env.DEPS_SHA256 }}
+
+      - name: Download and verify third-party dependencies
+        if: steps.cache-deps.outputs.cache-hit != 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zipPath = Join-Path $env:RUNNER_TEMP $env:DEPS_ASSET_NAME
+          gh release download $env:DEPS_RELEASE_TAG `
+            --repo ${{ github.repository }} `
+            --pattern $env:DEPS_ASSET_NAME `
+            --output $zipPath `
+            --clobber
+          $actual = (Get-FileHash -Algorithm SHA256 $zipPath).Hash
+          if ($actual -ne $env:DEPS_SHA256) {
+            throw "Dependency bundle SHA-256 mismatch! Expected $($env:DEPS_SHA256), got $actual"
+          }
+          Expand-Archive -Path $zipPath -DestinationPath . -Force
+
+      - name: Compile Chinese translations (.qm)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & "$env:Qt5_DIR\bin\lrelease.exe" private\languages\woterm_zh.ts -qm private\languages\woterm_zh.qm
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Configure CMake (Visual Studio 17 2022 x64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$env:Qt5_DIR"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build FOSTerm (Release x64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cmake --build build --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run automated terminal test suites
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\tests\run_tests.ps1 -QtDir "$env:Qt5_DIR"
+
+      - name: Determine package version
+        id: version
+        shell: pwsh
+        run: |
+          if ("${{ github.ref }}".StartsWith("refs/tags/")) {
+            $ver = "${{ github.ref_name }}"
+          } elseif (-not [string]::IsNullOrWhiteSpace("${{ github.event.inputs.version_label }}")) {
+            $ver = "${{ github.event.inputs.version_label }}"
+          } else {
+            $shortSha = "${{ github.sha }}".Substring(0, 7)
+            $ver = "dev-$shortSha"
+          }
+          Write-Output "version=$ver" >> $env:GITHUB_OUTPUT
+          Write-Host "Package version: $ver"
+
+      - name: Package Windows x64 Portable ZIP & Smoke Test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\scripts\package_win64_portable.ps1 `
+            -QtDir "$env:Qt5_DIR" `
+            -Version "${{ steps.version.outputs.version }}" `
+            -OutputDir "dist" `
+            -SmokeTest
+
+      - name: Upload portable build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FOSTerm-${{ steps.version.outputs.version }}-win64-portable
+          path: |
+            dist/FOSTerm-*-win64-portable.zip
+            dist/SHA256SUMS.txt
+          retention-days: 14
+
+      - name: Publish GitHub Release on v* tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: FOSTerm ${{ github.ref_name }} (Windows x64 Portable)
+          generate_release_notes: true
+          make_latest: true
+          body: |
+            ## FOSTerm ${{ github.ref_name }} — Windows x64 Portable
+
+            - **全新使用**：下载下方 `FOSTerm-${{ github.ref_name }}-win64-portable.zip` 解压至任意目录，双击 `Start-FOSTerm.vbs` 或 `bin/fosterm.exe` 即可运行（免安装，内置 Qt 5 与 VC++ 运行库）。
+            - **覆盖升级**：先关闭正在运行的 FOSTerm，将新版压缩包解压覆盖原目录即可；会话列表、密码与配置保存在 `%LOCALAPPDATA%\aoyiduo\woterm\`，不会丢失。
+            - **文件校验**：请核对附件 `SHA256SUMS.txt`。
+
+            ---
+          files: |
+            dist/FOSTerm-${{ github.ref_name }}-win64-portable.zip
+            dist/SHA256SUMS.txt
