@@ -388,7 +388,7 @@ void QWoSessionTTYProperty::initKeyboardPage()
 
     m_comboBackspace = new QComboBox(grpMapped);
     m_comboBackspace->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    m_comboBackspace->addItem(tr("Default (Follow Keytab)"), QStringLiteral("keytab"));
+    m_comboBackspace->addItem(tr("Follow Keytab"), QStringLiteral("keytab"));
     m_comboBackspace->addItem(tr("ASCII DEL (^?, 0x7F) — Linux / XTerm"), QStringLiteral("del"));
     m_comboBackspace->addItem(tr("Ctrl+H (^H, 0x08) — Switches / Legacy"), QStringLiteral("bs"));
     m_comboBackspace->addItem(tr("VT220 Delete (\\x1b[3~)"), QStringLiteral("vt220"));
@@ -396,7 +396,7 @@ void QWoSessionTTYProperty::initKeyboardPage()
 
     m_comboDelete = new QComboBox(grpMapped);
     m_comboDelete->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    m_comboDelete->addItem(tr("Default (Follow Keytab)"), QStringLiteral("keytab"));
+    m_comboDelete->addItem(tr("Follow Keytab"), QStringLiteral("keytab"));
     m_comboDelete->addItem(tr("VT220 (\\x1b[3~) — Linux / XTerm"), QStringLiteral("vt220"));
     m_comboDelete->addItem(tr("ASCII DEL (^?, 0x7F)"), QStringLiteral("del"));
     m_comboDelete->addItem(tr("Ctrl+H (^H, 0x08)"), QStringLiteral("bs"));
@@ -620,8 +620,8 @@ void QWoSessionTTYProperty::setCustom(const QVariantMap &_mdata)
             reloadKeytabsLater(name);
         }
     }
-    setComboByData(m_comboBackspace, mdata.value("backspaceMode", "keytab").toString());
-    setComboByData(m_comboDelete, mdata.value("deleteMode", "keytab").toString());
+    setComboByData(m_comboBackspace, mdata.value("backspaceMode", "bs").toString());
+    setComboByData(m_comboDelete, mdata.value("deleteMode", "del").toString());
     updateMappedKeyHint();
 }
 
@@ -1267,8 +1267,8 @@ void QWoSessionTTYProperty::initDefault()
             reloadKeytabsLater(name);
         }
     }
-    setComboByData(m_comboBackspace, mdata.value("backspaceMode", "keytab").toString());
-    setComboByData(m_comboDelete, mdata.value("deleteMode", "keytab").toString());
+    setComboByData(m_comboBackspace, mdata.value("backspaceMode", "bs").toString());
+    setComboByData(m_comboDelete, mdata.value("deleteMode", "del").toString());
     updateMappedKeyHint();
 }
 
