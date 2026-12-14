@@ -2727,8 +2727,13 @@ void QKxTermItem::handleKeyEvent(QKeyEvent *ev)
         cleanMod |= Qt::ShiftModifier;
     }
     int pressedCombo = normKey | static_cast<int>(cleanMod);
-    if(!m_pasteShortcut.isEmpty() && pressedCombo == m_pasteShortcut[0]) {
+    if((!m_pasteShortcut.isEmpty() && pressedCombo == m_pasteShortcut[0])
+       || (key == Qt::Key_Insert && cleanMod == Qt::ShiftModifier)) {
         tryToPaste();
+        return;
+    }
+    if(key == Qt::Key_Insert && cleanMod == Qt::ControlModifier) {
+        tryToCopy();
         return;
     }
     if(!m_copyShortcut.isEmpty() && pressedCombo == m_copyShortcut[0]) {
