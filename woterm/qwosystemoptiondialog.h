@@ -48,6 +48,9 @@ private:
 
     QPointer<QRadioButton> m_radRightClickMenu;
     QPointer<QRadioButton> m_radRightClickPaste;
+    QPointer<QRadioButton> m_radTuiPasteMiddleMenu;
+    QPointer<QRadioButton> m_radTuiAppPassthrough;
+    QPointer<QRadioButton> m_radTuiSinglePasteDoubleApp;
     QPointer<QCheckBox> m_chkAutoCopyOnSelect;
     QMap<QString, QPointer<QKeySequenceEdit>> m_shortcutEdits;
 };

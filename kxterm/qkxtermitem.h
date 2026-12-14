@@ -64,12 +64,18 @@ public:
         EDM_AsciiDel,
         EDM_AsciiBs
     };
+    enum TuiMouseRightClickMode {
+        ETM_RightPasteMiddleMenu = 0,
+        ETM_AppPassthrough = 1,
+        ETM_RightSinglePasteDoubleApp = 2
+    };
 
     Q_ENUM(CursorType)
     Q_ENUM(SelectionMode)
     Q_ENUM(DragTextMode)
     Q_ENUM(BackspaceMode)
     Q_ENUM(DeleteMode)
+    Q_ENUM(TuiMouseRightClickMode)
     Q_DECLARE_FLAGS(PaintFlags, PaintFlag)
 
     Q_PROPERTY(QFont font READ font WRITE setFont)
@@ -163,6 +169,8 @@ public:
     void setBackspaceMode(BackspaceMode mode);
     DeleteMode deleteMode() const;
     void setDeleteMode(DeleteMode mode);
+    TuiMouseRightClickMode tuiMouseRightClickMode() const;
+    void setTuiMouseRightClickMode(TuiMouseRightClickMode mode);
 
     QKeySequence pasteShortcut() const;
     void setPasteShortcut(const QKeySequence& seq);
@@ -424,6 +432,10 @@ private:
     QPoint m_lastMouseCell;
     bool m_appMouseClickPending;
     bool m_localMouseSelection;
+    TuiMouseRightClickMode m_tuiMouseRightClickMode;
+    QPointer<QTimer> m_rclickPasteTimer;
+    bool m_rclickDoubleConsumed;
+    bool m_tuiRClickAsAppMenu;
 };
 
 #endif // QTERM_H

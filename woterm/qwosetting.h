@@ -177,6 +177,8 @@ public:
     static void setRightClickDirectPaste(bool on);
     static bool autoCopyOnSelect();
     static void setAutoCopyOnSelect(bool on);
+    static QString tuiMouseRightClickMode();
+    static void setTuiMouseRightClickMode(const QString& mode);
 
     static QString defaultShortcut(const QString& actionId);
     static QKeySequence customShortcut(const QString& actionId);

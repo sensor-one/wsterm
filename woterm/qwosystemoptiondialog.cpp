@@ -169,6 +169,31 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
         rcLay->addWidget(m_radRightClickPaste);
         lay->addWidget(grpRightClick);
 
+        QGroupBox *grpTuiMouse = new QGroupBox(tr("TUI App Mouse Mode (herdr / tmux / vim / htop)"), tabMouse);
+        QVBoxLayout *tuiLay = new QVBoxLayout(grpTuiMouse);
+        tuiLay->setSpacing(6);
+
+        m_radTuiPasteMiddleMenu = new QRadioButton(
+            tr("Right-click pastes directly; Middle-click (or Alt+Right-click) opens app menu (Recommended)"), grpTuiMouse);
+        m_radTuiAppPassthrough = new QRadioButton(
+            tr("Right-click opens app menu; Middle-click pastes directly"), grpTuiMouse);
+        m_radTuiSinglePasteDoubleApp = new QRadioButton(
+            tr("Single right-click pastes (~220ms); Double right-click opens app menu"), grpTuiMouse);
+
+        QString tuiMode = QWoSetting::tuiMouseRightClickMode();
+        if(tuiMode == QLatin1String("app_passthrough")) {
+            m_radTuiAppPassthrough->setChecked(true);
+        }else if(tuiMode == QLatin1String("single_paste_double_app")) {
+            m_radTuiSinglePasteDoubleApp->setChecked(true);
+        }else{
+            m_radTuiPasteMiddleMenu->setChecked(true);
+        }
+
+        tuiLay->addWidget(m_radTuiPasteMiddleMenu);
+        tuiLay->addWidget(m_radTuiAppPassthrough);
+        tuiLay->addWidget(m_radTuiSinglePasteDoubleApp);
+        lay->addWidget(grpTuiMouse);
+
         QGroupBox *grpSelect = new QGroupBox(tr("Selection & Copy"), tabMouse);
         QVBoxLayout *selLay = new QVBoxLayout(grpSelect);
         selLay->setSpacing(8);
@@ -181,8 +206,7 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
 
         QLabel *lblTip = new QLabel(
             tr("These mouse and copy/paste settings take effect immediately on all open terminals without restarting.\n"
-               "Note: When a terminal app (such as herdr, tmux, vim, htop) enables mouse mode, right-click is forwarded "
-               "directly to the app; hold Shift+Right-Click to open FOSTerm's menu or Shift+Drag to select text."),
+               "In TUI mouse mode, hold Shift+Right-Click to open FOSTerm's menu or Shift+Drag to select text locally."),
             tabMouse);
         lblTip->setWordWrap(true);
         lay->addWidget(lblTip);
@@ -286,7 +310,7 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
     QObject::connect(ui->btnCancel, SIGNAL(clicked()), this, SLOT(close()));
     QObject::connect(ui->skinChooser, SIGNAL(currentIndexChanged(QString)), this, SLOT(onSkinCurrentIndexChanged(QString)));
 
-    resize(560, 480);
+    resize(600, 520);
 }
 
 QWoSystemOptionDialog::~QWoSystemOptionDialog()
@@ -318,6 +342,13 @@ void QWoSystemOptionDialog::onButtonSaveClicked()
 {
     if(m_radRightClickPaste) {
         QWoSetting::setRightClickDirectPaste(m_radRightClickPaste->isChecked());
+    }
+    if(m_radTuiAppPassthrough && m_radTuiAppPassthrough->isChecked()) {
+        QWoSetting::setTuiMouseRightClickMode(QStringLiteral("app_passthrough"));
+    }else if(m_radTuiSinglePasteDoubleApp && m_radTuiSinglePasteDoubleApp->isChecked()) {
+        QWoSetting::setTuiMouseRightClickMode(QStringLiteral("single_paste_double_app"));
+    }else{
+        QWoSetting::setTuiMouseRightClickMode(QStringLiteral("paste_middle_menu"));
     }
     if(m_chkAutoCopyOnSelect) {
         QWoSetting::setAutoCopyOnSelect(m_chkAutoCopyOnSelect->isChecked());

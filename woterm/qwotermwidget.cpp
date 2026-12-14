@@ -175,6 +175,17 @@ void QWoTermWidget::reloadProperty()
     initCustom();
 }
 
+static QKxTermItem::TuiMouseRightClickMode parseTuiRightClickMode(const QString &mode)
+{
+    if(mode == QLatin1String("app_passthrough")) {
+        return QKxTermItem::ETM_AppPassthrough;
+    }
+    if(mode == QLatin1String("single_paste_double_app")) {
+        return QKxTermItem::ETM_RightSinglePasteDoubleApp;
+    }
+    return QKxTermItem::ETM_RightPasteMiddleMenu;
+}
+
 void QWoTermWidget::applyGlobalInputPreferences()
 {
     m_rkeyMode = QWoSetting::rightClickDirectPaste() ? ERKM_DirectPaste : ERKM_NotDefined;
@@ -182,6 +193,7 @@ void QWoTermWidget::applyGlobalInputPreferences()
     if(m_term) {
         m_term->setPasteShortcut(QWoSetting::customShortcut("termPaste"));
         m_term->setCopyShortcut(QWoSetting::customShortcut("termCopy"));
+        m_term->setTuiMouseRightClickMode(parseTuiRightClickMode(QWoSetting::tuiMouseRightClickMode()));
     }
 }
 
@@ -651,6 +663,7 @@ void QWoTermWidget::resetProperty(QVariantMap mdata, bool force)
             : QWoSetting::autoCopyOnSelect();
     m_term->setPasteShortcut(QWoSetting::customShortcut("termPaste"));
     m_term->setCopyShortcut(QWoSetting::customShortcut("termCopy"));
+    m_term->setTuiMouseRightClickMode(parseTuiRightClickMode(QWoSetting::tuiMouseRightClickMode()));
 
 
     QString path = QWoSetting::terminalBackgroundImage();

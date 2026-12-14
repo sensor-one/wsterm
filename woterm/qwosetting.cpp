@@ -835,6 +835,16 @@ void QWoSetting::setAutoCopyOnSelect(bool on)
     QWoSetting::setValue("input/autoCopyOnSelect", on);
 }
 
+QString QWoSetting::tuiMouseRightClickMode()
+{
+    return QWoSetting::value("input/tuiMouseRightClickMode", QStringLiteral("paste_middle_menu")).toString();
+}
+
+void QWoSetting::setTuiMouseRightClickMode(const QString &mode)
+{
+    QWoSetting::setValue("input/tuiMouseRightClickMode", mode);
+}
+
 QString QWoSetting::defaultShortcut(const QString &actionId)
 {
     static const QMap<QString, QString> kDefaults = {

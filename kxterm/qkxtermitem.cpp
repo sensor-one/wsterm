@@ -100,6 +100,9 @@ QKxTermItem::QKxTermItem(QWidget* parent)
     , m_lastMouseCell(-1, -1)
     , m_appMouseClickPending(false)
     , m_localMouseSelection(false)
+    , m_tuiMouseRightClickMode(ETM_RightPasteMiddleMenu)
+    , m_rclickDoubleConsumed(false)
+    , m_tuiRClickAsAppMenu(false)
 {
     static int idx = 0;
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -137,6 +140,12 @@ QKxTermItem::QKxTermItem(QWidget* parent)
     m_ticker2->setSingleShot(true);
     QObject::connect(m_ticker, SIGNAL(timeout()), this, SLOT(onRepaintTimeout()));
     QObject::connect(m_ticker2, SIGNAL(timeout()), this, SLOT(onRepaintTimeout()));
+
+    m_rclickPasteTimer = new QTimer(this);
+    m_rclickPasteTimer->setSingleShot(true);
+    QObject::connect(m_rclickPasteTimer, &QTimer::timeout, this, [this]() {
+        tryToPaste();
+    });
 
     setKeyTranslatorByName(DEFAULT_KEY_TRANSLATOR);
     setColorSchema(DEFAULT_COLOR_SCHEMA);
@@ -579,6 +588,21 @@ QKxTermItem::DeleteMode QKxTermItem::deleteMode() const
 void QKxTermItem::setDeleteMode(DeleteMode mode)
 {
     m_deleteMode = mode;
+}
+
+QKxTermItem::TuiMouseRightClickMode QKxTermItem::tuiMouseRightClickMode() const
+{
+    return m_tuiMouseRightClickMode;
+}
+
+void QKxTermItem::setTuiMouseRightClickMode(TuiMouseRightClickMode mode)
+{
+    m_tuiMouseRightClickMode = mode;
+    if(m_rclickPasteTimer && m_rclickPasteTimer->isActive()) {
+        m_rclickPasteTimer->stop();
+    }
+    m_rclickDoubleConsumed = false;
+    m_tuiRClickAsAppMenu = false;
 }
 
 QKeySequence QKxTermItem::pasteShortcut() const
@@ -1665,9 +1689,59 @@ void QKxTermItem::mousePressEvent(QMouseEvent *ev)
     setFocus();
     m_appMouseClickPending = false;
     m_localMouseSelection = false;
+    m_tuiRClickAsAppMenu = false;
+
+    if((ev->modifiers() & Qt::ShiftModifier) && ev->button() == Qt::RightButton) {
+        if(m_rclickPasteTimer && m_rclickPasteTimer->isActive()) {
+            m_rclickPasteTimer->stop();
+        }
+        m_rclickDoubleConsumed = false;
+        return;
+    }
 
     const bool appMouse = mouseTrackingEnabled() && !(ev->modifiers() & Qt::ShiftModifier);
     if(appMouse) {
+        // Handle Right/Middle click policy inside TUI mouse apps (herdr / tmux / vim / htop)
+        if(ev->button() == Qt::RightButton) {
+            if(m_tuiMouseRightClickMode == ETM_RightPasteMiddleMenu) {
+                if(ev->modifiers() & Qt::AltModifier) {
+                    // Alt+Right-Click acts as app right-click (for trackpads without a middle button)
+                    m_tuiRClickAsAppMenu = true;
+                    m_ptClicked = ev->pos();
+                    m_lastMouseCell = QPoint(-1, -1);
+                    sendMouseReport(2, true, ev->pos(), ev->modifiers() & ~Qt::AltModifier);
+                    return;
+                }
+                // Plain Right-Click pastes immediately on release (0ms delay).
+                return;
+            }
+            if(m_tuiMouseRightClickMode == ETM_RightSinglePasteDoubleApp) {
+                if(m_rclickPasteTimer && m_rclickPasteTimer->isActive()) {
+                    m_rclickPasteTimer->stop();
+                    m_rclickDoubleConsumed = true;
+                    m_ptClicked = ev->pos();
+                    m_lastMouseCell = QPoint(-1, -1);
+                    sendMouseReport(2, true, ev->pos(), ev->modifiers());
+                    return;
+                }
+                m_rclickDoubleConsumed = false;
+                return;
+            }
+            // ETM_AppPassthrough: fall through to forward right-click directly to app.
+        }else if(ev->button() == Qt::MiddleButton) {
+            if(m_tuiMouseRightClickMode == ETM_RightPasteMiddleMenu) {
+                // Default TUI mode: Middle-Click opens app right-click menu (sends button=2).
+                m_ptClicked = ev->pos();
+                m_lastMouseCell = QPoint(-1, -1);
+                sendMouseReport(2, true, ev->pos(), ev->modifiers());
+                return;
+            }
+            if(m_tuiMouseRightClickMode == ETM_AppPassthrough) {
+                // Passthrough mode: Middle-Click pastes on release (0ms delay).
+                return;
+            }
+        }
+
         const unsigned int states = m_vte->states();
         const bool appWantsDrag = (states & (TF_MOUSE_1002 | TF_MOUSE_1003)) != 0;
         if(ev->button() == Qt::LeftButton && !appWantsDrag) {
@@ -1836,6 +1910,42 @@ void QKxTermItem::mouseReleaseEvent(QMouseEvent *ev)
     }
 
     if(mouseTrackingEnabled() && !(ev->modifiers() & Qt::ShiftModifier)) {
+        if(ev->button() == Qt::RightButton) {
+            if(m_tuiMouseRightClickMode == ETM_RightPasteMiddleMenu) {
+                if(m_tuiRClickAsAppMenu) {
+                    m_tuiRClickAsAppMenu = false;
+                    sendMouseReport(2, false, pt, ev->modifiers() & ~Qt::AltModifier);
+                    m_lastMouseCell = QPoint(-1, -1);
+                    return;
+                }
+                tryToPaste();
+                return;
+            }
+            if(m_tuiMouseRightClickMode == ETM_RightSinglePasteDoubleApp) {
+                if(m_rclickDoubleConsumed) {
+                    m_rclickDoubleConsumed = false;
+                    sendMouseReport(2, false, pt, ev->modifiers());
+                    m_lastMouseCell = QPoint(-1, -1);
+                    return;
+                }
+                if(m_rclickPasteTimer) {
+                    m_rclickPasteTimer->start(220);
+                }
+                return;
+            }
+            // ETM_AppPassthrough: fall through to send button=2 release to app.
+        }else if(ev->button() == Qt::MiddleButton) {
+            if(m_tuiMouseRightClickMode == ETM_RightPasteMiddleMenu) {
+                sendMouseReport(2, false, pt, ev->modifiers());
+                m_lastMouseCell = QPoint(-1, -1);
+                return;
+            }
+            if(m_tuiMouseRightClickMode == ETM_AppPassthrough) {
+                tryToPaste();
+                return;
+            }
+        }
+
         const unsigned int states = m_vte->states();
         const bool appWantsDrag = (states & (TF_MOUSE_1002 | TF_MOUSE_1003)) != 0;
         if(ev->button() == Qt::LeftButton && !appWantsDrag) {
@@ -1866,6 +1976,35 @@ void QKxTermItem::mouseDoubleClickEvent(QMouseEvent *ev)
 {
     ev->accept();
     if(mouseTrackingEnabled() && !(ev->modifiers() & Qt::ShiftModifier)) {
+        if(ev->button() == Qt::RightButton) {
+            if(m_tuiMouseRightClickMode == ETM_RightSinglePasteDoubleApp) {
+                if(m_rclickPasteTimer && m_rclickPasteTimer->isActive()) {
+                    m_rclickPasteTimer->stop();
+                }
+                m_rclickDoubleConsumed = true;
+                m_localMouseSelection = false;
+                m_ptClicked = ev->pos();
+                m_lastMouseCell = QPoint(-1, -1);
+                sendMouseReport(2, true, ev->pos(), ev->modifiers());
+                return;
+            }
+            if(m_tuiMouseRightClickMode == ETM_RightPasteMiddleMenu) {
+                if(ev->modifiers() & Qt::AltModifier) {
+                    m_tuiRClickAsAppMenu = true;
+                    sendMouseReport(2, true, ev->pos(), ev->modifiers() & ~Qt::AltModifier);
+                }
+                // Plain second right-click pastes again on release.
+                return;
+            }
+        }else if(ev->button() == Qt::MiddleButton) {
+            if(m_tuiMouseRightClickMode == ETM_RightPasteMiddleMenu) {
+                sendMouseReport(2, true, ev->pos(), ev->modifiers());
+                return;
+            }
+            if(m_tuiMouseRightClickMode == ETM_AppPassthrough) {
+                return;
+            }
+        }
         const unsigned int states = m_vte->states();
         const bool appWantsDrag = (states & (TF_MOUSE_1002 | TF_MOUSE_1003)) != 0;
         if(ev->button() == Qt::LeftButton && !appWantsDrag) {
