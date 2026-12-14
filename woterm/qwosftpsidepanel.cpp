@@ -106,10 +106,14 @@ void QWoSftpSidePanel::setActiveSshSession(const QString &target, int gid, QObje
     if(!target.isEmpty() && owner != nullptr) {
         QString key = panelKey(target, gid);
         if(m_owners.value(key) != owner) {
+            if(m_ownerConns.contains(key)) {
+                QObject::disconnect(m_ownerConns.take(key));
+            }
             m_owners.insert(key, owner);
-            QObject::connect(owner, &QObject::destroyed, this, [this, key]() {
+            QMetaObject::Connection conn = QObject::connect(owner, &QObject::destroyed, this, [this, key]() {
                 removePanel(key);
             });
+            m_ownerConns.insert(key, conn);
         }
     }
 
@@ -196,6 +200,9 @@ void QWoSftpSidePanel::ensureCurrentPanel(bool forceCreate)
 
 void QWoSftpSidePanel::removePanel(const QString &key)
 {
+    if(m_ownerConns.contains(key)) {
+        QObject::disconnect(m_ownerConns.take(key));
+    }
     m_owners.remove(key);
     m_closedManually.remove(key);
     QPointer<QWoSftpWidget> panel = m_panels.take(key);
@@ -205,7 +212,9 @@ void QWoSftpSidePanel::removePanel(const QString &key)
         }
         panel->deleteLater();
     }
-    if(key == panelKey(m_activeTarget, m_activeGid)) {
+    if(!m_activeTarget.isEmpty() && key == panelKey(m_activeTarget, m_activeGid)) {
+        m_activeTarget.clear();
+        m_activeGid = 0;
         if(m_stack) {
             m_stack->setCurrentWidget(m_emptyWidget);
         }

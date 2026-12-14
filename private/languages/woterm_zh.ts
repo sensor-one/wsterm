@@ -4924,14 +4924,14 @@ Origin: Derived from the open-source WoTerm project</source>
     <name>QWoMainWindow</name>
     <message>
         <location filename="../../woterm/qwomainwindow.cpp" line="135"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2118"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2415"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2129"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2426"/>
         <source>SFTP</source>
         <translation>SFTP</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2120"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2415"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2131"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2426"/>
         <source>Toggle Right SFTP Panel</source>
         <translation>显示/隐藏右侧 SFTP 面板</translation>
     </message>
@@ -4988,7 +4988,7 @@ Origin: Derived from the open-source WoTerm project</source>
     <message>
         <location filename="../../woterm/qwomainwindow.ui" line="291"/>
         <location filename="../../woterm/qwomainwindow.ui" line="340"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1086"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="1090"/>
         <source>Open remote session</source>
         <translation>打开远程会话</translation>
     </message>
@@ -4999,9 +4999,9 @@ Origin: Derived from the open-source WoTerm project</source>
     </message>
     <message>
         <location filename="../../woterm/qwomainwindow.ui" line="303"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="576"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1087"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2213"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="580"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="1091"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2224"/>
         <source>Open local session</source>
         <translation>打开本地会话</translation>
     </message>
@@ -5012,8 +5012,8 @@ Origin: Derived from the open-source WoTerm project</source>
     </message>
     <message>
         <location filename="../../woterm/qwomainwindow.ui" line="315"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="577"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1088"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="581"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="1092"/>
         <source>Open serialport session</source>
         <translation>打开串口会话</translation>
     </message>
@@ -5054,8 +5054,8 @@ Origin: Derived from the open-source WoTerm project</source>
     </message>
     <message>
         <location filename="../../woterm/qwomainwindow.ui" line="369"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2144"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2474"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2155"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2485"/>
         <source>Playbooks</source>
         <translation>自动化脚本</translation>
     </message>
@@ -5216,21 +5216,21 @@ Origin: Derived from the open-source WoTerm project</source>
     </message>
     <message>
         <location filename="../../woterm/qwomainwindow.ui" line="542"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="573"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2201"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="577"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2212"/>
         <source>Quick Connect...</source>
         <translation>快速连接...</translation>
     </message>
     <message>
         <location filename="../../woterm/qwomainwindow.ui" line="557"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="572"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2205"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="576"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2216"/>
         <source>Session Manager Tab</source>
         <translation>会话管理标签页</translation>
     </message>
     <message>
         <location filename="../../woterm/qwomainwindow.ui" line="345"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="667"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="671"/>
         <source>Clear all</source>
         <translation>清空所有</translation>
     </message>
@@ -5295,49 +5295,49 @@ Origin: Derived from the open-source WoTerm project</source>
         <translation>会话管理</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="181"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="184"/>
         <source>Session Manager Tab / Quick Connect (Alt+S / Alt+Q)</source>
         <translation>会话管理标签页 / 快速连接 (Alt+S / Alt+Q)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="283"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="286"/>
         <source>Confirm</source>
         <translation>确认</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="283"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="286"/>
         <source>Exit Or Not?</source>
         <translation>确认退出程序？</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="675"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="679"/>
         <source>Merge information</source>
         <translation>合并信息</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="675"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="679"/>
         <source>No tabs to merge.</source>
         <translation>没有可合并的标签页。</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1228"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1913"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="1232"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="1920"/>
         <source>Configure information</source>
         <translation>配置信息</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1228"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1914"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="1232"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="1921"/>
         <source>The configure has been changed, restart application to take effect right now.</source>
         <translation>配置已更改，请立即重新启动应用程序以生效。</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1273"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="1277"/>
         <source>Password input</source>
         <translation>密码输入</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="575"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="579"/>
         <source>Open remote session dialog</source>
         <translation>打开远程会话对话框</translation>
     </message>
@@ -5347,566 +5347,571 @@ Origin: Derived from the open-source WoTerm project</source>
         <translation>FOSTerm</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="586"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="632"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="590"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="636"/>
         <source>Quick Connect... (Alt+Q)</source>
         <translation>快速连接... (Alt+Q)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="587"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="633"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2466"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="591"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="637"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2477"/>
         <source>Session Manager Tab (Alt+S)</source>
         <translation>会话管理标签页 (Alt+S)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="591"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="595"/>
         <source>Quick SSH...</source>
         <translation>快速连接 SSH...</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="592"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="596"/>
         <source>Quick SFTP...</source>
         <translation>快速连接 SFTP...</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="593"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="597"/>
         <source>Quick Telnet...</source>
         <translation>快速连接 Telnet...</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="594"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="598"/>
         <source>Quick RLogin...</source>
         <translation>快速连接 RLogin...</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="595"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="599"/>
         <source>Quick RDP...</source>
         <translation>快速连接 RDP...</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="596"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="600"/>
         <source>Quick VNC...</source>
         <translation>快速连接 VNC...</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="597"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="601"/>
         <source>Quick SerialPort...</source>
         <translation>快速连接串口...</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="598"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2468"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="602"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2479"/>
         <source>Local Shell</source>
         <translation>本地终端</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="603"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="607"/>
         <source>Recent Quick Connects</source>
         <translation>最近快速连接</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="634"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="638"/>
         <source>New Session... (Alt+N)</source>
         <translation>新建会话... (Alt+N)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="636"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="640"/>
         <source>Local Shell (Alt+L)</source>
         <translation>本地终端 (Alt+L)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="637"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1942"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="641"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="1949"/>
         <source>Local Shell / WSL</source>
         <translation>本地终端 / WSL</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="639"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2469"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="643"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2480"/>
         <source>SerialPort</source>
         <translation>串口</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="644"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="648"/>
         <source>Favorites</source>
         <translation>收藏夹</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="658"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="662"/>
         <source>Recent Sessions</source>
         <translation>最近会话</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="815"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="819"/>
         <source>Default Session</source>
         <translation>默认会话</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="837"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="841"/>
         <source>Select Terminal Font</source>
         <translation>选择终端字体</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1034"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="1038"/>
         <source>Stop Delay (%1)</source>
         <translation>停止延迟 (%1)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1034"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2446"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="1038"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2457"/>
         <source>Stop Delay</source>
         <translation>停止延迟</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1045"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="1049"/>
         <source>Quick &quot;%1&quot; [%2/%3] — waiting %4s...</source>
         <translation>快捷命令“%1”[%2/%3] — 等待 %4 秒...</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1049"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="1053"/>
         <source>Running %1 delayed commands (latest: &quot;%2&quot; [%3/%4], waiting %5s...)</source>
         <translation>正在执行 %1 个延迟命令（最新：“%2”[%3/%4]，等待 %5 秒...）</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1274"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="1278"/>
         <source>Please input password to verify.</source>
         <translation>请输入密码进行验证。</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1274"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="1278"/>
         <source>Login to the configuration of administrator for the first time, <byte value="xd"/>
 Please input password to activate it.</source>
         <translation>首次使用管理员配置需要输入新密码激活它。</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1284"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="1288"/>
         <source>Password error</source>
         <translation>密码错误</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1284"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="1288"/>
         <source>the password is not right.</source>
         <translation>密码不正确。</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1960"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="1967"/>
         <source>Language</source>
         <translation>语言</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1974"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="1981"/>
         <source>Start Logging (From Now)...</source>
         <translation>开始记录日志（从此刻开始）...</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1975"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2438"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="1982"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2449"/>
         <source>Stop Logging</source>
         <translation>停止记录日志</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1976"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2225"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="1983"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2236"/>
         <source>Log Session (From Now)</source>
         <translation>记录会话日志（从此刻开始）</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1997"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2004"/>
         <source>Select All (Ctrl+Shift+A)</source>
         <translation>全选 (Ctrl+Shift+A)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="1999"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2222"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2006"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2233"/>
         <source>Copy All Session Content</source>
         <translation>复制全部会话内容</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2012"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2019"/>
         <source>Close Current Tab (Ctrl+Shift+W / Ctrl+F4)</source>
         <translation>关闭当前标签页 (Ctrl+Shift+W / Ctrl+F4)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2019"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2026"/>
         <source>Duplicate Tab (Ctrl+Shift+D)</source>
         <translation>复制标签页 (Ctrl+Shift+D)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2020"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2027"/>
         <source>Session Options... (Alt+O)</source>
         <translation>会话选项... (Alt+O)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2021"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2482"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2028"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2493"/>
         <source>Next Tab (Ctrl+Tab)</source>
         <translation>下一个标签页 (Ctrl+Tab)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2022"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2477"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2029"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2488"/>
         <source>Previous Tab (Ctrl+Shift+Tab)</source>
         <translation>上一个标签页 (Ctrl+Shift+Tab)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2026"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2032"/>
+        <source>SFTP Panel</source>
+        <translation>SFTP 面板</translation>
+    </message>
+    <message>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2037"/>
         <source>Quick Command Bar</source>
         <translation>快捷命令栏</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2031"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2042"/>
         <source>Bottom Quick Buttons</source>
         <translation>底部快捷按钮</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2036"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2047"/>
         <source>Character Encoding</source>
         <translation>字符编码</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2040"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2051"/>
         <source>Font...</source>
         <translation>字体...</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2042"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2243"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2514"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2053"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2254"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2525"/>
         <source>Zoom In</source>
         <translation>放大字体</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2043"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2246"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2515"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2054"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2257"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2526"/>
         <source>Zoom Out</source>
         <translation>缩小字体</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2044"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2249"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2055"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2260"/>
         <source>Reset Zoom</source>
         <translation>重置缩放</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2046"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2252"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2057"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2263"/>
         <source>Full Screen</source>
         <translation>全屏显示</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2063"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2074"/>
         <source>Toolbar</source>
         <translation>工具栏</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2068"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2466"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2079"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2477"/>
         <source>Sessions</source>
         <translation>会话管理</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2079"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2522"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2090"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2533"/>
         <source>Quick</source>
         <translation>快速连接</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2082"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2467"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2093"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2478"/>
         <source>Quick Connect (Alt+Q)</source>
         <translation>快速连接 (Alt+Q)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2097"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2108"/>
         <source>History</source>
         <translation>历史</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2112"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2409"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2123"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2420"/>
         <source>Toggle Left Session Manager Panel</source>
         <translation>显示 / 隐藏左侧会话管理面板</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2126"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2473"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2137"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2484"/>
         <source>Merge</source>
         <translation>合并</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2160"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2171"/>
         <source>Quick connect (user@host:port) or search...</source>
         <translation>快速连接 (user@host:port) 或搜索会话...</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2219"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2230"/>
         <source>Select All</source>
         <translation>全选</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2228"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2239"/>
         <source>Close Current Tab</source>
         <translation>关闭当前标签页</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2231"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2242"/>
         <source>Duplicate Tab</source>
         <translation>复制标签页</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2234"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2245"/>
         <source>Session Options...</source>
         <translation>会话选项...</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2237"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2248"/>
         <source>Next Tab</source>
         <translation>下一个标签页</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2240"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2251"/>
         <source>Previous Tab</source>
         <translation>上一个标签页</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2409"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2420"/>
         <source>Panel</source>
         <translation>侧边栏</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2420"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2431"/>
         <source>Quick Cmds</source>
         <translation>快捷命令</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2420"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2431"/>
         <source>Show / Hide Bottom Quick Command Bar</source>
         <translation>显示 / 隐藏底部快捷命令栏</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2425"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2436"/>
         <source>● LOG</source>
         <translation>● 记录中</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2425"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2436"/>
         <source>Session is logging to file (click for options)</source>
         <translation>当前会话正在记录日志（点击查看选项）</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2439"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2450"/>
         <source>Open Log File</source>
         <translation>打开日志文件</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2440"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2451"/>
         <source>Open Log Directory</source>
         <translation>打开日志目录</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2446"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2457"/>
         <source>Cancel running delayed quick command</source>
         <translation>取消正在执行的延迟快捷命令</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2451"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2462"/>
         <source>Ready</source>
         <translation>就绪</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2467"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2478"/>
         <source>Quick Connect</source>
         <translation>快速连接</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2468"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2479"/>
         <source>Open Local Shell (Alt+L)</source>
         <translation>打开本地终端 (Alt+L)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2469"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2480"/>
         <source>Open SerialPort</source>
         <translation>打开串口会话</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2470"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2481"/>
         <source>New Session (Alt+N)</source>
         <translation>新建会话 (Alt+N)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2471"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2482"/>
         <source>SSH Keys</source>
         <translation>SSH 密钥</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2471"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2482"/>
         <source>SSH Identity Key Manager</source>
         <translation>SSH 密钥管理</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2472"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2483"/>
         <source>SSH Tunnel / Port Forwarding</source>
         <translation>SSH 隧道 / 端口转发</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2473"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2484"/>
         <source>Merge Right Tab into Split Pane</source>
         <translation>将右侧标签页合并为分屏</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2474"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2485"/>
         <source>Open Playbooks</source>
         <translation>打开自动化脚本</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2477"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2488"/>
         <source>Prev</source>
         <translation>上一个</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2482"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2493"/>
         <source>Next</source>
         <translation>下一个</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2488"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2499"/>
         <source>Character Encoding (click to switch)</source>
         <translation>字符编码（点击切换）</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2499"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2510"/>
         <source>Terminal Font (click to change)</source>
         <translation>终端字体（点击修改）</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2510"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2521"/>
         <source>Terminal Zoom (Ctrl+Mouse Wheel / Ctrl+= / Ctrl+- / Ctrl+0)</source>
         <translation>终端缩放（Ctrl+鼠标滚轮 / Ctrl+= / Ctrl+- / Ctrl+0）</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2517"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2528"/>
         <source>Reset Zoom (100%)</source>
         <translation>重置缩放 (100%)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2522"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2533"/>
         <source>Configure Bottom Quick Buttons</source>
         <translation>配置底部快捷按钮</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2569"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2580"/>
         <source>ANSI / System Default (%1)</source>
         <translation>ANSI / 系统默认 (%1)</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2570"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2581"/>
         <source>GB18030 (Simplified Chinese)</source>
         <translation>GB18030（简体中文）</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2571"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2582"/>
         <source>GBK (Simplified Chinese)</source>
         <translation>GBK（简体中文）</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2572"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2583"/>
         <source>Big5 (Traditional Chinese)</source>
         <translation>Big5（繁体中文）</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2573"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2584"/>
         <source>ISO-8859-1 (Western European / Latin-1)</source>
         <translation>ISO-8859-1（西欧 / Latin-1）</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2574"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2585"/>
         <source>Windows-1252 (Western ANSI)</source>
         <translation>Windows-1252（西欧 ANSI）</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2575"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2586"/>
         <source>Shift-JIS (Japanese)</source>
         <translation>Shift-JIS（日文）</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2576"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2587"/>
         <source>EUC-JP (Japanese)</source>
         <translation>EUC-JP（日文）</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2577"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2588"/>
         <source>EUC-KR (Korean)</source>
         <translation>EUC-KR（韩文）</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2578"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2589"/>
         <source>KOI8-R (Cyrillic)</source>
         <translation>KOI8-R（西里尔文）</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2579"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2590"/>
         <source>Windows-1251 (Cyrillic)</source>
         <translation>Windows-1251（西里尔文）</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2580"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2591"/>
         <source>IBM850 (OEM Latin-1)</source>
         <translation>IBM850（OEM 拉丁语 1）</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2581"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2592"/>
         <source>IBM437 (OEM US)</source>
         <translation>IBM437（OEM 美式英语）</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2611"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2622"/>
         <source>More Encodings (Session Options)...</source>
         <translation>更多编码（会话选项）...</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2628"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2639"/>
         <source>Choose Font...</source>
         <translation>选择字体...</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2646"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2657"/>
         <source>Appearance Options (Session Options)...</source>
         <translation>外观选项（会话选项）...</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2678"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2689"/>
         <source>Default Local Shell</source>
         <translation>默认本地终端</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2681"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2692"/>
         <source>Refresh Local Shells / WSL</source>
         <translation>刷新本地终端 / WSL 列表</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2700"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2711"/>
         <source>Show Quick Buttons</source>
         <translation>显示底部快捷按钮</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2753"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2764"/>
         <source>Show All Buttons</source>
         <translation>显示全部按钮</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2763"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2774"/>
         <source>Reset to Default</source>
         <translation>恢复默认</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2817"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2834"/>
         <source>Active</source>
         <translation>活动中</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2818"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2835"/>
         <source>Logging session from start point to:
 %1
 Click to stop or open log.</source>
@@ -5915,57 +5920,57 @@ Click to stop or open log.</source>
 点击可停止记录或打开日志文件。</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2840"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2857"/>
         <source>Terminal Font: %1, %2pt (click to change)</source>
         <translation>终端字体：%1，%2pt（点击修改）</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2854"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2871"/>
         <source>No active tab  •  Alt+S Sessions  |  Alt+Q Quick Connect</source>
         <translation>当前无活动标签页  •  Alt+S 会话管理  |  Alt+Q 快速连接</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2860"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2877"/>
         <source>Active: %1  |  Saved: %2  </source>
         <translation>活动连接：%1  |  已保存：%2  </translation>
     </message>
     <message>
         <location filename="../../woterm/qwomainwindow.ui" line="523"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2137"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2472"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2148"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2483"/>
         <source>Tunnel</source>
         <translation>隧道</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2933"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2950"/>
         <source>Administrator login</source>
         <translation>管理员登录</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2934"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2951"/>
         <source>Please input password to login application.</source>
         <translation>请输入密码登录应用</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2944"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2961"/>
         <source>Login failure</source>
         <translation>登录失败</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2944"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2961"/>
         <source>The password is wrong, %1 times left to try.</source>
         <translation>密码错误，剩余%1次尝试机会。</translation>
     </message>
     <message>
         <location filename="../../woterm/qwomainwindow.ui" line="217"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2090"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2209"/>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2470"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2101"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2220"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2481"/>
         <source>New</source>
         <translation>新建</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2110"/>
+        <location filename="../../woterm/qwomainwindow.cpp" line="2121"/>
         <source>List</source>
         <translation>列表</translation>
     </message>
@@ -10643,7 +10648,7 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
     <name>QWoSftpSidePanel</name>
     <message>
         <location filename="../../woterm/qwosftpsidepanel.cpp" line="34"/>
-        <location filename="../../woterm/qwosftpsidepanel.cpp" line="144"/>
+        <location filename="../../woterm/qwosftpsidepanel.cpp" line="148"/>
         <source>No active SSH session</source>
         <translation>无活动的 SSH 会话</translation>
     </message>
@@ -10659,18 +10664,18 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
     </message>
     <message>
         <location filename="../../woterm/qwosftpsidepanel.cpp" line="65"/>
-        <location filename="../../woterm/qwosftpsidepanel.cpp" line="160"/>
+        <location filename="../../woterm/qwosftpsidepanel.cpp" line="164"/>
         <source>Open or switch to an SSH tab to browse remote files via SFTP.</source>
         <translation>打开或切换到任意 SSH 标签页即可在此浏览远程文件。</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosftpsidepanel.cpp" line="156"/>
+        <location filename="../../woterm/qwosftpsidepanel.cpp" line="160"/>
         <source>SFTP is disconnected for %1.</source>
         <translation>%1 的 SFTP 已断开。</translation>
     </message>
     <message>
         <location filename="../../woterm/qwosftpsidepanel.cpp" line="70"/>
-        <location filename="../../woterm/qwosftpsidepanel.cpp" line="157"/>
+        <location filename="../../woterm/qwosftpsidepanel.cpp" line="161"/>
         <source>Connect SFTP</source>
         <translation>连接 SFTP</translation>
     </message>

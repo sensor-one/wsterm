@@ -18,6 +18,7 @@
 #include "qkxcolorschema.h"
 
 #include <stdio.h>
+#include <wchar.h>
 
 #include <QTextCodec>
 #include <QDebug>
@@ -269,25 +270,36 @@ void QVteImpl::defineColor(int c, const wchar_t *s)
 
 void QVteImpl::queryDynamicColor(int osc, const wchar_t *arg)
 {
-    if(arg == nullptr || arg[0] != L'?' || arg[1] != 0 || !m_colorSchema) {
+    if(arg == nullptr || !m_colorSchema) {
         return;
     }
-    QColor clr;
-    if(osc == 10) {
-        clr = m_colorSchema->foreground();
-    }else if(osc == 11) {
-        clr = m_colorSchema->background();
-    }else if(osc == 12) {
-        clr = m_colorSchema->cursor();
-    }
-    if(!clr.isValid()) {
-        return;
-    }
-    char buf[64] = {0};
-    int cnt = snprintf(buf, sizeof(buf), "\033]%d;rgb:%02x%02x/%02x%02x/%02x%02x\033\\",
-                       osc, clr.red(), clr.red(), clr.green(), clr.green(), clr.blue(), clr.blue());
-    if(cnt > 0 && cnt < int(sizeof(buf))) {
-        ttyWrite(buf);
+    // Support both single query (\033]10;?\007) and chained queries (\033]10;?;?\007 -> OSC 10, 11, 12).
+    const QStringList parts = QString::fromWCharArray(arg).split(QLatin1Char(';'));
+    for(int i = 0; i < parts.size(); ++i) {
+        int curOsc = osc + i;
+        if(curOsc < 10 || curOsc > 12) {
+            break;
+        }
+        if(parts.at(i) != QLatin1String("?")) {
+            continue;
+        }
+        QColor clr;
+        if(curOsc == 10) {
+            clr = m_colorSchema->foreground();
+        }else if(curOsc == 11) {
+            clr = m_colorSchema->background();
+        }else if(curOsc == 12) {
+            clr = m_colorSchema->cursor();
+        }
+        if(!clr.isValid()) {
+            continue;
+        }
+        char buf[64] = {0};
+        int cnt = snprintf(buf, sizeof(buf), "\033]%d;rgb:%02x%02x/%02x%02x/%02x%02x\033\\",
+                           curOsc, clr.red(), clr.red(), clr.green(), clr.green(), clr.blue(), clr.blue());
+        if(cnt > 0 && cnt < int(sizeof(buf))) {
+            ttyWrite(buf);
+        }
     }
 }
 
@@ -556,9 +568,11 @@ int QVteImpl::specialCharactorCount(wchar_t c)
         for(int i = 0x2500; i <= 0x259F; i++) {
             m_box.insert(i, 1);
         }
+#if defined(WCHAR_MAX) && WCHAR_MAX > 0xFFFF
         for(int i = 0x1FB00; i <= 0x1FBFF; i++) {
             m_box.insert(i, 1);
         }
+#endif
     }
     return m_box.value(c, 0);
 }

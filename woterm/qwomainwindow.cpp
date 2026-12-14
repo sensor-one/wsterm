@@ -146,6 +146,9 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
         if(m_btnStatusSftpDock) {
             m_btnStatusSftpDock->setChecked(vis);
         }
+        if(m_actSftpDock) {
+            m_actSftpDock->setChecked(vis);
+        }
         if(m_sftpPanel) {
             m_sftpPanel->setPanelActive(vis);
         }
@@ -478,7 +481,8 @@ void QWoMainWindow::syncSidebarSftpSession()
     QWoSshTermWidget *sshTerm = qobject_cast<QWoSshTermWidget*>(activeTermWidget());
     QString target = sshTerm ? sshTerm->target() : sshImpl->targetName();
     int gid = sshTerm ? sshTerm->gid() : sshImpl->gid();
-    m_sftpPanel->setActiveSshSession(target, gid, sshImpl);
+    QObject *owner = sshTerm ? static_cast<QObject*>(sshTerm) : static_cast<QObject*>(sshImpl);
+    m_sftpPanel->setActiveSshSession(target, gid, owner);
 }
 
 void QWoMainWindow::onAppStart()
@@ -1810,6 +1814,9 @@ void QWoMainWindow::onMenuEditAboutToShow()
 void QWoMainWindow::onMenuViewAboutToShow()
 {
     bool hasTerm = (activeTermWidget() != nullptr);
+    if(m_actSftpDock && m_sftpDock) {
+        m_actSftpDock->setChecked(m_sftpDock->isVisible());
+    }
     if(m_viewEncodingMenu) {
         m_viewEncodingMenu->setEnabled(hasTerm);
     }
@@ -2021,7 +2028,11 @@ void QWoMainWindow::initMenuBar()
     m_actNextTab = ui->menuTab->addAction(tr("Next Tab (Ctrl+Tab)"), this, SLOT(onSwitchToNextTab()));
     m_actPrevTab = ui->menuTab->addAction(tr("Previous Tab (Ctrl+Shift+Tab)"), this, SLOT(onSwitchToPrevTab()));
 
-    // View -> Quick Command Bar & Bottom Quick Buttons submenu
+    // View -> SFTP Panel, Quick Command Bar & Bottom Quick Buttons submenu
+    m_actSftpDock = ui->menuView->addAction(QIcon("../private/skins/black/sftp.png"), tr("SFTP Panel"), this, SLOT(onToggleSftpDock()));
+    m_actSftpDock->setCheckable(true);
+    m_actSftpDock->setChecked(m_sftpDock ? m_sftpDock->isVisible() : false);
+
     ui->menuView->addSeparator();
     m_actQuickCmdBar = ui->menuView->addAction(tr("Quick Command Bar"));
     m_actQuickCmdBar->setCheckable(true);
@@ -2790,6 +2801,12 @@ void QWoMainWindow::applyBottomQuickButtonsVisibility()
 
 void QWoMainWindow::refreshLoggingStatus()
 {
+    updateStatusBarInfo();
+}
+
+void QWoMainWindow::onActiveTermFocusChanged()
+{
+    syncSidebarSftpSession();
     updateStatusBarInfo();
 }
 

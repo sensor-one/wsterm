@@ -54,6 +54,7 @@ private:
 
     QMap<QString, QPointer<QWoSftpWidget>> m_panels;
     QMap<QString, QPointer<QObject>> m_owners;
+    QMap<QString, QMetaObject::Connection> m_ownerConns;
     QSet<QString> m_closedManually;
 
     QString m_activeTarget;

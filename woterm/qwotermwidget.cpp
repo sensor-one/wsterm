@@ -877,6 +877,9 @@ bool QWoTermWidget::eventFilter(QObject *obj, QEvent *ev)
             if(m_implementWidget) {
                 m_implementWidget->setLastFocusWidget(this);
             }
+            if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+                mw->onActiveTermFocusChanged();
+            }
         }
     }else if(type == QEvent::MouseButtonRelease) {
         if(obj == m_term && m_selectCopy) {

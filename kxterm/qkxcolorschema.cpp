@@ -53,9 +53,12 @@ bool QKxColorSchema::load(const QString &path)
             m_cursor = QColor(tmp);
         }else if(line.startsWith("ColorPalette=")) {
             QString tmp = line.mid(13);
-            QStringList clrs = tmp.split(';');
+            QStringList clrs = tmp.split(';', QString::SkipEmptyParts);
             for(int i = 0; i < clrs.length(); i++) {
-                m_indexs.append(clrs[i]);
+                QColor c(clrs[i].trimmed());
+                if(c.isValid()) {
+                    m_indexs.append(c);
+                }
             }
         }
     }

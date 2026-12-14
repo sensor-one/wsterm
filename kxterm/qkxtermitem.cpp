@@ -1340,18 +1340,20 @@ bool QKxTermItem::loadKeyTranslator(const QString &path)
 
 bool QKxTermItem::loadColorSchema(const QString &path)
 {
-    if(m_colorSchema) {
-        m_colorSchema->deleteLater();
+    QKxColorSchema *schema = new QKxColorSchema(this);
+    if(schema->load(path)) {
+        if(m_colorSchema) {
+            m_colorSchema->deleteLater();
+        }
+        m_colorSchema = schema;
+        if(m_vte) {
+            m_vte->setColorSchema(m_colorSchema);
+        }
+        setBackgroundColor(m_colorSchema->background());
+        updateView(PF_FullScreen);
+        return true;
     }
-    m_colorSchema = new QKxColorSchema(this);
-    if(m_vte) {
-        m_vte->setColorSchema(m_colorSchema);
-    }
-    if(m_colorSchema->load(path)) {
-       setBackgroundColor(m_colorSchema->background());
-       updateView(PF_FullScreen);
-       return true;
-    }
+    schema->deleteLater();
     return false;
 }
 
@@ -2362,6 +2364,7 @@ void QKxTermItem::updateFontInfo()
     m_fontWidth = w;
     m_fontHeight = h;
     m_lineWidth = n; // the width of the underline and strikeout lines, adjusted for the point size of the font.
+    m_glyphWidthCache.clear();
 }
 
 void QKxTermItem::updateTermSize()
@@ -2607,9 +2610,22 @@ void QKxTermItem::drawLine(QPainter *p, int row,  const TermLine &line)
         }
 
         if(!isAsciiRun && out.length() == 1) {
-            QFontMetricsF fm(ft);
+            quint32 styleMask = ((attr.flags & TermAttributes::AF_Bold) ? 1u : 0u)
+                              | ((attr.flags & TermAttributes::AF_Italic) ? 2u : 0u);
+            quint32 cacheKey = (styleMask << 16) | quint32(out.at(0).unicode());
+            qreal glyphW = 0.0;
+            auto itW = m_glyphWidthCache.constFind(cacheKey);
+            if(itW != m_glyphWidthCache.constEnd()) {
+                glyphW = itW.value();
+            }else{
+                QFontMetricsF fm(ft);
+                glyphW = fm.horizontalAdvance(out.at(0));
+                if(m_glyphWidthCache.size() > 8192) {
+                    m_glyphWidthCache.clear();
+                }
+                m_glyphWidthCache.insert(cacheKey, glyphW);
+            }
             qreal targetW = qreal(m_fontWidth * cnt);
-            qreal glyphW = fm.width(out.at(0));
             if(glyphW > targetW + 0.5 && targetW > 0.0) {
                 p->save();
                 p->translate(rt.left(), 0);

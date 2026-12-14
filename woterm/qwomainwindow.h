@@ -52,6 +52,7 @@ public:
 
     void updateHistory(const QString& target, int type);
     void refreshLoggingStatus();
+    void onActiveTermFocusChanged();
     void showTemporaryStatus(const QString& msg, int durationMs = 3000);
 
 protected:
@@ -247,6 +248,7 @@ private:
     QPointer<QMenu> m_menuLanguage;
     QPointer<QMenu> m_menuLocalShells;
     QPointer<QAction> m_actQuickCmdBar;
+    QPointer<QAction> m_actSftpDock;
     QPointer<QAction> m_actLogSession;
     QPointer<QAction> m_actCopyAll;
     QPointer<QAction> m_actDuplicateTab;
