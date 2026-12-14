@@ -78,14 +78,14 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          & "$env:Qt5_DIR\bin\lrelease.exe" private\languages\woterm_zh.ts -qm private\languages\woterm_zh.qm
+          & "$env:QT_ROOT_DIR\bin\lrelease.exe" private\languages\woterm_zh.ts -qm private\languages\woterm_zh.qm
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Configure CMake (Visual Studio 17 2022 x64)
+      - name: Configure CMake (MSVC x64)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$env:Qt5_DIR"
+          cmake -S . -B build -A x64 "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build FOSTerm (Release x64)
@@ -99,7 +99,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          & .\tests\run_tests.ps1 -QtDir "$env:Qt5_DIR"
+          & .\tests\run_tests.ps1 -QtDir "$env:QT_ROOT_DIR"
 
       - name: Determine package version
         id: version
@@ -121,7 +121,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           & .\scripts\package_win64_portable.ps1 `
-            -QtDir "$env:Qt5_DIR" `
+            -QtDir "$env:QT_ROOT_DIR" `
             -Version "${{ steps.version.outputs.version }}" `
             -OutputDir "dist" `
             -SmokeTest
