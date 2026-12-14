@@ -32,6 +32,7 @@
 #include <QtMath>
 #include <QDebug>
 #include <QFocusEvent>
+#include <QFontMetricsF>
 #include <QPainter>
 #include <QLabel>
 #include <QDrag>
@@ -1319,6 +1320,9 @@ bool QKxTermItem::loadColorSchema(const QString &path)
         m_colorSchema->deleteLater();
     }
     m_colorSchema = new QKxColorSchema(this);
+    if(m_vte) {
+        m_vte->setColorSchema(m_colorSchema);
+    }
     if(m_colorSchema->load(path)) {
        setBackgroundColor(m_colorSchema->background());
        updateView(PF_FullScreen);
@@ -2350,19 +2354,23 @@ void QKxTermItem::drawLine(QPainter *p, int row,  const TermLine &line)
             iter++;
             continue;
         }
+        bool isAsciiRun = (iter->c >= 0x20 && iter->c <= 0x7E && cnt == 1);
         out.append(QChar(iter->c));
         bool bCursor = false;
         if(col == line.xcur && !m_readOnly) {
             iter++;
             bCursor = true;
-        }else{
+        }else if(isAsciiRun){
             for(iter++; iter != line.cs.end(); iter++){
-                if(!attr.equal(iter->attr) || iter->count == 0 || graphic != iter->graphic || col + cnt == line.xcur) {
+                if(!attr.equal(iter->attr) || iter->count != 1 || graphic != iter->graphic
+                   || col + cnt == line.xcur || iter->c < 0x20 || iter->c > 0x7E) {
                     break;
                 }
                 out.append(QChar(iter->c));
                 cnt += iter->count;
             }
+        }else{
+            iter++;
         }
         col += cnt;
         //wchar_t c = out.at(out.length() - 1).unicode();
@@ -2411,6 +2419,12 @@ void QKxTermItem::drawLine(QPainter *p, int row,  const TermLine &line)
         if(m_highContrast && colorful) {
             fg = m_colorSchema->pretty(bg);
         }
+        if(attr.flags & TermAttributes::AF_HalfBright) {
+            fg = QColor((fg.red() * 6 + bg.red() * 4) / 10,
+                        (fg.green() * 6 + bg.green() * 4) / 10,
+                        (fg.blue() * 6 + bg.blue() * 4) / 10,
+                        fg.alpha());
+        }
         if(bCursor) {
             if(m_cursorType != CT_Block) {
                 p->fillRect(brt, bg);
@@ -2453,7 +2467,23 @@ void QKxTermItem::drawLine(QPainter *p, int row,  const TermLine &line)
             p->setPen(fg);
         }
 
-        p->drawText(rt, TEXT_DRAW_FLAGS, LTR_OVERRIDE_CHAR + out);
+        if(!isAsciiRun && out.length() == 1) {
+            QFontMetricsF fm(ft);
+            qreal targetW = qreal(m_fontWidth * cnt);
+            qreal glyphW = fm.width(out.at(0));
+            if(glyphW > targetW + 0.5 && targetW > 0.0) {
+                p->save();
+                p->translate(rt.left(), 0);
+                p->scale(targetW / glyphW, 1.0);
+                QRect scaledRt(0, rt.top(), qCeil(glyphW) + 2, rt.height());
+                p->drawText(scaledRt, TEXT_DRAW_FLAGS, LTR_OVERRIDE_CHAR + out);
+                p->restore();
+            }else{
+                p->drawText(rt, TEXT_DRAW_FLAGS, LTR_OVERRIDE_CHAR + out);
+            }
+        }else{
+            p->drawText(rt, TEXT_DRAW_FLAGS, LTR_OVERRIDE_CHAR + out);
+        }
     }
     p->setWorldTransform(textScale.inverted(), true);
 }

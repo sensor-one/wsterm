@@ -31,6 +31,8 @@ protected:
     virtual void screenResize(int rows, int cols) = 0;
     virtual void resetColor(int c) = 0;
     virtual void defineColor(int c, const wchar_t *s) = 0;
+    virtual void queryDynamicColor(int osc, const wchar_t *arg) { (void)osc; (void)arg; }
+    virtual void queryColorScheme() {}
     virtual void defineCharset(int n, TermCharset cs) = 0;
     virtual void selectCharset(int n) = 0;
     virtual void showCursor(const TermCursor& cursor) = 0;

@@ -62,7 +62,39 @@ bool QKxColorSchema::load(const QString &path)
     QFileInfo fi(f);
     m_name = fi.fileName();
     m_pretty.clear();
-    return !m_indexs.isEmpty();
+    if(m_indexs.isEmpty()) {
+        return false;
+    }
+
+    // Pad base 16 ANSI colors if a theme file provides fewer than 16 entries.
+    static const QRgb kAnsiFallback[16] = {
+        0x000000, 0xcd0000, 0x00cd00, 0xcdcd00, 0x0000ee, 0xcd00cd, 0x00cdcd, 0xe5e5e5,
+        0x7f7f7f, 0xff0000, 0x00ff00, 0xffff00, 0x5c5cff, 0xff00ff, 0x00ffff, 0xffffff
+    };
+    while(m_indexs.length() < 16) {
+        m_indexs.append(QColor(kAnsiFallback[m_indexs.length()]));
+    }
+
+    // Populate standard xterm 256-color cube (16..231) and grayscale ramp (232..255).
+    if(m_indexs.length() < 256) {
+        static const int kCubeLevels[6] = { 0, 95, 135, 175, 215, 255 };
+        for(int r = 0; r < 6; r++) {
+            for(int g = 0; g < 6; g++) {
+                for(int b = 0; b < 6; b++) {
+                    if(m_indexs.length() <= 16 + r * 36 + g * 6 + b) {
+                        m_indexs.append(QColor(kCubeLevels[r], kCubeLevels[g], kCubeLevels[b]));
+                    }
+                }
+            }
+        }
+        for(int i = 0; i < 24; i++) {
+            int gray = 8 + i * 10;
+            if(m_indexs.length() <= 232 + i) {
+                m_indexs.append(QColor(gray, gray, gray));
+            }
+        }
+    }
+    return true;
 }
 
 QColor QKxColorSchema::cursor() const
