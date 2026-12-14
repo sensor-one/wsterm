@@ -625,15 +625,21 @@ void QVte::handleCsi(wchar_t c)
                 setAttributes();
                 break;
             case 'n':   // DSR
-                switch (csi_data.getArg(0)) {
-                case 0:
-                    break;
-                case 5: // DS
-                    ttyWrite("\x1b[0n");
-                    break;
-                case 6: // CPR
-                    CPR();
-                    break;
+                if (csi_data.decMode()) {
+                    if (csi_data.getArg(0) == 996) {
+                        queryColorScheme();
+                    }
+                } else {
+                    switch (csi_data.getArg(0)) {
+                    case 0:
+                        break;
+                    case 5: // DS
+                        ttyWrite("\x1b[0n");
+                        break;
+                    case 6: // CPR
+                        CPR();
+                        break;
+                    }
                 }
                 break;
             case 'r':   // DECSTBM
@@ -760,10 +766,15 @@ void QVte::parseString()
             case 2:
                 setWindowTitle(str_data.getArg(1));
                 break;
-            case 4:     // define color
+            case 4:     // define or query indexed color
                 if (str_data.parse(str_data.getArg(1), 1) == 1) {
                     defineColor(wtoi(str_data.getArg(1)), str_data.getArg(2));
                 }
+                break;
+            case 10:    // foreground color query/set
+            case 11:    // background color query/set
+            case 12:    // cursor color query/set
+                queryDynamicColor(f, str_data.getArg(1));
                 break;
             case 52:    // OSC 52 clipboard copy (e.g. \033]52;c;<base64>\007)
                 if (str_data.parse(str_data.getArg(1), 1) == 1) {

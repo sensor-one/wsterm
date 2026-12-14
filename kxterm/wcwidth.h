@@ -46,6 +46,8 @@ extern int wcswidth_cjk(const wchar_t * pwcs, size_t n);
 
 extern int string_width( const std::wstring & wstr );
 
-#define countOfChar(x) mk_wcwidth_cjk(x)
+// Use standard Unicode width (East Asian Ambiguous = 1 column) to match modern
+// TUIs (e.g. unicode-width / xterm / Windows Terminal / WezTerm / Ghostty).
+#define countOfChar(x) mk_wcwidth(x)
 
 #endif /* included_wcwidth_h */

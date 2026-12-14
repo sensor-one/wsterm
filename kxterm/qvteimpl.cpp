@@ -15,6 +15,9 @@
 #include "qkxscreen.h"
 #include "qkxhistory.h"
 #include "qkxutils.h"
+#include "qkxcolorschema.h"
+
+#include <stdio.h>
 
 #include <QTextCodec>
 #include <QDebug>
@@ -95,6 +98,11 @@ void QVteImpl::setFont(const QFont &ft)
     m_font = ft;
     m_box.clear();
     m_graphicCount.clear();
+}
+
+void QVteImpl::setColorSchema(QKxColorSchema *schema)
+{
+    m_colorSchema = schema;
 }
 
 QString QVteImpl::textCodec() const
@@ -242,7 +250,62 @@ void QVteImpl::resetColor(int c)
 
 void QVteImpl::defineColor(int c, const wchar_t *s)
 {
+    if(s != nullptr && s[0] == L'?' && s[1] == 0) {
+        if(m_colorSchema && c >= 0 && c <= 255) {
+            QColor clr = m_colorSchema->index(c);
+            if(clr.isValid()) {
+                char buf[64] = {0};
+                int cnt = snprintf(buf, sizeof(buf), "\033]4;%d;rgb:%02x%02x/%02x%02x/%02x%02x\033\\",
+                                   c, clr.red(), clr.red(), clr.green(), clr.green(), clr.blue(), clr.blue());
+                if(cnt > 0 && cnt < int(sizeof(buf))) {
+                    ttyWrite(buf);
+                }
+            }
+        }
+        return;
+    }
     m_screen->defineColor(c, s);
+}
+
+void QVteImpl::queryDynamicColor(int osc, const wchar_t *arg)
+{
+    if(arg == nullptr || arg[0] != L'?' || arg[1] != 0 || !m_colorSchema) {
+        return;
+    }
+    QColor clr;
+    if(osc == 10) {
+        clr = m_colorSchema->foreground();
+    }else if(osc == 11) {
+        clr = m_colorSchema->background();
+    }else if(osc == 12) {
+        clr = m_colorSchema->cursor();
+    }
+    if(!clr.isValid()) {
+        return;
+    }
+    char buf[64] = {0};
+    int cnt = snprintf(buf, sizeof(buf), "\033]%d;rgb:%02x%02x/%02x%02x/%02x%02x\033\\",
+                       osc, clr.red(), clr.red(), clr.green(), clr.green(), clr.blue(), clr.blue());
+    if(cnt > 0 && cnt < int(sizeof(buf))) {
+        ttyWrite(buf);
+    }
+}
+
+void QVteImpl::queryColorScheme()
+{
+    if(!m_colorSchema) {
+        return;
+    }
+    QColor bg = m_colorSchema->background();
+    if(!bg.isValid()) {
+        return;
+    }
+    int luminance = bg.red() * 299 + bg.green() * 587 + bg.blue() * 114;
+    if(luminance >= 128000) {
+        ttyWrite("\033[?997;2n");
+    }else{
+        ttyWrite("\033[?997;1n");
+    }
 }
 
 void QVteImpl::defineCharset(int n, TermCharset cs)
@@ -484,34 +547,17 @@ int QVteImpl::graphicCount(wchar_t c)
 int QVteImpl::specialCharactorCount(wchar_t c)
 {
     if(m_box.isEmpty()) {
-        QFontMetrics fm(m_font);
-
-        int fw = fm.width("W");
         for(int i = 0; i < graphic_size; i++) {
-            int ch = vt100_graphic[i];
-            int w = fm.width(ch);
-            m_box.insert(ch, qRound(float(w) / fw));
-            //qDebug() << ch << cnt;
+            m_box.insert(vt100_graphic[i], 1);
         }
-        //https://en.wikipedia.org/wiki/Box-drawing_character        
-        // box draw
-        for(int i = 0x2500; i <= 0x257F; i++) {
-            int w = fm.width(i);
-            m_box.insert(i, qRound(float(w) / fw));
-            //qDebug() << QString("{ 0x%1, %2, %3, %4 },").arg(i, 0, 16).arg(qRound(float(w) / fw)).arg(fw).arg(w);
+        // Box drawing (U+2500..U+257F), block elements (U+2580..U+259F), and
+        // legacy computing symbols (U+1FB00..U+1FBFF) occupy 1 terminal cell
+        // regardless of fallback CJK font glyph metrics.
+        for(int i = 0x2500; i <= 0x259F; i++) {
+            m_box.insert(i, 1);
         }
-
-        //block draw
-        for(int i = 0x2580; i <= 0x259F; i++) {
-            int w = fm.width(i);
-            m_box.insert(i, qRound(float(w) / fw));
-            //qDebug() << QString("{ 0x%1, %2, %3, %4 },").arg(i, 0, 16).arg(qRound(float(w) / fw)).arg(fw).arg(w);
-        }
-
-        // special symbols
         for(int i = 0x1FB00; i <= 0x1FBFF; i++) {
-            int w = fm.width(i);
-            m_box.insert(i, qRound(float(w) / fw));
+            m_box.insert(i, 1);
         }
     }
     return m_box.value(c, 0);

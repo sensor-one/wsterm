@@ -4923,6 +4923,14 @@ Origin: Derived from the open-source WoTerm project</source>
 <context>
     <name>QWoMainWindow</name>
     <message>
+        <source>SFTP</source>
+        <translation>SFTP</translation>
+    </message>
+    <message>
+        <source>Toggle Right SFTP Panel</source>
+        <translation>显示/隐藏右侧 SFTP 面板</translation>
+    </message>
+    <message>
         <location filename="../../woterm/qwomainwindow.ui" line="14" />
         <source>QWoMainWindow</source>
         <translation>QWoMainWindow</translation>
@@ -8084,6 +8092,33 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
         <location filename="../../woterm/qwosessionftpproperty.cpp" line="130" />
         <source>It is not a valid executable program</source>
         <translation>不是有效的可执行程序</translation>
+    </message>
+</context>
+<context>
+    <name>QWoSftpSidePanel</name>
+    <message>
+        <source>No active SSH session</source>
+        <translation>无活动的 SSH 会话</translation>
+    </message>
+    <message>
+        <source>Open in standalone SFTP tab</source>
+        <translation>在独立 SFTP 标签页打开</translation>
+    </message>
+    <message>
+        <source>Disconnect sidebar SFTP</source>
+        <translation>断开侧边栏 SFTP</translation>
+    </message>
+    <message>
+        <source>Open or switch to an SSH tab to browse remote files via SFTP.</source>
+        <translation>打开或切换到任意 SSH 标签页即可在此浏览远程文件。</translation>
+    </message>
+    <message>
+        <source>SFTP is disconnected for %1.</source>
+        <translation>%1 的 SFTP 已断开。</translation>
+    </message>
+    <message>
+        <source>Connect SFTP</source>
+        <translation>连接 SFTP</translation>
     </message>
 </context>
 <context>

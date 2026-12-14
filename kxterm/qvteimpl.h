@@ -23,6 +23,7 @@
 class QTextCodec;
 class QKxScreen;
 class QKxHistory;
+class QKxColorSchema;
 
 class QVteImpl : public QObject, public QVte
 {
@@ -37,6 +38,7 @@ public:
     explicit QVteImpl(QObject *parent = nullptr);
     virtual ~QVteImpl();
     void setFont(const QFont& ft);
+    void setColorSchema(QKxColorSchema *schema);
 
     QString textCodec() const;
     void setTextCodec(const QString& code);
@@ -68,6 +70,8 @@ private:
     virtual void screenResize(int rows, int cols);
     virtual void resetColor(int c);
     virtual void defineColor(int c, const wchar_t *s);
+    virtual void queryDynamicColor(int osc, const wchar_t *arg);
+    virtual void queryColorScheme();
     virtual void defineCharset(int n, TermCharset cs);
     virtual void selectCharset(int n);
     virtual void showCursor(const TermCursor& tc);
@@ -111,6 +115,7 @@ private:
     QPointer<QKxScreen> m_cmdScreen;
     QPointer<QKxScreen> m_appScreen;
     QPointer<QKxScreen> m_screen;
+    QPointer<QKxColorSchema> m_colorSchema;
 
     QFont m_font;
     QString m_code;

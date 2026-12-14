@@ -25,6 +25,7 @@ class QTabBar;
 class QToolBar;
 class QWoShower;
 class QWoSessionList;
+class QWoSftpSidePanel;
 class QWoCommandHistoryForm;
 class QToolButton;
 class QWoRecentHistory;
@@ -68,11 +69,14 @@ private slots:
     void onOpenLocalShellProfile(const QString& command, const QString& title);
     void onOpenSerialPort();
     void onLayout();
+    void onToggleSftpDock();
     void onEditConfig();    
     void onSessionReadyToConnect(const QString& target, int type);
     void onSessionsReadyToConnect(const QStringList& targets, bool samePage);
     void onActivateSessionTab(const QString& target);
     void onActiveTargetsChanged(const QStringList& targets);
+    void onOpenSftpTabRequested(const QString& target, int gid);
+    void onActiveSshPathChanged(const QString& target, int gid, const QString& path);
     void onAppStart();
     void onShouldAppExit();
     void onButtonAssistClicked(QToolButton *btn);
@@ -212,6 +216,7 @@ private:
 
     // QWoShowWidget
     QWoShowerWidget *activeShowerWidget();
+    void syncSidebarSftpSession();
     QWoTermWidget *activeTermWidget();
     QWoTermWidget *focusTermWidget();
 private:
@@ -221,11 +226,14 @@ private:
     QPointer<QMenu> m_newTabMenu;
     QPointer<QWoSessionList> m_sessions;
     QPointer<QDockWidget> m_sessionDock;
+    QPointer<QWoSftpSidePanel> m_sftpPanel;
+    QPointer<QDockWidget> m_sftpDock;
     QPointer<QWoShower> m_shower;
     QPointer<QWoRecentHistory> m_recent;
     QPointer<QPushButton> m_btnTabMerge;
     QPointer<QWoTunnelDialog> m_dlgTunnel;
     QPointer<QToolButton> m_btnStatusDock;
+    QPointer<QToolButton> m_btnStatusSftpDock;
     QPointer<QToolButton> m_btnStatusQuickCmds;
     QPointer<QToolButton> m_btnStatusLogging;
     QPointer<QToolButton> m_btnStatusEncoding;
