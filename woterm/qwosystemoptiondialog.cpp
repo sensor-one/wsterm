@@ -231,7 +231,11 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
             {"quickConnect",   tr("Quick Connect:")},
             {"newSession",     tr("New Session:")},
             {"localShell",     tr("Open Default Local Shell:")},
-            {"logSession",     tr("Log Session (From Now):")}
+            {"logSession",     tr("Log Session (From Now):")},
+            {"zoomIn",         tr("Zoom In Terminal:")},
+            {"zoomOut",        tr("Zoom Out Terminal:")},
+            {"zoomReset",      tr("Reset Terminal Zoom:")},
+            {"fullScreen",     tr("Toggle Full Screen:")}
         };
 
         for(const ShortcutEntry &e : entries) {

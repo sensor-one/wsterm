@@ -85,6 +85,12 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
         }
         timer->start(150);
     });
+    QObject::connect((QKxTermItem*)m_term, &QKxTermItem::zoomChanged, this, [=](int percent) {
+        if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+            mw->refreshLoggingStatus();
+            mw->showTemporaryStatus(tr("Zoom: %1%").arg(percent), 1500);
+        }
+    });
 }
 
 QWoTermWidget::~QWoTermWidget()
@@ -177,6 +183,32 @@ void QWoTermWidget::applyGlobalInputPreferences()
         m_term->setPasteShortcut(QWoSetting::customShortcut("termPaste"));
         m_term->setCopyShortcut(QWoSetting::customShortcut("termCopy"));
     }
+}
+
+void QWoTermWidget::zoomIn()
+{
+    if(m_term) {
+        m_term->zoomIn(1);
+    }
+}
+
+void QWoTermWidget::zoomOut()
+{
+    if(m_term) {
+        m_term->zoomOut(1);
+    }
+}
+
+void QWoTermWidget::resetZoom()
+{
+    if(m_term) {
+        m_term->resetZoom();
+    }
+}
+
+int QWoTermWidget::zoomPercent() const
+{
+    return m_term ? m_term->zoomPercent() : 100;
 }
 
 bool QWoTermWidget::hasHistoryFile() const

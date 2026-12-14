@@ -89,6 +89,7 @@ void QWoSessionManagerTab::buildUi()
     // ================= Left Pane: Session Connection Manager =================
     QWidget *leftPane = new QWidget(m_splitter);
     leftPane->setObjectName("sessionManagerLeftPane");
+    leftPane->setMinimumWidth(0);
     QVBoxLayout *leftLayout = new QVBoxLayout(leftPane);
     leftLayout->setContentsMargins(12, 10, 12, 8);
     leftLayout->setSpacing(8);
@@ -377,7 +378,7 @@ void QWoSessionManagerTab::buildUi()
     // ================= Right Pane: Embedded Quick Connect =================
     m_quickPane = new QWidget(m_splitter);
     m_quickPane->setObjectName("sessionManagerQuickPane");
-    m_quickPane->setMinimumWidth(340);
+    m_quickPane->setMinimumWidth(240);
     m_quickPane->setMaximumWidth(460);
     QVBoxLayout *quickPaneLayout = new QVBoxLayout(m_quickPane);
     quickPaneLayout->setContentsMargins(0, 0, 0, 0);

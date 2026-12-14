@@ -94,7 +94,7 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     , m_quickSeqToken(0)
 {
     ui->setupUi(this);
-    setMinimumSize(QSize(800, 600));
+    setMinimumSize(QSize(560, 380));
     setAttribute(Qt::WA_DeleteOnClose);
 
     setWindowIcon(QIcon(":/woterm/resource/images/woterm.png"));
@@ -111,7 +111,7 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     m_sessionDock = new QKxDockWidget(tr("Session Manager"), this);
     m_sessionDock->setObjectName("Session Manager");
     m_sessionDock->setFloating(false);
-    m_sessionDock->setMinimumWidth(220);
+    m_sessionDock->setMinimumWidth(160);
     m_sessionDock->setFeatures(QDockWidget::DockWidgetMovable|QDockWidget::DockWidgetClosable);
     m_sessionDock->setAllowedAreas(Qt::LeftDockWidgetArea|Qt::RightDockWidgetArea);
     addDockWidget(Qt::LeftDockWidgetArea, m_sessionDock);
@@ -1360,6 +1360,42 @@ void QWoMainWindow::onActionCopyAllTriggered()
     term->copyAllToClipboard();
 }
 
+void QWoMainWindow::onZoomIn()
+{
+    QWoTermWidget *term = activeTermWidget();
+    if(term) {
+        term->zoomIn();
+    }
+}
+
+void QWoMainWindow::onZoomOut()
+{
+    QWoTermWidget *term = activeTermWidget();
+    if(term) {
+        term->zoomOut();
+    }
+}
+
+void QWoMainWindow::onZoomReset()
+{
+    QWoTermWidget *term = activeTermWidget();
+    if(term) {
+        term->resetZoom();
+    }
+}
+
+void QWoMainWindow::onToggleFullScreen()
+{
+    if(isFullScreen()) {
+        showNormal();
+    }else{
+        showFullScreen();
+    }
+    if(m_actFullScreen) {
+        m_actFullScreen->setChecked(isFullScreen());
+    }
+}
+
 void QWoMainWindow::onToggleLogSession()
 {
     QWoTermWidget *term = activeTermWidget();
@@ -1635,7 +1671,19 @@ void QWoMainWindow::onMenuEditAboutToShow()
 
 void QWoMainWindow::onMenuViewAboutToShow()
 {
-
+    bool hasTerm = (activeTermWidget() != nullptr);
+    if(m_actZoomIn) {
+        m_actZoomIn->setEnabled(hasTerm);
+    }
+    if(m_actZoomOut) {
+        m_actZoomOut->setEnabled(hasTerm);
+    }
+    if(m_actZoomReset) {
+        m_actZoomReset->setEnabled(hasTerm);
+    }
+    if(m_actFullScreen) {
+        m_actFullScreen->setChecked(isFullScreen());
+    }
 }
 
 void QWoMainWindow::onMenuToolAboutToShow()
@@ -1840,6 +1888,13 @@ void QWoMainWindow::initMenuBar()
     QObject::connect(m_viewQuickButtonsMenu, &QMenu::aboutToShow, this, [=]() {
         populateBottomQuickMenu(m_viewQuickButtonsMenu);
     });
+    ui->menuView->addSeparator();
+    m_actZoomIn = ui->menuView->addAction(tr("Zoom In"), this, SLOT(onZoomIn()));
+    m_actZoomOut = ui->menuView->addAction(tr("Zoom Out"), this, SLOT(onZoomOut()));
+    m_actZoomReset = ui->menuView->addAction(tr("Reset Zoom"), this, SLOT(onZoomReset()));
+    ui->menuView->addSeparator();
+    m_actFullScreen = ui->menuView->addAction(tr("Full Screen"), this, SLOT(onToggleFullScreen()));
+    m_actFullScreen->setCheckable(true);
 
     // Tool
     QObject::connect(ui->actionTunnel, SIGNAL(triggered()), this, SLOT(onActionTunnelTriggered()));
@@ -1942,7 +1997,7 @@ void QWoMainWindow::initToolBar()
         tool->addWidget(spacer);
 
         QLineEdit *input = new QKxFilterLineEdit(tool);
-        input->setMinimumWidth(240);
+        input->setMinimumWidth(140);
         input->setMaximumWidth(340);
         input->setPlaceholderText(tr("Quick connect (user@host:port) or search..."));
         input->setObjectName(QStringLiteral("filterBox"));
@@ -2025,6 +2080,18 @@ void QWoMainWindow::applyCustomShortcuts()
     }
     if(m_actPrevTab) {
         m_actPrevTab->setText(fmtLabel(tr("Previous Tab"), QWoSetting::customShortcut("prevTab")));
+    }
+    if(m_actZoomIn) {
+        m_actZoomIn->setText(fmtLabel(tr("Zoom In"), QWoSetting::customShortcut("zoomIn")));
+    }
+    if(m_actZoomOut) {
+        m_actZoomOut->setText(fmtLabel(tr("Zoom Out"), QWoSetting::customShortcut("zoomOut")));
+    }
+    if(m_actZoomReset) {
+        m_actZoomReset->setText(fmtLabel(tr("Reset Zoom"), QWoSetting::customShortcut("zoomReset")));
+    }
+    if(m_actFullScreen) {
+        m_actFullScreen->setText(fmtLabel(tr("Full Screen"), QWoSetting::customShortcut("fullScreen")));
     }
 }
 
@@ -2112,6 +2179,30 @@ bool QWoMainWindow::eventFilter(QObject *obj, QEvent *ev)
                     return dispatch([this]() { onActionCopyAllTriggered(); }, false);
                 }
             }
+            // Zoom In Terminal: customizable (default Ctrl+=) + Ctrl++
+            if(!inTextInput && (QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("zoomIn"))
+               || (mods == Qt::ControlModifier && key == Qt::Key_Plus)
+               || (mods == (Qt::ControlModifier | Qt::ShiftModifier) && key == Qt::Key_Plus))) {
+                if(activeTermWidget() != nullptr) {
+                    return dispatch([this]() { onZoomIn(); }, true);
+                }
+            }
+            // Zoom Out Terminal: customizable (default Ctrl+-)
+            if(!inTextInput && QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("zoomOut"))) {
+                if(activeTermWidget() != nullptr) {
+                    return dispatch([this]() { onZoomOut(); }, true);
+                }
+            }
+            // Reset Terminal Zoom: customizable (default Ctrl+0)
+            if(!inTextInput && QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("zoomReset"))) {
+                if(activeTermWidget() != nullptr) {
+                    return dispatch([this]() { onZoomReset(); }, false);
+                }
+            }
+            // Full Screen toggle: customizable (default F11)
+            if(QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("fullScreen"))) {
+                return dispatch([this]() { onToggleFullScreen(); }, false);
+            }
             // Direct Tab Switch: Alt+1..8 / Ctrl+1..8 -> Tab 1..8; Alt+9 / Ctrl+9 -> Last Tab
             if((mods == Qt::AltModifier || mods == Qt::ControlModifier) && key >= Qt::Key_1 && key <= Qt::Key_9) {
                 int idx = (key == Qt::Key_9) ? -1 : (key - Qt::Key_1);
@@ -2130,7 +2221,7 @@ void QWoMainWindow::initStatusBar()
         setStatusBar(bar);
     }
     bar->setObjectName("windStatusBar");
-    bar->setSizeGripEnabled(false);
+    bar->setSizeGripEnabled(true);
     bar->setFixedHeight(25);
     bar->setContextMenuPolicy(Qt::CustomContextMenu);
     QObject::connect(bar, &QWidget::customContextMenuRequested, this, [=](const QPoint& pos) {
@@ -2196,6 +2287,8 @@ void QWoMainWindow::initStatusBar()
 
     m_lblStatusTab = new QLabel(tr("Ready"), bar);
     m_lblStatusTab->setObjectName("statusBarInfo");
+    m_lblStatusTab->setMinimumWidth(0);
+    m_lblStatusTab->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     bar->addWidget(m_lblStatusTab, 1);
 
     // Optional right-side quick buttons (all customizable via Quick Bar menu)
@@ -2227,6 +2320,18 @@ void QWoMainWindow::initStatusBar()
     QObject::connect(btnNextTab, SIGNAL(clicked()), this, SLOT(onSwitchToNextTab()));
     bar->addPermanentWidget(btnNextTab);
     m_statusQuickButtons["tabnav"].append(btnNextTab);
+
+    // Terminal zoom indicator & quick zoom menu
+    m_btnStatusZoom = makeStatusBtn(QString(), QStringLiteral("100%"), tr("Terminal Zoom (Ctrl+Mouse Wheel / Ctrl+= / Ctrl+- / Ctrl+0)"));
+    m_btnStatusZoom->setPopupMode(QToolButton::InstantPopup);
+    m_btnStatusZoom->setVisible(false);
+    QMenu *zoomMenu = new QMenu(m_btnStatusZoom);
+    zoomMenu->addAction(tr("Zoom In"), this, SLOT(onZoomIn()));
+    zoomMenu->addAction(tr("Zoom Out"), this, SLOT(onZoomOut()));
+    zoomMenu->addSeparator();
+    zoomMenu->addAction(tr("Reset Zoom (100%)"), this, SLOT(onZoomReset()));
+    m_btnStatusZoom->setMenu(zoomMenu);
+    bar->addPermanentWidget(m_btnStatusZoom);
 
     // Customize Quick Buttons dropdown (always visible so user can toggle any quick button anytime)
     m_btnStatusQuickConfig = makeStatusBtn("../private/skins/black/setting.png", tr("Quick"), tr("Configure Bottom Quick Buttons"));
@@ -2420,6 +2525,12 @@ void QWoMainWindow::updateStatusBarInfo()
             QString fn = QFileInfo(fp).fileName();
             m_btnStatusLogging->setText(QStringLiteral("● LOG: %1").arg(fn.isEmpty() ? tr("Active") : fn));
             m_btnStatusLogging->setToolTip(tr("Logging session from start point to:\n%1\nClick to stop or open log.").arg(fp));
+        }
+    }
+    if(m_btnStatusZoom) {
+        m_btnStatusZoom->setVisible(tw != nullptr);
+        if(tw != nullptr) {
+            m_btnStatusZoom->setText(QStringLiteral("%1%").arg(tw->zoomPercent()));
         }
     }
     if(m_lblStatusTab) {

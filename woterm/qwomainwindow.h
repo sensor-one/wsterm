@@ -91,6 +91,10 @@ private slots:
     void onSessionOptions();
     void onToggleLogSession();
     void onActionCopyAllTriggered();
+    void onZoomIn();
+    void onZoomOut();
+    void onZoomReset();
+    void onToggleFullScreen();
     void onSendQuickCommand(const QByteArray& payload, bool sendToAllPanes);
     void onSendQuickCommandSequence(const QString& label, const QList<QuickCommandStep>& steps, bool sendToAllPanes);
     void onCancelQuickCommandSequence();
@@ -221,6 +225,7 @@ private:
     QPointer<QToolButton> m_btnStatusDock;
     QPointer<QToolButton> m_btnStatusQuickCmds;
     QPointer<QToolButton> m_btnStatusLogging;
+    QPointer<QToolButton> m_btnStatusZoom;
     QPointer<QToolButton> m_btnStopQuickSeq;
     QPointer<QToolButton> m_btnStatusQuickConfig;
     QPointer<QMenu> m_viewQuickButtonsMenu;
@@ -233,6 +238,10 @@ private:
     QPointer<QAction> m_actSessionOptions;
     QPointer<QAction> m_actNextTab;
     QPointer<QAction> m_actPrevTab;
+    QPointer<QAction> m_actZoomIn;
+    QPointer<QAction> m_actZoomOut;
+    QPointer<QAction> m_actZoomReset;
+    QPointer<QAction> m_actFullScreen;
     QPointer<QWoQuickCommandBar> m_quickCmdBar;
     QMap<QString, QList<QPointer<QToolButton>>> m_statusQuickButtons;
     QPointer<QLabel> m_lblStatusTab;

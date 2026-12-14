@@ -88,6 +88,10 @@ public:
     void showLoading(bool on);
     void reloadProperty();
     void applyGlobalInputPreferences();
+    void zoomIn();
+    void zoomOut();
+    void resetZoom();
+    int zoomPercent() const;
 
     bool hasHistoryFile() const;
     QString historyFilePath() const;

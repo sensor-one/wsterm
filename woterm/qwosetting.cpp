@@ -851,7 +851,11 @@ QString QWoSetting::defaultShortcut(const QString &actionId)
         {"newSession",     "Alt+N"},
         {"localShell",     "Alt+L"},
         {"logSession",     ""},
-        {"copyAll",        ""}
+        {"copyAll",        ""},
+        {"zoomIn",         "Ctrl+="},
+        {"zoomOut",        "Ctrl+-"},
+        {"zoomReset",      "Ctrl+0"},
+        {"fullScreen",     "F11"}
     };
     return kDefaults.value(actionId);
 }
@@ -878,7 +882,8 @@ void QWoSetting::resetCustomShortcuts()
         "termPaste", "termCopy", "selectAll", "copyAll",
         "nextTab", "prevTab", "duplicateTab", "closeTab",
         "sessionOptions", "sessionManager", "quickConnect",
-        "newSession", "localShell", "logSession"
+        "newSession", "localShell", "logSession",
+        "zoomIn", "zoomOut", "zoomReset", "fullScreen"
     };
     for(const QString &id : kIds) {
         setCustomShortcut(id, QKeySequence::fromString(defaultShortcut(id), QKeySequence::PortableText));

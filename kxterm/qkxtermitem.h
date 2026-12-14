@@ -114,6 +114,10 @@ public:
 
     int fontSize() const;
     void setFontSize(int sz);
+    void zoomIn(int steps = 1);
+    void zoomOut(int steps = 1);
+    void resetZoom();
+    int zoomPercent() const;
 
     QString fontFamily() const;
     void setFontFamily(const QString& name);
@@ -225,6 +229,7 @@ signals:
     void scrollValueChanged(int lines, int position);
     void backgroundChanged(const QColor &clr);
     void titleChanged(const QString& title);
+    void zoomChanged(int percent);
     void activePathArrived(const QString& path);
     void showFindTool();
     void selectChanged();
@@ -413,6 +418,7 @@ private:
     // customizable terminal shortcuts
     QKeySequence m_pasteShortcut;
     QKeySequence m_copyShortcut;
+    int m_defaultFontSize;
 };
 
 #endif // QTERM_H

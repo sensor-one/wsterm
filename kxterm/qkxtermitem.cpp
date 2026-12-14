@@ -95,6 +95,7 @@ QKxTermItem::QKxTermItem(QWidget* parent)
     , m_pasteShortcut(QKeySequence(Qt::CTRL | Qt::Key_V))
     , m_copyShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C))
 #endif
+    , m_defaultFontSize(12)
 {
     static int idx = 0;
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -163,6 +164,7 @@ QFont QKxTermItem::terminalFont() const
 QFontInfo QKxTermItem::setTerminalFont(const QString &family, int fontSize)
 {
     QFont ft = createFont(family, fontSize);
+    m_defaultFontSize = ft.pointSize() > 0 ? ft.pointSize() : fontSize;
     setFont(ft);
     return QFontInfo(ft);
 }
@@ -292,8 +294,91 @@ int QKxTermItem::fontSize() const
 
 void QKxTermItem::setFontSize(int sz)
 {
-    QFont ft = createFont(m_font.family(), sz);
+    int clamped = qBound(6, sz, 48);
+    QFont ft = createFont(m_font.family(), clamped);
     setFont(ft);
+    emit zoomChanged(zoomPercent());
+}
+
+void QKxTermItem::zoomIn(int steps)
+{
+    if(steps <= 0) {
+        return;
+    }
+    int cur = m_font.pointSize();
+    if(cur <= 0) {
+        cur = m_defaultFontSize > 0 ? m_defaultFontSize : 12;
+    }
+    QString fam = m_font.family();
+    int next = cur;
+    for(int s = 0; s < steps; ++s) {
+        int probe = next + 1;
+        while(probe <= 48) {
+            int sug = QKxUtils::suggestFontSize(fam, probe);
+            if(sug > next && sug <= 48) {
+                next = sug;
+                break;
+            }
+            ++probe;
+        }
+        if(probe > 48) {
+            break;
+        }
+    }
+    if(next != cur) {
+        QFont ft = createFont(fam, next);
+        setFont(ft);
+        emit zoomChanged(zoomPercent());
+    }
+}
+
+void QKxTermItem::zoomOut(int steps)
+{
+    if(steps <= 0) {
+        return;
+    }
+    int cur = m_font.pointSize();
+    if(cur <= 0) {
+        cur = m_defaultFontSize > 0 ? m_defaultFontSize : 12;
+    }
+    QString fam = m_font.family();
+    int next = cur;
+    for(int s = 0; s < steps; ++s) {
+        int probe = next - 1;
+        while(probe >= 6) {
+            int sug = QKxUtils::suggestFontSize(fam, probe);
+            if(sug < next && sug >= 6) {
+                next = sug;
+                break;
+            }
+            --probe;
+        }
+        if(probe < 6) {
+            break;
+        }
+    }
+    if(next != cur) {
+        QFont ft = createFont(fam, next);
+        setFont(ft);
+        emit zoomChanged(zoomPercent());
+    }
+}
+
+void QKxTermItem::resetZoom()
+{
+    int base = m_defaultFontSize > 0 ? m_defaultFontSize : 12;
+    if(m_font.pointSize() != base) {
+        QFont ft = createFont(m_font.family(), base);
+        setFont(ft);
+    }
+    emit zoomChanged(zoomPercent());
+}
+
+int QKxTermItem::zoomPercent() const
+{
+    int base = m_defaultFontSize > 0 ? m_defaultFontSize : 12;
+    int cur = m_font.pointSize() > 0 ? m_font.pointSize() : base;
+    return qRound((double)cur * 100.0 / (double)base);
 }
 
 QString QKxTermItem::fontFamily() const
@@ -1659,6 +1744,19 @@ void QKxTermItem::mouseDoubleClickEvent(QMouseEvent *ev)
 
 void QKxTermItem::wheelEvent(QWheelEvent *ev)
 {
+    if(ev->modifiers() & Qt::ControlModifier) {
+        int dy = ev->angleDelta().y();
+        if(dy == 0) {
+            dy = ev->delta();
+        }
+        if(dy > 0) {
+            zoomIn(1);
+        }else if(dy < 0) {
+            zoomOut(1);
+        }
+        ev->accept();
+        return;
+    }
     if (ev->orientation() != Qt::Vertical){
         return;
     }    
