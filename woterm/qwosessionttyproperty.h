@@ -96,6 +96,8 @@ private slots:
     void onFontCurrentIndexChanged(const QString& family);
     void onStyleCurrentIndexChanged(const QString& style);
     void onFontValueChanged(int v);
+    void onFontDialogClicked();
+    void onCodepageCurrentIndexChanged(int idx);
     void onBkImageAlphaValueChanged(int v);
     void onBlockCursorToggled();
     void onUnderlineCursorToggled();
@@ -119,6 +121,10 @@ private:
     bool importFont(const QStringList& families, const QString& fileName);
     void reloadKeytabsLater(const QString& name = QString());
     void initKeyboardPage();
+    void populateCharacterEncodings();
+    void selectCodec(const QString &codec);
+    QString selectedCodec() const;
+    void ensureFontInChooser(const QString &family);
     void updateMappedKeyHint();
     void setComboByData(QComboBox *combo, const QString &val);
     bool switchToModify();

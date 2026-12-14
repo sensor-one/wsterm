@@ -95,6 +95,7 @@ private slots:
     void onZoomOut();
     void onZoomReset();
     void onToggleFullScreen();
+    void onChooseTerminalFont();
     void onSendQuickCommand(const QByteArray& payload, bool sendToAllPanes);
     void onSendQuickCommandSequence(const QString& label, const QList<QuickCommandStep>& steps, bool sendToAllPanes);
     void onCancelQuickCommandSequence();
@@ -198,6 +199,8 @@ private:
     void focusActiveTabContent();
     void populateBottomQuickMenu(QMenu *menu);
     void populateLocalShellMenu(QMenu *menu);
+    void populateEncodingMenu(QMenu *menu);
+    void populateFontMenu(QMenu *menu);
     void applyBottomQuickButtonsVisibility();
     void updateStatusBarInfo();
     void restoreLastState();
@@ -225,10 +228,14 @@ private:
     QPointer<QToolButton> m_btnStatusDock;
     QPointer<QToolButton> m_btnStatusQuickCmds;
     QPointer<QToolButton> m_btnStatusLogging;
+    QPointer<QToolButton> m_btnStatusEncoding;
+    QPointer<QToolButton> m_btnStatusFont;
     QPointer<QToolButton> m_btnStatusZoom;
     QPointer<QToolButton> m_btnStopQuickSeq;
     QPointer<QToolButton> m_btnStatusQuickConfig;
     QPointer<QMenu> m_viewQuickButtonsMenu;
+    QPointer<QMenu> m_viewEncodingMenu;
+    QPointer<QAction> m_actChooseFont;
     QPointer<QMenu> m_menuLanguage;
     QPointer<QMenu> m_menuLocalShells;
     QPointer<QAction> m_actQuickCmdBar;

@@ -112,7 +112,23 @@ void QVteImpl::setTextCodec(const QString &code)
 QTextCodec *QVteImpl::getTextCodec()
 {
     if(m_codec == nullptr) {
-        m_codec = QTextCodec::codecForName(m_code.toUtf8());
+        QString key = m_code.trimmed();
+        if(key.isEmpty() || key.compare(QStringLiteral("UTF-8"), Qt::CaseInsensitive) == 0
+           || key.compare(QStringLiteral("UTF8"), Qt::CaseInsensitive) == 0) {
+            m_codec = QTextCodec::codecForName("UTF-8");
+        }else if(key.compare(QStringLiteral("ANSI"), Qt::CaseInsensitive) == 0
+                 || key.compare(QStringLiteral("Default"), Qt::CaseInsensitive) == 0
+                 || key.compare(QStringLiteral("System"), Qt::CaseInsensitive) == 0) {
+            m_codec = QTextCodec::codecForLocale();
+        }else{
+            m_codec = QTextCodec::codecForName(key.toUtf8());
+        }
+        if(m_codec == nullptr) {
+            m_codec = QTextCodec::codecForName("UTF-8");
+        }
+        if(m_codec == nullptr) {
+            m_codec = QTextCodec::codecForLocale();
+        }
     }
     return m_codec;
 }
@@ -120,13 +136,11 @@ QTextCodec *QVteImpl::getTextCodec()
 
 void QVteImpl::process(const QByteArray &data)
 {
-    if(m_codec == nullptr) {
-        m_codec = QTextCodec::codecForName(m_code.toUtf8());
-    }
+    QTextCodec *codec = getTextCodec();
     QByteArray buf = m_bufLeft.isEmpty() ? data : m_bufLeft + data;
     m_bufLeft.clear();
     QTextCodec::ConverterState left;
-    QString utf16Text = m_codec->toUnicode(buf.data(), buf.length(), &left);
+    QString utf16Text = codec->toUnicode(buf.data(), buf.length(), &left);
     int cnt = left.remainingChars;
     if(cnt > 0) {
         m_bufLeft = data.right(cnt);

@@ -35,6 +35,8 @@
 #include <QDebug>
 #include <QPainter>
 #include <QFontMetrics>
+#include <QFontDialog>
+#include <QSet>
 #include <QPushButton>
 #include <QMouseEvent>
 #include <QToolButton>
@@ -139,8 +141,8 @@ QWoSessionTTYProperty::QWoSessionTTYProperty(ETTYType type, QWidget *parent)
     Qt::WindowFlags flags = windowFlags();
     setWindowFlags(flags &~Qt::WindowContextHelpButtonHint);
     setWindowTitle(tr("Session Options"));
-    resize(860, 560);
-    setMinimumSize(820, 500);
+    resize(880, 620);
+    setMinimumSize(820, 560);
 
     initKeyboardPage();
 
@@ -191,7 +193,7 @@ QWoSessionTTYProperty::QWoSessionTTYProperty(ETTYType type, QWidget *parent)
     m_term = m_preview->termItem();
     m_term->setTermName("preview");
     m_term->showTermName(false);
-    m_preview->setFixedHeight(150);
+    m_preview->setFixedHeight(135);
     ui->previewLayout->addWidget(m_preview);
     QTimer *timer = new QTimer(this);
     QObject::connect(timer, SIGNAL(timeout()), this, SLOT(onTimeout()));
@@ -213,19 +215,27 @@ QWoSessionTTYProperty::QWoSessionTTYProperty(ETTYType type, QWidget *parent)
     ui->keytab->setCurrentIndex(-1);
     ui->keytab->setCurrentText(DEFAULT_KEY_TRANSLATOR);
 
-    QList<QString> codec;
-    foreach(QByteArray c, QTextCodec::availableCodecs()) {
-        codec.append(c);
-    }
-    std::sort(codec.begin(), codec.end());
-    ui->codepage->setModel(new QStringListModel(codec, this));
+    // Align with SecureCRT: place Character Encoding directly on Appearance page below Font.
+    ui->verticalLayout_6->removeWidget(ui->groupBox_2);
+    ui->groupBox_2->setParent(ui->pattern);
+    ui->groupBox_2->setTitle(tr("Character Encoding"));
+    ui->groupBox_2->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    ui->verticalLayout->insertWidget(2, ui->groupBox_2);
+    populateCharacterEncodings();
     ui->codepage->setEditable(false);
+    QObject::connect(ui->codepage, SIGNAL(currentIndexChanged(int)), this, SLOT(onCodepageCurrentIndexChanged(int)));
 
+    ui->fontSize->setRange(6, 48);
     ui->fontChooser->setEditable(false);
     m_delegate = new QFontCleanDelegate(ui->fontChooser);
     ui->fontChooser->setItemDelegate(m_delegate);
     QWoFontListModel *model = new QWoFontListModel(this);
     ui->fontChooser->setModel(model);
+
+    QPushButton *btnFontDialog = new QPushButton(tr("Font..."), ui->groupBox_13);
+    btnFontDialog->setToolTip(tr("Open system font chooser dialog"));
+    ui->horizontalLayout_5->insertWidget(3, btnFontDialog);
+    QObject::connect(btnFontDialog, SIGNAL(clicked()), this, SLOT(onFontDialogClicked()));
 
     QObject::connect(ui->keymap, SIGNAL(doubleClicked(QModelIndex)), this, SLOT(onKeymapItemDBClicked(QModelIndex)));
     QHeaderView *hdrView = ui->keymap->header();
@@ -295,7 +305,7 @@ QWoSessionTTYProperty::QWoSessionTTYProperty(ETTYType type, QWidget *parent)
         ui->systemFont->setFont(ft);
         int pointSize = ft.pointSize();
         QString family = ft.family();
-        QString label = tr("System recommand:") + QString("%1,%2").arg(family).arg(pointSize);
+        QString label = tr("System recommended:") + QString(" %1, %2pt").arg(family).arg(pointSize);
         ui->systemFont->setText(label);
     }
 
@@ -550,14 +560,15 @@ void QWoSessionTTYProperty::setCustom(const QVariantMap &_mdata)
     }
     {
         QString name = mdata.value("textCodec", mdata.value("textcodec", DEFAULT_TEXT_CODEC)).toString();
-        ui->codepage->setCurrentText(name);
-        m_term->setTextCodec(name);
+        selectCodec(name);
+        m_term->setTextCodec(selectedCodec());
     }
     {
         QFont ft = QFontDatabase::systemFont(QFontDatabase::FixedFont);
         QString fontName = mdata.value("fontName", ft.family()).toString();
-        int fontSize = mdata.value("fontSize", ft.pointSize()).toInt();
+        int fontSize = qBound(6, mdata.value("fontSize", ft.pointSize()).toInt(), 48);
         ui->fontSize->setValue(fontSize);
+        ensureFontInChooser(fontName);
         ui->fontChooser->setCurrentText(fontName);
         m_term->setTerminalFont(fontName, fontSize);
         refleshFontPreview();
@@ -872,6 +883,129 @@ void QWoSessionTTYProperty::onFontValueChanged(int v)
     refleshFontPreview();
 }
 
+void QWoSessionTTYProperty::onFontDialogClicked()
+{
+    QString family = ui->fontChooser->currentText();
+    int pt = ui->fontSize->value();
+    QFont initialFont(family, pt);
+    bool ok = false;
+    QFont chosen = QFontDialog::getFont(&ok, initialFont, this, tr("Select Terminal Font"));
+    if(!ok) {
+        return;
+    }
+    QString newFamily = chosen.family();
+    int newSize = qBound(6, chosen.pointSize() > 0 ? chosen.pointSize() : pt, 48);
+    ensureFontInChooser(newFamily);
+    ui->fontChooser->setCurrentText(newFamily);
+    ui->fontSize->setValue(newSize);
+    refleshFontPreview();
+}
+
+void QWoSessionTTYProperty::onCodepageCurrentIndexChanged(int idx)
+{
+    Q_UNUSED(idx);
+    if(m_term) {
+        m_term->setTextCodec(selectedCodec());
+    }
+}
+
+void QWoSessionTTYProperty::populateCharacterEncodings()
+{
+    ui->codepage->clear();
+    QTextCodec *loc = QTextCodec::codecForLocale();
+    QString localeName = loc ? QString::fromLatin1(loc->name()) : QStringLiteral("System");
+
+    struct CodecEntry {
+        QString id;
+        QString label;
+    };
+    const QList<CodecEntry> curated = {
+        { QStringLiteral("UTF-8"),        QStringLiteral("UTF-8") },
+        { QStringLiteral("ANSI"),         tr("ANSI / System Default (%1)").arg(localeName) },
+        { QStringLiteral("GB18030"),      tr("GB18030 (Simplified Chinese)") },
+        { QStringLiteral("GBK"),          tr("GBK (Simplified Chinese)") },
+        { QStringLiteral("Big5"),         tr("Big5 (Traditional Chinese)") },
+        { QStringLiteral("ISO-8859-1"),   tr("ISO-8859-1 (Western European / Latin-1)") },
+        { QStringLiteral("Windows-1252"), tr("Windows-1252 (Western ANSI)") },
+        { QStringLiteral("Shift-JIS"),    tr("Shift-JIS (Japanese)") },
+        { QStringLiteral("EUC-JP"),       tr("EUC-JP (Japanese)") },
+        { QStringLiteral("EUC-KR"),       tr("EUC-KR (Korean)") },
+        { QStringLiteral("KOI8-R"),       tr("KOI8-R (Cyrillic)") },
+        { QStringLiteral("Windows-1251"), tr("Windows-1251 (Cyrillic)") },
+        { QStringLiteral("IBM850"),       tr("IBM850 (OEM Latin-1)") },
+        { QStringLiteral("IBM437"),       tr("IBM437 (OEM US)") }
+    };
+
+    QSet<QString> seen;
+    for(const CodecEntry &entry : curated) {
+        ui->codepage->addItem(entry.label, entry.id);
+        seen.insert(entry.id.toLower());
+    }
+
+    QStringList extras;
+    const QList<QByteArray> all = QTextCodec::availableCodecs();
+    for(const QByteArray &c : all) {
+        QString name = QString::fromLatin1(c);
+        QString lower = name.toLower();
+        if(!seen.contains(lower)) {
+            seen.insert(lower);
+            extras.append(name);
+        }
+    }
+    extras.sort(Qt::CaseInsensitive);
+    if(!extras.isEmpty()) {
+        ui->codepage->insertSeparator(ui->codepage->count());
+        for(const QString &name : extras) {
+            ui->codepage->addItem(name, name);
+        }
+    }
+}
+
+void QWoSessionTTYProperty::selectCodec(const QString &codec)
+{
+    QString key = codec.trimmed();
+    if(key.isEmpty() || key.compare(QStringLiteral("UTF8"), Qt::CaseInsensitive) == 0) {
+        key = QStringLiteral("UTF-8");
+    }else if(key.compare(QStringLiteral("System"), Qt::CaseInsensitive) == 0
+             || key.compare(QStringLiteral("Default"), Qt::CaseInsensitive) == 0) {
+        key = QStringLiteral("ANSI");
+    }
+    for(int i = 0; i < ui->codepage->count(); ++i) {
+        QString data = ui->codepage->itemData(i).toString();
+        if(!data.isEmpty() && data.compare(key, Qt::CaseInsensitive) == 0) {
+            ui->codepage->setCurrentIndex(i);
+            return;
+        }
+    }
+    ui->codepage->addItem(key, key);
+    ui->codepage->setCurrentIndex(ui->codepage->count() - 1);
+}
+
+QString QWoSessionTTYProperty::selectedCodec() const
+{
+    QString data = ui->codepage->currentData().toString();
+    if(!data.isEmpty()) {
+        return data;
+    }
+    QString txt = ui->codepage->currentText().trimmed();
+    return txt.isEmpty() ? QString::fromLatin1(DEFAULT_TEXT_CODEC) : txt;
+}
+
+void QWoSessionTTYProperty::ensureFontInChooser(const QString &family)
+{
+    if(family.trimmed().isEmpty()) {
+        return;
+    }
+    if(ui->fontChooser->findText(family) >= 0) {
+        return;
+    }
+    if(QWoFontListModel *model = qobject_cast<QWoFontListModel*>(ui->fontChooser->model())) {
+        QStringList list = model->stringList();
+        list.append(family);
+        model->setStringList(list);
+    }
+}
+
 void QWoSessionTTYProperty::onBkImageAlphaValueChanged(int v)
 {
     ui->alphaValue->setText(QString::number(v));
@@ -1019,7 +1153,7 @@ QVariantMap QWoSessionTTYProperty::save()
 
     QString schema = ui->schema->currentText();
     QString keytab = ui->keytab->currentText();
-    QString textcodec = ui->codepage->currentText();
+    QString textcodec = selectedCodec();
     QString fontName = ui->fontChooser->currentText();
     int fontSize = ui->fontSize->value();
     QString cursorType = ui->blockCursor->isChecked() ? "block" : (ui->beamCursor->isChecked() ? "beam": "underline");
@@ -1078,13 +1212,14 @@ void QWoSessionTTYProperty::initDefault()
     m_term->setKeyTranslatorByName(keytab);
 
     QString codec = mdata.value("textCodec", mdata.value("textcodec", DEFAULT_TEXT_CODEC)).toString();
-    ui->codepage->setCurrentText(codec);
-    m_term->setTextCodec(codec);
+    selectCodec(codec);
+    m_term->setTextCodec(selectedCodec());
 
     QFont ft = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     QString fontName = mdata.value("fontName", ft.family()).toString();
+    ensureFontInChooser(fontName);
     ui->fontChooser->setCurrentText(fontName);
-    int fontSize = mdata.value("fontSize", ft.pointSize()).toInt();
+    int fontSize = qBound(6, mdata.value("fontSize", ft.pointSize()).toInt(), 48);
     ui->fontSize->setValue(fontSize);
     m_term->setTerminalFont(fontName, fontSize);
     refleshFontPreview();
@@ -1139,8 +1274,9 @@ void QWoSessionTTYProperty::initDefault()
 
 void QWoSessionTTYProperty::setFixPreviewString()
 {
-    m_term->clearAll();    
+    m_term->clearAll();
     m_term->parseTest();
+    m_term->parse(QStringLiteral("\r\n\033[0m\033[36m中文预览: 终端字体与字符集测试  0123456789  Il1 O0\033[0m").toUtf8());
 }
 
 void QWoSessionTTYProperty::refleshFontPreview()

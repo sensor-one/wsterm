@@ -211,6 +211,95 @@ int QWoTermWidget::zoomPercent() const
     return m_term ? m_term->zoomPercent() : 100;
 }
 
+QString QWoTermWidget::currentTextCodec() const
+{
+    return m_term ? m_term->textCodec() : QString::fromLatin1(DEFAULT_TEXT_CODEC);
+}
+
+QFont QWoTermWidget::currentTerminalFont() const
+{
+    return m_term ? m_term->terminalFont() : QFontDatabase::systemFont(QFontDatabase::FixedFont);
+}
+
+void QWoTermWidget::applySessionCodec(const QString &codec, bool persist)
+{
+    QString clean = codec.trimmed().isEmpty() ? QString::fromLatin1(DEFAULT_TEXT_CODEC) : codec.trimmed();
+    if(m_term) {
+        m_term->setTextCodec(clean);
+    }
+    if(persist) {
+        if(m_ttype == ETTLocalShell) {
+            QVariantMap prop = QWoSetting::localShell();
+            prop.insert("textCodec", clean);
+            prop.insert("textcodec", clean);
+            QWoSetting::setLocalShell(prop);
+        }else if(m_ttype == ETTSerialPort) {
+            QVariantMap prop = QWoSetting::serialPort();
+            prop.insert("textCodec", clean);
+            prop.insert("textcodec", clean);
+            QWoSetting::setSerialPort(prop);
+        }else{
+            HostInfo hi = QWoSshConf::instance()->find(m_target);
+            if(hi.isValid()) {
+                QVariantMap prop = HostInfo::configure(hi.props, hi.type);
+                prop.insert("textCodec", clean);
+                prop.insert("textcodec", clean);
+                HostInfo::updateConfigure(hi.props, hi.type, prop);
+                if(QWoSshConf::instance()->exists(hi.name)) {
+                    QWoSshConf::instance()->modify(hi);
+                }else if(QWoSshConf::instance()->isTempHost(hi.name)) {
+                    QWoSshConf::instance()->updateTempHost(hi);
+                }
+            }
+        }
+    }
+    if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+        mw->refreshLoggingStatus();
+        mw->showTemporaryStatus(tr("Character encoding: %1").arg(clean), 1800);
+    }
+}
+
+void QWoTermWidget::applySessionFont(const QString &family, int pointSize, bool persist)
+{
+    if(family.trimmed().isEmpty()) {
+        return;
+    }
+    int clampedSize = qBound(6, pointSize, 48);
+    if(m_term) {
+        m_term->setTerminalFont(family, clampedSize);
+    }
+    if(persist) {
+        if(m_ttype == ETTLocalShell) {
+            QVariantMap prop = QWoSetting::localShell();
+            prop.insert("fontName", family);
+            prop.insert("fontSize", clampedSize);
+            QWoSetting::setLocalShell(prop);
+        }else if(m_ttype == ETTSerialPort) {
+            QVariantMap prop = QWoSetting::serialPort();
+            prop.insert("fontName", family);
+            prop.insert("fontSize", clampedSize);
+            QWoSetting::setSerialPort(prop);
+        }else{
+            HostInfo hi = QWoSshConf::instance()->find(m_target);
+            if(hi.isValid()) {
+                QVariantMap prop = HostInfo::configure(hi.props, hi.type);
+                prop.insert("fontName", family);
+                prop.insert("fontSize", clampedSize);
+                HostInfo::updateConfigure(hi.props, hi.type, prop);
+                if(QWoSshConf::instance()->exists(hi.name)) {
+                    QWoSshConf::instance()->modify(hi);
+                }else if(QWoSshConf::instance()->isTempHost(hi.name)) {
+                    QWoSshConf::instance()->updateTempHost(hi);
+                }
+            }
+        }
+    }
+    if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+        mw->refreshLoggingStatus();
+        mw->showTemporaryStatus(tr("Font: %1, %2pt").arg(family).arg(clampedSize), 1800);
+    }
+}
+
 bool QWoTermWidget::hasHistoryFile() const
 {
     return m_term->hasHistoryFile();
@@ -261,6 +350,9 @@ void QWoTermWidget::openSessionOptions(int initialCategory)
                 }
             }
         }
+        if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+            mw->refreshLoggingStatus();
+        }
         return;
     }
 
@@ -291,6 +383,9 @@ void QWoTermWidget::openSessionOptions(int initialCategory)
                     tw->reloadProperty();
                 }
             }
+        }
+        if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+            mw->refreshLoggingStatus();
         }
         return;
     }
@@ -330,6 +425,9 @@ void QWoTermWidget::openSessionOptions(int initialCategory)
                 tw->reloadProperty();
             }
         }
+    }
+    if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+        mw->refreshLoggingStatus();
     }
 }
 
@@ -510,9 +608,8 @@ void QWoTermWidget::resetProperty(QVariantMap mdata, bool force)
 
     QFont ft = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     QString fontName = mdata.value("fontName", ft.family()).toString();
-    int fontSize = mdata.value("fontSize", ft.pointSize()).toInt();
-    QStringList families = QKxUtils::availableFontFamilies();
-    if(families.contains(fontName)) {
+    int fontSize = qBound(6, mdata.value("fontSize", ft.pointSize()).toInt(), 48);
+    if(!fontName.isEmpty()) {
         m_term->setTerminalFont(fontName, fontSize);
     }
     QString cursorType = mdata.value("cursorType", "block").toString();

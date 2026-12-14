@@ -93,6 +93,11 @@ public:
     void resetZoom();
     int zoomPercent() const;
 
+    QString currentTextCodec() const;
+    QFont currentTerminalFont() const;
+    void applySessionCodec(const QString &codec, bool persist = true);
+    void applySessionFont(const QString &family, int pointSize, bool persist = true);
+
     bool hasHistoryFile() const;
     QString historyFilePath() const;
     void outputHistoryToFile();

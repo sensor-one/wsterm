@@ -64,6 +64,8 @@
 
 #include <QApplication>
 #include <QLineEdit>
+#include <QFontDialog>
+#include <QTextCodec>
 #include <QFileDialog>
 #include <QCloseEvent>
 #include <QMenuBar>
@@ -731,6 +733,8 @@ void QWoMainWindow::onSessionOptions()
         }
         if(tw != nullptr) {
             tw->openSessionOptions();
+            updateStatusBarInfo();
+            focusActiveTabContent();
             return;
         }
     }
@@ -745,7 +749,26 @@ void QWoMainWindow::onSessionOptions()
                 all.at(i)->reloadProperty();
             }
         }
+        updateStatusBarInfo();
     }
+    focusActiveTabContent();
+}
+
+void QWoMainWindow::onChooseTerminalFont()
+{
+    QWoTermWidget *tw = activeTermWidget();
+    if(tw == nullptr) {
+        return;
+    }
+    QFont cur = tw->currentTerminalFont();
+    bool ok = false;
+    QFont chosen = QFontDialog::getFont(&ok, cur, this, tr("Select Terminal Font"));
+    if(ok) {
+        int pt = chosen.pointSize() > 0 ? chosen.pointSize() : cur.pointSize();
+        tw->applySessionFont(chosen.family(), pt, true);
+        updateStatusBarInfo();
+    }
+    focusActiveTabContent();
 }
 
 void QWoMainWindow::onSendQuickCommand(const QByteArray &payload, bool sendToAllPanes)
@@ -1715,6 +1738,12 @@ void QWoMainWindow::onMenuEditAboutToShow()
 void QWoMainWindow::onMenuViewAboutToShow()
 {
     bool hasTerm = (activeTermWidget() != nullptr);
+    if(m_viewEncodingMenu) {
+        m_viewEncodingMenu->setEnabled(hasTerm);
+    }
+    if(m_actChooseFont) {
+        m_actChooseFont->setEnabled(hasTerm);
+    }
     if(m_actZoomIn) {
         m_actZoomIn->setEnabled(hasTerm);
     }
@@ -1931,6 +1960,12 @@ void QWoMainWindow::initMenuBar()
     QObject::connect(m_viewQuickButtonsMenu, &QMenu::aboutToShow, this, [=]() {
         populateBottomQuickMenu(m_viewQuickButtonsMenu);
     });
+    ui->menuView->addSeparator();
+    m_viewEncodingMenu = ui->menuView->addMenu(tr("Character Encoding"));
+    QObject::connect(m_viewEncodingMenu, &QMenu::aboutToShow, this, [=]() {
+        populateEncodingMenu(m_viewEncodingMenu);
+    });
+    m_actChooseFont = ui->menuView->addAction(tr("Font..."), this, SLOT(onChooseTerminalFont()));
     ui->menuView->addSeparator();
     m_actZoomIn = ui->menuView->addAction(tr("Zoom In"), this, SLOT(onZoomIn()));
     m_actZoomOut = ui->menuView->addAction(tr("Zoom Out"), this, SLOT(onZoomOut()));
@@ -2364,6 +2399,28 @@ void QWoMainWindow::initStatusBar()
     bar->addPermanentWidget(btnNextTab);
     m_statusQuickButtons["tabnav"].append(btnNextTab);
 
+    // Terminal Character Encoding quick switcher (aligned with SecureCRT)
+    m_btnStatusEncoding = makeStatusBtn(QString(), QStringLiteral("UTF-8"), tr("Character Encoding (click to switch)"));
+    m_btnStatusEncoding->setPopupMode(QToolButton::InstantPopup);
+    m_btnStatusEncoding->setVisible(false);
+    QMenu *encMenu = new QMenu(m_btnStatusEncoding);
+    QObject::connect(encMenu, &QMenu::aboutToShow, this, [=]() {
+        populateEncodingMenu(encMenu);
+    });
+    m_btnStatusEncoding->setMenu(encMenu);
+    bar->addPermanentWidget(m_btnStatusEncoding);
+
+    // Terminal Font quick switcher (aligned with SecureCRT)
+    m_btnStatusFont = makeStatusBtn(QString(), QStringLiteral("Font"), tr("Terminal Font (click to change)"));
+    m_btnStatusFont->setPopupMode(QToolButton::InstantPopup);
+    m_btnStatusFont->setVisible(false);
+    QMenu *fontMenu = new QMenu(m_btnStatusFont);
+    QObject::connect(fontMenu, &QMenu::aboutToShow, this, [=]() {
+        populateFontMenu(fontMenu);
+    });
+    m_btnStatusFont->setMenu(fontMenu);
+    bar->addPermanentWidget(m_btnStatusFont);
+
     // Terminal zoom indicator & quick zoom menu
     m_btnStatusZoom = makeStatusBtn(QString(), QStringLiteral("100%"), tr("Terminal Zoom (Ctrl+Mouse Wheel / Ctrl+= / Ctrl+- / Ctrl+0)"));
     m_btnStatusZoom->setPopupMode(QToolButton::InstantPopup);
@@ -2396,6 +2453,109 @@ void QWoMainWindow::initStatusBar()
 
     applyBottomQuickButtonsVisibility();
     updateStatusBarInfo();
+}
+
+void QWoMainWindow::populateEncodingMenu(QMenu *menu)
+{
+    if(menu == nullptr) {
+        return;
+    }
+    menu->clear();
+    QWoTermWidget *tw = activeTermWidget();
+    if(tw == nullptr) {
+        return;
+    }
+    QString current = tw->currentTextCodec().trimmed();
+    if(current.isEmpty()) {
+        current = QStringLiteral("UTF-8");
+    }
+    QTextCodec *loc = QTextCodec::codecForLocale();
+    QString localeName = loc ? QString::fromLatin1(loc->name()) : QStringLiteral("System");
+
+    struct EncItem {
+        QString id;
+        QString label;
+    };
+    const QList<EncItem> items = {
+        { QStringLiteral("UTF-8"),        QStringLiteral("UTF-8") },
+        { QStringLiteral("ANSI"),         tr("ANSI / System Default (%1)").arg(localeName) },
+        { QStringLiteral("GB18030"),      tr("GB18030 (Simplified Chinese)") },
+        { QStringLiteral("GBK"),          tr("GBK (Simplified Chinese)") },
+        { QStringLiteral("Big5"),         tr("Big5 (Traditional Chinese)") },
+        { QStringLiteral("ISO-8859-1"),   tr("ISO-8859-1 (Western European / Latin-1)") },
+        { QStringLiteral("Windows-1252"), tr("Windows-1252 (Western ANSI)") },
+        { QStringLiteral("Shift-JIS"),    tr("Shift-JIS (Japanese)") },
+        { QStringLiteral("EUC-JP"),       tr("EUC-JP (Japanese)") },
+        { QStringLiteral("EUC-KR"),       tr("EUC-KR (Korean)") },
+        { QStringLiteral("KOI8-R"),       tr("KOI8-R (Cyrillic)") },
+        { QStringLiteral("Windows-1251"), tr("Windows-1251 (Cyrillic)") },
+        { QStringLiteral("IBM850"),       tr("IBM850 (OEM Latin-1)") },
+        { QStringLiteral("IBM437"),       tr("IBM437 (OEM US)") }
+    };
+
+    bool matched = false;
+    for(const EncItem &it : items) {
+        QAction *act = menu->addAction(it.label);
+        act->setCheckable(true);
+        bool isCur = (current.compare(it.id, Qt::CaseInsensitive) == 0);
+        if(isCur) {
+            matched = true;
+        }
+        act->setChecked(isCur);
+        QString codecId = it.id;
+        QObject::connect(act, &QAction::triggered, this, [=]() {
+            QWoTermWidget *active = activeTermWidget();
+            if(active) {
+                active->applySessionCodec(codecId, true);
+                updateStatusBarInfo();
+                focusActiveTabContent();
+            }
+        });
+    }
+    if(!matched) {
+        menu->addSeparator();
+        QAction *actCur = menu->addAction(current);
+        actCur->setCheckable(true);
+        actCur->setChecked(true);
+        actCur->setEnabled(false);
+    }
+    menu->addSeparator();
+    menu->addAction(tr("More Encodings (Session Options)..."), this, SLOT(onSessionOptions()));
+}
+
+void QWoMainWindow::populateFontMenu(QMenu *menu)
+{
+    if(menu == nullptr) {
+        return;
+    }
+    menu->clear();
+    QWoTermWidget *tw = activeTermWidget();
+    if(tw == nullptr) {
+        return;
+    }
+    QFont cur = tw->currentTerminalFont();
+    QString fam = cur.family();
+    int curPt = cur.pointSize();
+
+    menu->addAction(tr("Choose Font..."), this, SLOT(onChooseTerminalFont()));
+    menu->addSeparator();
+
+    const int sizes[] = { 9, 10, 11, 12, 14, 16, 18, 20, 24 };
+    for(int sz : sizes) {
+        QAction *act = menu->addAction(QStringLiteral("%1 pt").arg(sz));
+        act->setCheckable(true);
+        act->setChecked(curPt == sz);
+        QObject::connect(act, &QAction::triggered, this, [=]() {
+            QWoTermWidget *active = activeTermWidget();
+            if(active) {
+                active->applySessionFont(active->currentTerminalFont().family(), sz, true);
+                updateStatusBarInfo();
+                focusActiveTabContent();
+            }
+        });
+    }
+    menu->addSeparator();
+    menu->addAction(tr("Appearance Options (Session Options)..."), this, SLOT(onSessionOptions()));
 }
 
 void QWoMainWindow::populateLocalShellMenu(QMenu *menu)
@@ -2568,6 +2728,28 @@ void QWoMainWindow::updateStatusBarInfo()
             QString fn = QFileInfo(fp).fileName();
             m_btnStatusLogging->setText(QStringLiteral("● LOG: %1").arg(fn.isEmpty() ? tr("Active") : fn));
             m_btnStatusLogging->setToolTip(tr("Logging session from start point to:\n%1\nClick to stop or open log.").arg(fp));
+        }
+    }
+    if(m_btnStatusEncoding) {
+        m_btnStatusEncoding->setVisible(tw != nullptr);
+        if(tw != nullptr) {
+            QString enc = tw->currentTextCodec().trimmed();
+            if(enc.isEmpty()) {
+                enc = QStringLiteral("UTF-8");
+            }
+            m_btnStatusEncoding->setText(enc);
+        }
+    }
+    if(m_btnStatusFont) {
+        m_btnStatusFont->setVisible(tw != nullptr);
+        if(tw != nullptr) {
+            QFont ft = tw->currentTerminalFont();
+            QString fam = ft.family();
+            if(fam.length() > 16) {
+                fam = fam.left(15) + QStringLiteral("…");
+            }
+            m_btnStatusFont->setText(QStringLiteral("%1 %2pt").arg(fam).arg(ft.pointSize()));
+            m_btnStatusFont->setToolTip(tr("Terminal Font: %1, %2pt (click to change)").arg(ft.family()).arg(ft.pointSize()));
         }
     }
     if(m_btnStatusZoom) {
