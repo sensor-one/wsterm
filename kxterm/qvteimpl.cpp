@@ -395,6 +395,61 @@ struct LibVTermBridge
             self->queryColorScheme();
             return 1;
         }
+        // Kitty Keyboard Protocol: CSI ? u / CSI > flags u / CSI < count u / CSI = flags ; mode u
+        if(leader && leader[0] != '\0' && leader[1] == '\0'
+           && (!intermed || intermed[0] == '\0')
+           && command == 'u') {
+            QVector<unsigned int> &stack = (self->m_screen == self->m_appScreen)
+                ? self->m_kittyStackApp : self->m_kittyStackMain;
+            char pfx = leader[0];
+            if(pfx == '?') {
+                unsigned int cur = stack.isEmpty() ? 0u : stack.back();
+                char rep[32];
+                int cnt = snprintf(rep, sizeof(rep), "\033[?%uu", cur);
+                if(cnt > 0 && cnt < int(sizeof(rep))) {
+                    self->ttyWrite(rep, size_t(cnt));
+                }
+                return 1;
+            }else if(pfx == '>') {
+                unsigned int nextFlags = (argcount >= 1 && !CSI_ARG_IS_MISSING(args[0]))
+                    ? (static_cast<unsigned int>(CSI_ARG(args[0])) & 0x1Fu) : 0u;
+                if(stack.size() >= 16) {
+                    stack.removeFirst();
+                }
+                stack.append(nextFlags);
+                return 1;
+            }else if(pfx == '<') {
+                long cnt = (argcount >= 1) ? CSI_ARG_COUNT(args[0]) : 1;
+                while(cnt > 0 && !stack.isEmpty()) {
+                    stack.removeLast();
+                    --cnt;
+                }
+                return 1;
+            }else if(pfx == '=') {
+                unsigned int req = (argcount >= 1 && !CSI_ARG_IS_MISSING(args[0]))
+                    ? (static_cast<unsigned int>(CSI_ARG(args[0])) & 0x1Fu) : 0u;
+                long opMode = (argcount >= 2) ? CSI_ARG_OR(args[1], 1) : 1;
+                if(stack.isEmpty()) {
+                    stack.append(0u);
+                }
+                if(opMode == 1) {
+                    stack.back() = req;
+                }else if(opMode == 2) {
+                    stack.back() |= req;
+                }else if(opMode == 3) {
+                    stack.back() &= ~req;
+                }
+                return 1;
+            }
+        }
+        // xterm modifyOtherKeys: CSI > 4 ; level m
+        if(leader && leader[0] == '>' && leader[1] == '\0'
+           && (!intermed || intermed[0] == '\0')
+           && command == 'm' && argcount >= 1 && CSI_ARG(args[0]) == 4) {
+            long lvl = (argcount >= 2 && !CSI_ARG_IS_MISSING(args[1])) ? CSI_ARG(args[1]) : 0;
+            self->m_modifyOtherKeys = (lvl >= 0 && lvl <= 2) ? int(lvl) : 0;
+            return 1;
+        }
         return 0;
     }
 
@@ -404,7 +459,8 @@ struct LibVTermBridge
         if(!self) {
             return 0;
         }
-        if(command != 4 && command != 10 && command != 11 && command != 12 && command != 104) {
+        if(command != 4 && command != 9 && command != 10 && command != 11
+           && command != 12 && command != 99 && command != 104 && command != 777) {
             return 0;
         }
         if(frag.initial) {
@@ -425,6 +481,8 @@ struct LibVTermBridge
                 if(self->m_screen) {
                     self->m_screen->resetColor(payload.toInt());
                 }
+            }else if(command == 9 || command == 99 || command == 777) {
+                self->handleOscNotification(command, payload);
             }
         }
         return 1;
@@ -538,6 +596,7 @@ QVteImpl::QVteImpl(QObject *parent)
     , m_syncOutput(false)
     , m_code(QString::fromLatin1(DEFAULT_TEXT_CODEC))
     , m_clipOverflow(false)
+    , m_modifyOtherKeys(0)
 {
     m_cmdScreen = new QKxScreen(this);
     m_cmdScreen->setHistory(new QKxHistoryBuffer(this));
@@ -723,6 +782,9 @@ void QVteImpl::reset()
         m_syncTimer->stop();
     }
     m_penAttrs.reset();
+    m_kittyStackMain.clear();
+    m_kittyStackApp.clear();
+    m_modifyOtherKeys = 0;
     if(m_state) {
         vterm_state_reset(m_state, 1);
     }
@@ -788,6 +850,17 @@ bool QVteImpl::focusReporting() const
     VTermStateModeSnapshot snap;
     vterm_state_get_mode_snapshot(m_state, &snap);
     return snap.report_focus != 0;
+}
+
+unsigned int QVteImpl::kittyKeyboardFlags() const
+{
+    const QVector<unsigned int> &stack = (m_screen == m_appScreen) ? m_kittyStackApp : m_kittyStackMain;
+    return stack.isEmpty() ? 0u : stack.back();
+}
+
+int QVteImpl::modifyOtherKeysLevel() const
+{
+    return m_modifyOtherKeys;
 }
 
 QKxScreen *QVteImpl::screen()
@@ -934,6 +1007,48 @@ void QVteImpl::handleOscDynamicColor(int osc, const QString &payload)
             ttyWrite(buf, size_t(cnt));
         }
     }
+}
+
+void QVteImpl::handleOscNotification(int osc, const QString &payload)
+{
+    QString title;
+    QString body;
+    if(osc == 9) {
+        if(payload.isEmpty() || payload == QLatin1String("4") || payload.startsWith(QLatin1String("4;"))
+           || payload == QLatin1String("9") || payload.startsWith(QLatin1String("9;"))) {
+            return;
+        }
+        body = payload.trimmed();
+    }else if(osc == 99) {
+        int sep = payload.indexOf(QLatin1Char(';'));
+        if(sep < 0) {
+            return;
+        }
+        body = payload.mid(sep + 1).trimmed();
+    }else if(osc == 777) {
+        if(!payload.startsWith(QLatin1String("notify;"))) {
+            return;
+        }
+        QString rest = payload.mid(7);
+        int sep = rest.indexOf(QLatin1Char(';'));
+        if(sep >= 0) {
+            title = rest.left(sep).trimmed();
+            body = rest.mid(sep + 1).trimmed();
+        }else{
+            title = rest.trimmed();
+        }
+    }
+    if(title.isEmpty() && !body.isEmpty()) {
+        int sep = body.indexOf(QLatin1String(": "));
+        if(sep > 0 && sep + 2 < body.length()) {
+            title = body.left(sep).trimmed();
+            body = body.mid(sep + 2).trimmed();
+        }
+    }
+    if(title.isEmpty() && body.isEmpty()) {
+        return;
+    }
+    emit desktopNotification(title, body);
 }
 
 void QVteImpl::queryColorScheme()

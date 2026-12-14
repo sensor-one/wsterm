@@ -91,6 +91,11 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
             mw->showTemporaryStatus(tr("Zoom: %1%").arg(percent), 1500);
         }
     });
+    QObject::connect((QKxTermItem*)m_term, &QKxTermItem::desktopNotification, this, [=](const QString &title, const QString &body) {
+        if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+            mw->handleTerminalNotification(findTermImpl(), title, body);
+        }
+    });
 }
 
 QWoTermWidget::~QWoTermWidget()

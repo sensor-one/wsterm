@@ -125,6 +125,7 @@ QKxTermItem::QKxTermItem(QWidget* parent)
     QObject::connect(m_vte, SIGNAL(sendData(QByteArray)), this, SIGNAL(sendData(QByteArray)));
     QObject::connect(m_vte, SIGNAL(titleChanged(QString)), this, SIGNAL(titleChanged(QString)));
     QObject::connect(m_vte, SIGNAL(titleChanged(QString)), this, SLOT(onGuessActivePathChanged(QString)));
+    QObject::connect(m_vte, SIGNAL(desktopNotification(QString,QString)), this, SIGNAL(desktopNotification(QString,QString)));
 
     m_blinker = new QTimer();
     QObject::connect(m_blinker, SIGNAL(timeout()), this, SLOT(onBlinkTimeout()));
@@ -1129,6 +1130,8 @@ void QKxTermItem::pastePlainText(const QString &txt)
             QTextCodec *m_codec = m_vte->getTextCodec();
             QByteArray buf = m_codec->fromUnicode(txt);
             if(m_vte->bracketedPaste()) {
+                buf.replace("\r\n", "\n");
+                buf.replace("\033[200~", "");
                 buf.replace("\033[201~", "");
                 QByteArray wrapped;
                 wrapped.reserve(buf.size() + 12);
@@ -1698,6 +1701,24 @@ void QKxTermItem::keyReleaseEvent(QKeyEvent *ev)
     m_keyRepeat = QKeyEvent(QEvent::None, 0, Qt::NoModifier);
     if(m_keyAutoRepeat) {
         m_keyAutoRepeat->stop();
+    }
+    if(m_vte && (m_vte->kittyKeyboardFlags() & 2) != 0 && !ev->isAutoRepeat()) {
+        int key = ev->key();
+        Qt::KeyboardModifiers cleanMod = ev->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+        int normKey = (key == Qt::Key_Backtab) ? Qt::Key_Tab : key;
+        if(key == Qt::Key_Backtab) {
+            cleanMod |= Qt::ShiftModifier;
+        }
+        int pressedCombo = normKey | static_cast<int>(cleanMod);
+        bool isLocalShortcut = (!m_pasteShortcut.isEmpty() && pressedCombo == m_pasteShortcut[0])
+            || (!m_copyShortcut.isEmpty() && pressedCombo == m_copyShortcut[0])
+            || (key == Qt::Key_Insert && (cleanMod == Qt::ShiftModifier || cleanMod == Qt::ControlModifier));
+        if(!isLocalShortcut) {
+            QByteArray releaseBuf;
+            if(encodeEnhancedKeyEvent(ev, true, releaseBuf) && !releaseBuf.isEmpty()) {
+                handleSendData(releaseBuf);
+            }
+        }
     }
 }
 
@@ -2753,6 +2774,12 @@ void QKxTermItem::handleKeyEvent(QKeyEvent *ev)
         }
     }
 
+    QByteArray enhancedBuf;
+    if(encodeEnhancedKeyEvent(ev, false, enhancedBuf) && !enhancedBuf.isEmpty()) {
+        handleSendData(enhancedBuf);
+        return;
+    }
+
     QByteArray buf;
     QKxKeyTranslator::EOperation op = QKxKeyTranslator::ENotDefined;
     m_keyTranslator->match(key, modifiers, vtmode, op, buf);
@@ -2889,6 +2916,170 @@ void QKxTermItem::handleKeyEvent(QKeyEvent *ev)
             handleSendData(buf);
         }
     }
+}
+
+bool QKxTermItem::encodeEnhancedKeyEvent(QKeyEvent *ev, bool isRelease, QByteArray &out) const
+{
+    if(m_vte == nullptr || ev == nullptr) {
+        return false;
+    }
+    const unsigned int kflags = m_vte->kittyKeyboardFlags();
+    const int mokLevel = m_vte->modifyOtherKeysLevel();
+    if(kflags == 0 && mokLevel < 2) {
+        return false;
+    }
+
+    int key = ev->key();
+    Qt::KeyboardModifiers cleanMod = ev->modifiers() & (Qt::ShiftModifier | Qt::AltModifier | Qt::ControlModifier | Qt::MetaModifier);
+    if(key == Qt::Key_Backtab) {
+        key = Qt::Key_Tab;
+        cleanMod |= Qt::ShiftModifier;
+    }
+
+    if(key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Alt
+       || key == Qt::Key_Meta || key == Qt::Key_AltGr || key == Qt::Key_CapsLock
+       || key == Qt::Key_NumLock || key == Qt::Key_ScrollLock || key == Qt::Key_Super_L
+       || key == Qt::Key_Super_R || key == Qt::Key_Hyper_L || key == Qt::Key_Hyper_R) {
+        return false;
+    }
+
+    int modBits = 0;
+    if(cleanMod & Qt::ShiftModifier)   modBits |= 1;
+    if(cleanMod & Qt::AltModifier)     modBits |= 2;
+    if(cleanMod & Qt::ControlModifier) modBits |= 4;
+    if(cleanMod & Qt::MetaModifier)    modBits |= 8;
+    const int modParam = 1 + modBits;
+    const bool hasNonShiftMod = (cleanMod & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) != 0;
+
+    auto unshiftAscii = [](int k) -> int {
+        switch(k) {
+        case '!': return '1';
+        case '@': return '2';
+        case '#': return '3';
+        case '$': return '4';
+        case '%': return '5';
+        case '^': return '6';
+        case '&': return '7';
+        case '*': return '8';
+        case '(': return '9';
+        case ')': return '0';
+        case '_': return '-';
+        case '+': return '=';
+        case '{': return '[';
+        case '}': return ']';
+        case '|': return '\\';
+        case ':': return ';';
+        case '"': return '\'';
+        case '<': return ',';
+        case '>': return '.';
+        case '?': return '/';
+        case '~': return '`';
+        default: return k;
+        }
+    };
+
+    int baseCp = 0;
+    int shiftedCp = 0;
+    bool encode = false;
+
+    const bool reportAll = (kflags & 8) != 0;
+    if(key == Qt::Key_Escape) {
+        baseCp = 27;
+        encode = (kflags != 0) || (modBits != 0);
+    }else if(key == Qt::Key_Return || key == Qt::Key_Enter) {
+        baseCp = 13;
+        encode = (modBits != 0) || reportAll;
+    }else if(key == Qt::Key_Tab) {
+        baseCp = 9;
+        encode = (kflags != 0) ? ((modBits != 0) || reportAll) : hasNonShiftMod;
+    }else if(key == Qt::Key_Backspace) {
+        baseCp = 127;
+        encode = (modBits != 0) || reportAll;
+    }else if(key == Qt::Key_Space) {
+        baseCp = 32;
+        encode = (kflags != 0) ? ((modBits != 0) || reportAll) : hasNonShiftMod;
+    }else if(key >= Qt::Key_A && key <= Qt::Key_Z) {
+        baseCp = key + 32;
+        if(cleanMod & Qt::ShiftModifier) {
+            shiftedCp = key;
+        }
+        encode = (kflags != 0) ? (hasNonShiftMod || reportAll)
+                               : ((cleanMod & Qt::ControlModifier) && (cleanMod & (Qt::ShiftModifier | Qt::AltModifier)));
+    }else if(key >= 0x21 && key <= 0x7E) {
+        if(cleanMod & Qt::ShiftModifier) {
+            int unshifted = unshiftAscii(key);
+            if(unshifted != key) {
+                baseCp = unshifted;
+                shiftedCp = key;
+            }else{
+                baseCp = key;
+            }
+        }else{
+            baseCp = key;
+        }
+        encode = (kflags != 0) ? (hasNonShiftMod || reportAll)
+                               : ((cleanMod & Qt::ControlModifier) && (cleanMod & (Qt::ShiftModifier | Qt::AltModifier)));
+    }
+
+    if(!encode || baseCp <= 0) {
+        return false;
+    }
+
+    if(kflags != 0) {
+        const bool reportEvents = (kflags & 2) != 0;
+        if(isRelease && !reportEvents) {
+            return false;
+        }
+        int eventType = 1;
+        if(isRelease) {
+            eventType = 3;
+        }else if(reportEvents && ev->isAutoRepeat()) {
+            eventType = 2;
+        }
+
+        QString keyPart = QString::number(baseCp);
+        if((kflags & 4) != 0 && shiftedCp > 0 && shiftedCp != baseCp) {
+            keyPart += QLatin1Char(':') + QString::number(shiftedCp);
+        }
+
+        QString textPart;
+        if((kflags & 16) != 0 && !isRelease && !hasNonShiftMod) {
+            const QString txt = ev->text();
+            QStringList cps;
+            for(int i = 0; i < txt.size(); ++i) {
+                uint cp = txt.at(i).unicode();
+                if(cp >= 0x20 && cp != 0x7F) {
+                    cps.append(QString::number(cp));
+                }
+            }
+            if(!cps.isEmpty()) {
+                textPart = QLatin1Char(';') + cps.join(QLatin1Char(':'));
+            }
+        }
+
+        QString modPart;
+        if(eventType > 1) {
+            modPart = QString::number(modParam) + QLatin1Char(':') + QString::number(eventType);
+        }else if(modParam > 1 || !textPart.isEmpty()) {
+            modPart = QString::number(modParam);
+        }
+
+        QString seq = QStringLiteral("\x1b[") + keyPart;
+        if(!modPart.isEmpty()) {
+            seq += QLatin1Char(';') + modPart;
+        }
+        seq += textPart + QLatin1Char('u');
+        out = seq.toLatin1();
+        return true;
+    }
+
+    // xterm modifyOtherKeys level 2 fallback (press only)
+    if(isRelease || modBits == 0) {
+        return false;
+    }
+    int mokCp = (shiftedCp > 0) ? shiftedCp : baseCp;
+    out = QStringLiteral("\x1b[27;%1;%2~").arg(modParam).arg(mokCp).toLatin1();
+    return true;
 }
 
 void QKxTermItem::handleSendData(const QByteArray &buf)

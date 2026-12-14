@@ -98,6 +98,7 @@
 #include <QScrollArea>
 #include <QSet>
 #include <QSignalBlocker>
+#include <QSystemTrayIcon>
 
 QWoMainWindow::QWoMainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -267,6 +268,9 @@ QWoMainWindow::~QWoMainWindow()
     delete ui;
     if(m_dlgTunnel) {
         delete m_dlgTunnel;
+    }
+    if(m_notifyTrayIcon) {
+        m_notifyTrayIcon->hide();
     }
 }
 
@@ -705,12 +709,100 @@ void QWoMainWindow::onTabSeperateButtonClicked()
 
 void QWoMainWindow::onTabCurrentChanged(int idx)
 {
-    Q_UNUSED(idx);
+    clearTabNotificationBadge(idx);
     syncSidebarSftpSession();
     updateStatusBarInfo();
     QTimer::singleShot(0, this, [this]() {
         focusActiveTabContent();
     });
+}
+
+void QWoMainWindow::clearTabNotificationBadge(int idx)
+{
+    if(m_tab == nullptr || idx < 0 || idx >= m_tab->count()) {
+        return;
+    }
+    QWoShowerWidget *sw = m_tab->tabData(idx).value<QWoShowerWidget*>();
+    if(sw && m_notifiedTabs.remove(sw)) {
+        QString txt = m_tab->tabText(idx);
+        const QString prefix = QString(QChar(0x25CF)) + QLatin1Char(' ');
+        if(txt.startsWith(prefix)) {
+            m_tab->setTabText(idx, txt.mid(prefix.length()));
+        }
+        m_tab->setTabTextColor(idx, QColor());
+    }
+}
+
+void QWoMainWindow::handleTerminalNotification(QWoShowerWidget *tabOwner, const QString &title, const QString &body)
+{
+    int tabIdx = -1;
+    if(m_tab && tabOwner) {
+        for(int i = 0; i < m_tab->count(); ++i) {
+            if(m_tab->tabData(i).value<QWoShowerWidget*>() == tabOwner) {
+                tabIdx = i;
+                break;
+            }
+        }
+    }
+
+    const QString badgePrefix = QString(QChar(0x25CF)) + QLatin1Char(' ');
+    QString tabLabel;
+    if(tabIdx >= 0 && m_tab) {
+        tabLabel = m_tab->tabText(tabIdx);
+        if(tabLabel.startsWith(badgePrefix)) {
+            tabLabel = tabLabel.mid(badgePrefix.length());
+        }
+    }
+
+    const bool isBackgroundTab = (tabIdx >= 0 && m_tab && tabIdx != m_tab->currentIndex());
+    const bool isWindowUnfocused = !isActiveWindow();
+
+    if(isBackgroundTab && tabOwner && m_tab) {
+        if(!m_notifiedTabs.contains(tabOwner)) {
+            m_notifiedTabs.insert(tabOwner);
+            QObject::connect(tabOwner, &QObject::destroyed, this, [this](QObject *obj) {
+                m_notifiedTabs.remove(obj);
+            });
+        }
+        QString curText = m_tab->tabText(tabIdx);
+        if(!curText.startsWith(badgePrefix)) {
+            m_tab->setTabText(tabIdx, badgePrefix + curText);
+        }
+        m_tab->setTabTextColor(tabIdx, QColor(QStringLiteral("#F38BA8")));
+    }
+
+    const QString notifTitle = !title.isEmpty() ? title : (!tabLabel.isEmpty() ? tabLabel : tr("FOSTerm"));
+    const QString notifBody = !body.isEmpty() ? body : notifTitle;
+    if(notifBody != notifTitle) {
+        showTemporaryStatus(badgePrefix + notifTitle + QLatin1String(": ") + notifBody, 5000);
+    }else{
+        showTemporaryStatus(badgePrefix + notifTitle, 5000);
+    }
+
+    if(isBackgroundTab || isWindowUnfocused) {
+        m_lastNotifiedTab = tabOwner;
+        QApplication::alert(this, 0);
+        if(QSystemTrayIcon::isSystemTrayAvailable()) {
+            if(m_notifyTrayIcon == nullptr) {
+                m_notifyTrayIcon = new QSystemTrayIcon(windowIcon(), this);
+                QObject::connect(m_notifyTrayIcon, &QSystemTrayIcon::messageClicked, this, [this]() {
+                    showNormal();
+                    raise();
+                    activateWindow();
+                    if(m_lastNotifiedTab && m_tab) {
+                        for(int i = 0; i < m_tab->count(); ++i) {
+                            if(m_tab->tabData(i).value<QWoShowerWidget*>() == m_lastNotifiedTab.data()) {
+                                m_tab->setCurrentIndex(i);
+                                break;
+                            }
+                        }
+                    }
+                });
+                m_notifyTrayIcon->show();
+            }
+            m_notifyTrayIcon->showMessage(notifTitle, notifBody, QSystemTrayIcon::Information, 5000);
+        }
+    }
 }
 
 void QWoMainWindow::onSwitchToNextTab()

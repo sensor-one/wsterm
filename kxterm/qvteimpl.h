@@ -55,6 +55,8 @@ public:
     bool isAnsiMode() const;
     bool bracketedPaste() const;
     bool focusReporting() const;
+    unsigned int kittyKeyboardFlags() const;
+    int modifyOtherKeysLevel() const;
 
     QKxScreen *screen();
     bool appMode();
@@ -76,6 +78,7 @@ signals:
     void screenChanged();
     void contentChanged(bool full);
     void titleChanged(const QString& title);
+    void desktopNotification(const QString& title, const QString& body);
 private:
     void initVTerm();
     void flushContentChanged();
@@ -84,6 +87,7 @@ private:
     void ttyWrite(const char *s);
     void handleOsc4(const QString &payload);
     void handleOscDynamicColor(int osc, const QString &payload);
+    void handleOscNotification(int osc, const QString &payload);
     void queryColorScheme();
     void applyClipboard(const QByteArray &utf8Data);
 
@@ -115,6 +119,9 @@ private:
     QByteArray m_clipBuf;
     bool m_clipOverflow;
     char m_selBuf[4096];
+    QVector<unsigned int> m_kittyStackMain;
+    QVector<unsigned int> m_kittyStackApp;
+    int m_modifyOtherKeys;
 };
 
 #endif // QVTEIMPL_H

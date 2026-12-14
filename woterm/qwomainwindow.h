@@ -17,6 +17,7 @@
 #include <QMainWindow>
 #include <QPointer>
 #include <QDockWidget>
+#include <QSet>
 
 class QMenuBar;
 class QMenu;
@@ -39,6 +40,7 @@ class QWoTunnelDialog;
 class QWoShowerWidget;
 class QWoTermWidget;
 class QWoQuickCommandBar;
+class QSystemTrayIcon;
 
 namespace Ui {
 class QWoMainWindow;
@@ -58,6 +60,7 @@ public:
     void refreshLoggingStatus();
     void onActiveTermFocusChanged();
     void showTemporaryStatus(const QString& msg, int durationMs = 3000);
+    void handleTerminalNotification(QWoShowerWidget *tabOwner, const QString& title, const QString& body);
 
 protected:
     void closeEvent(QCloseEvent *event);
@@ -215,6 +218,7 @@ private:
     void onSidePanelMoveOppositeRequested(bool fromRight, const QString& id);
     void onSwapSidebarsRequested();
     void onSidePanelCurrentChanged(bool isRight, const QString& id);
+    void clearTabNotificationBadge(int idx);
     void focusActiveTabContent();
     void populateBottomQuickMenu(QMenu *menu);
     void populateLocalShellMenu(QMenu *menu);
@@ -264,6 +268,9 @@ private:
     QPointer<QToolButton> m_btnStatusZoom;
     QPointer<QToolButton> m_btnStopQuickSeq;
     QPointer<QToolButton> m_btnStatusQuickConfig;
+    QPointer<QSystemTrayIcon> m_notifyTrayIcon;
+    QPointer<QWoShowerWidget> m_lastNotifiedTab;
+    QSet<QObject*> m_notifiedTabs;
     QPointer<QMenu> m_viewQuickButtonsMenu;
     QPointer<QMenu> m_viewEncodingMenu;
     QPointer<QAction> m_actChooseFont;

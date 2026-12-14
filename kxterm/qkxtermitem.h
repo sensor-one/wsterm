@@ -239,6 +239,7 @@ signals:
     void scrollValueChanged(int lines, int position);
     void backgroundChanged(const QColor &clr);
     void titleChanged(const QString& title);
+    void desktopNotification(const QString& title, const QString& body);
     void zoomChanged(int percent);
     void activePathArrived(const QString& path);
     void showFindTool();
@@ -318,6 +319,7 @@ private:
     void drawLine(QPainter *p, int r, const TermLine& line);
     void drawCursor(QPainter *p, const QRect& rt, const QColor& bg, const QColor& fg,  bool &inverse);
     void handleKeyEvent(QKeyEvent *ev);
+    bool encodeEnhancedKeyEvent(QKeyEvent *ev, bool isRelease, QByteArray& out) const;
     void handleSendData(const QByteArray& buf);
     void sendMouseReport(int buttonCode, bool pressed, const QPoint& pos, Qt::KeyboardModifiers mods);
     void scroll(int offsety);    
