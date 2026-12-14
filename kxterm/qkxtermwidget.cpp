@@ -105,6 +105,8 @@ QKxTermWidget::QKxTermWidget(QWidget* parent)
     vbox->setSpacing(0);
     hbox->addLayout(vbox);
     m_term = new QKxTermItem(this);
+    setFocusPolicy(Qt::StrongFocus);
+    setFocusProxy(m_term);
     vbox->addWidget(m_term);
     m_find = new QKxSearch(m_term, this);
     vbox->addWidget(m_find);

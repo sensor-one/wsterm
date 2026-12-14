@@ -60,8 +60,10 @@
 #include "qwoquickcommandbar.h"
 
 #include "qwotermwidgetimpl.h"
+#include "qwopasswordinput.h"
 
 #include <QApplication>
+#include <QLineEdit>
 #include <QFileDialog>
 #include <QCloseEvent>
 #include <QMenuBar>
@@ -144,8 +146,10 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     m_tab->setElideMode(Qt::ElideRight);
     m_tab->setUsesScrollButtons(true);
     m_tab->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    m_tab->setFocusPolicy(Qt::NoFocus);
 
     m_btnNewTab = new QToolButton(tabBarStrip);
+    m_btnNewTab->setFocusPolicy(Qt::NoFocus);
     m_btnNewTab->setObjectName("btnNewTab");
     m_btnNewTab->setIcon(QIcon("../private/skins/black/add2.png"));
     m_btnNewTab->setIconSize(QSize(13, 13));
@@ -162,6 +166,13 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     tabBarLayout->addStretch(1);
 
     QObject::connect(m_tab, SIGNAL(currentChanged(int)), this, SLOT(onTabCurrentChanged(int)));
+    QObject::connect(m_tab, &QTabBar::tabBarClicked, this, [=](int idx) {
+        if(idx >= 0) {
+            QTimer::singleShot(0, this, [this]() {
+                focusActiveTabContent();
+            });
+        }
+    });
 
 
     m_shower = new QWoShower(m_tab, this);
@@ -604,6 +615,9 @@ void QWoMainWindow::onTabCurrentChanged(int idx)
 {
     Q_UNUSED(idx);
     updateStatusBarInfo();
+    QTimer::singleShot(0, this, [this]() {
+        focusActiveTabContent();
+    });
 }
 
 void QWoMainWindow::onSwitchToNextTab()
@@ -646,23 +660,52 @@ void QWoMainWindow::focusActiveTabContent()
     if(w == nullptr) {
         return;
     }
+    if(QWoPasswordInput *pwd = w->findChild<QWoPasswordInput*>()) {
+        if(pwd->isVisible()) {
+            if(QLineEdit *edit = pwd->findChild<QLineEdit*>()) {
+                edit->setFocus(Qt::OtherFocusReason);
+            }else{
+                pwd->setFocus(Qt::OtherFocusReason);
+            }
+            return;
+        }
+    }
     if(QWoTermWidgetImpl *impl = qobject_cast<QWoTermWidgetImpl*>(w)) {
         QList<QPointer<QWoTermWidget>> terms = impl->termAll();
-        QWoTermWidget *last = QWoTermWidget::lastFocusTermWidget();
+        QWoTermWidget *tabLast = qobject_cast<QWoTermWidget*>(impl->lastFocusWidget());
+        if(tabLast != nullptr && terms.contains(tabLast) && tabLast->isVisible()) {
+            if(QKxTermItem *item = tabLast->termItem()) {
+                item->setFocus(Qt::OtherFocusReason);
+                return;
+            }
+            tabLast->setFocus(Qt::OtherFocusReason);
+            return;
+        }
+        QWoTermWidget *globalLast = QWoTermWidget::lastFocusTermWidget();
         for(int i = 0; i < terms.size(); ++i) {
-            if(terms.at(i) != nullptr && terms.at(i) == last) {
-                last->setFocus();
+            QWoTermWidget *tw = terms.at(i);
+            if(tw != nullptr && tw == globalLast && tw->isVisible()) {
+                if(QKxTermItem *item = tw->termItem()) {
+                    item->setFocus(Qt::OtherFocusReason);
+                    return;
+                }
+                tw->setFocus(Qt::OtherFocusReason);
                 return;
             }
         }
         for(int i = 0; i < terms.size(); ++i) {
-            if(terms.at(i) != nullptr) {
-                terms.at(i)->setFocus();
+            QWoTermWidget *tw = terms.at(i);
+            if(tw != nullptr && tw->isVisible()) {
+                if(QKxTermItem *item = tw->termItem()) {
+                    item->setFocus(Qt::OtherFocusReason);
+                    return;
+                }
+                tw->setFocus(Qt::OtherFocusReason);
                 return;
             }
         }
     }
-    w->setFocus();
+    w->setFocus(Qt::OtherFocusReason);
 }
 
 void QWoMainWindow::onDuplicateCurrentTab()
