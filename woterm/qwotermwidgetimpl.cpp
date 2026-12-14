@@ -415,11 +415,20 @@ void QWoTermWidgetImpl::resetTabText()
 
 void QWoTermWidgetImpl::setTabText(const QString &title)
 {
+    QString finalTitle = title;
+    if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+        if(mw->isTabNotified(this)) {
+            const QString badgePrefix = QString(QChar(0x25CF)) + QLatin1Char(' ');
+            if(!finalTitle.startsWith(badgePrefix)) {
+                finalTitle.prepend(badgePrefix);
+            }
+        }
+    }
     for(int i = 0; i < m_tab->count(); i++){
         QVariant data = m_tab->tabData(i);
         QWoTermWidgetImpl *impl = data.value<QWoTermWidgetImpl*>();
         if(impl == this){
-            m_tab->setTabText(i, title);
+            m_tab->setTabText(i, finalTitle);
         }
     }
 }

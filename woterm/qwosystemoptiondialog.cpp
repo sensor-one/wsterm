@@ -96,7 +96,9 @@ protected:
 QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
     QDialog(parent),
     ui(new Ui::QWoSystemOptionDialog),
-    m_modeChangedByUser(false)
+    m_modeChangedByUser(false),
+    m_initRightClickDirectPaste(false),
+    m_initAutoCopyOnSelect(true)
 {
     Qt::WindowFlags flags = windowFlags();
     setWindowFlags(flags &~Qt::WindowContextHelpButtonHint);
@@ -159,6 +161,7 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
             m_radModeDefault->setChecked(true);
             curMode = QStringLiteral("default");
         }
+        m_initialOperationMode = curMode;
         updateOperationModeDescription(curMode);
 
         QObject::connect(m_radModeDefault, SIGNAL(clicked()), this, SLOT(onOperationModeClicked()));
@@ -198,6 +201,7 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
             tr("Right-click pastes clipboard directly (Shift+Right-click opens context menu)"), grpRightClick);
 
         bool directPaste = QWoSetting::rightClickDirectPaste();
+        m_initRightClickDirectPaste = directPaste;
         m_radRightClickPaste->setChecked(directPaste);
         m_radRightClickMenu->setChecked(!directPaste);
 
@@ -217,6 +221,7 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
             tr("Single right-click pastes (~220ms); Double right-click opens app menu"), grpTuiMouse);
 
         QString tuiMode = QWoSetting::tuiMouseRightClickMode();
+        m_initTuiMouseMode = tuiMode;
         if(tuiMode == QLatin1String("app_passthrough")) {
             m_radTuiAppPassthrough->setChecked(true);
         }else if(tuiMode == QLatin1String("single_paste_double_app")) {
@@ -236,7 +241,8 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
 
         m_chkAutoCopyOnSelect = new QCheckBox(
             tr("Auto-copy selected text to clipboard on mouse release"), grpSelect);
-        m_chkAutoCopyOnSelect->setChecked(QWoSetting::autoCopyOnSelect());
+        m_initAutoCopyOnSelect = QWoSetting::autoCopyOnSelect();
+        m_chkAutoCopyOnSelect->setChecked(m_initAutoCopyOnSelect);
         selLay->addWidget(m_chkAutoCopyOnSelect);
         lay->addWidget(grpSelect);
 
@@ -306,8 +312,10 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
             row->setSpacing(4);
 
             ShortcutCaptureEdit *edit = new ShortcutCaptureEdit(container);
-            edit->setKeySequence(QWoSetting::customShortcut(QString::fromLatin1(e.id)));
+            QKeySequence curSeq = QWoSetting::customShortcut(QString::fromLatin1(e.id));
+            edit->setKeySequence(curSeq);
             edit->setMinimumWidth(190);
+            m_initShortcuts.insert(QString::fromLatin1(e.id), curSeq);
 
             QToolButton *btnClear = new QToolButton(container);
             btnClear->setText(QStringLiteral("×"));
@@ -435,10 +443,36 @@ void QWoSystemOptionDialog::applyModePresetToUi(const QString &mode)
     }
 }
 
+void QWoSystemOptionDialog::restoreInitialUiSnapshot()
+{
+    updateOperationModeDescription(m_initialOperationMode);
+    if(m_radRightClickPaste) m_radRightClickPaste->setChecked(m_initRightClickDirectPaste);
+    if(m_radRightClickMenu) m_radRightClickMenu->setChecked(!m_initRightClickDirectPaste);
+    if(m_initTuiMouseMode == QLatin1String("app_passthrough")) {
+        if(m_radTuiAppPassthrough) m_radTuiAppPassthrough->setChecked(true);
+    }else if(m_initTuiMouseMode == QLatin1String("single_paste_double_app")) {
+        if(m_radTuiSinglePasteDoubleApp) m_radTuiSinglePasteDoubleApp->setChecked(true);
+    }else{
+        if(m_radTuiPasteMiddleMenu) m_radTuiPasteMiddleMenu->setChecked(true);
+    }
+    if(m_chkAutoCopyOnSelect) m_chkAutoCopyOnSelect->setChecked(m_initAutoCopyOnSelect);
+    for(auto it = m_shortcutEdits.constBegin(); it != m_shortcutEdits.constEnd(); ++it) {
+        if(it.value()) {
+            it.value()->setKeySequence(m_initShortcuts.value(it.key()));
+        }
+    }
+}
+
 void QWoSystemOptionDialog::onOperationModeClicked()
 {
-    m_modeChangedByUser = true;
-    applyModePresetToUi(selectedOperationMode());
+    const QString mode = selectedOperationMode();
+    if(mode == m_initialOperationMode) {
+        m_modeChangedByUser = false;
+        restoreInitialUiSnapshot();
+    }else{
+        m_modeChangedByUser = true;
+        applyModePresetToUi(mode);
+    }
 }
 
 void QWoSystemOptionDialog::onButtonSaveClicked()

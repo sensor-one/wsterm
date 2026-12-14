@@ -121,7 +121,11 @@ private:
     char m_selBuf[4096];
     QVector<unsigned int> m_kittyStackMain;
     QVector<unsigned int> m_kittyStackApp;
-    int m_modifyOtherKeys;
+    int m_modifyOtherKeysMain;
+    int m_modifyOtherKeysApp;
+    QString m_osc99PendingId;
+    QString m_osc99PendingTitle;
+    QString m_osc99PendingBody;
 };
 
 #endif // QVTEIMPL_H

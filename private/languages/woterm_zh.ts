@@ -10710,6 +10710,14 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
         <source>Swap Left &amp;&amp; Right Sidebars</source>
         <translation>互换左右侧边栏</translation>
     </message>
+    <message>
+        <source> (Left)</source>
+        <translation> (左栏)</translation>
+    </message>
+    <message>
+        <source> (Right)</source>
+        <translation> (右栏)</translation>
+    </message>
 </context>
 <context>
     <name>QWoSftpSidePanel</name>

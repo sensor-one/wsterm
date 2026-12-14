@@ -34,6 +34,7 @@ public:
     ~QWoSideDockContainer() override;
 
     void setAvailablePanels(const QList<PanelMeta>& panels);
+    void setOtherSidePanelIds(const QStringList& ids);
     void addPanel(const QString& id, const QString& title, const QString& iconPath, QWidget *widget);
     QWidget *takePanel(const QString& id, QWidget *newParent);
     void takeAllPanels(QWidget *newParent);
@@ -60,6 +61,7 @@ private:
 private:
     bool m_isRightSide;
     QList<PanelMeta> m_availablePanels;
+    QStringList m_otherSidePanelIds;
 
     QPointer<QToolButton> m_btnSelectPanels;
     QPointer<QToolButton> m_btnMoveOpposite;

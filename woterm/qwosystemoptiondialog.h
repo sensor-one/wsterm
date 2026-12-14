@@ -16,6 +16,7 @@
 #include <QMap>
 #include <QList>
 #include <QPointer>
+#include <QKeySequence>
 
 namespace Ui {
 class QWoSystemOptionDialog;
@@ -46,6 +47,7 @@ private:
     QString selectedOperationMode() const;
     void updateOperationModeDescription(const QString& mode);
     void applyModePresetToUi(const QString& mode);
+    void restoreInitialUiSnapshot();
 private:
     Ui::QWoSystemOptionDialog *ui;
     QMap<QString, QString> m_langs;
@@ -53,7 +55,12 @@ private:
     QString m_lang;
     QString m_result;
     QString m_appliedOperationMode;
+    QString m_initialOperationMode;
     bool m_modeChangedByUser;
+    bool m_initRightClickDirectPaste;
+    QString m_initTuiMouseMode;
+    bool m_initAutoCopyOnSelect;
+    QMap<QString, QKeySequence> m_initShortcuts;
 
     QPointer<QRadioButton> m_radModeDefault;
     QPointer<QRadioButton> m_radModeWindTerm;

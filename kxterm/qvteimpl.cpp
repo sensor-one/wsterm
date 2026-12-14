@@ -240,6 +240,8 @@ struct LibVTermBridge
         switch(prop) {
         case VTERM_PROP_ALTSCREEN: {
             bool alt = (val->boolean != 0);
+            self->m_kittyStackApp.clear();
+            self->m_modifyOtherKeysApp = 0;
             if(alt) {
                 self->m_appScreen->clearAll();
                 self->m_appScreen->resize(self->m_rows, self->m_cols);
@@ -447,7 +449,12 @@ struct LibVTermBridge
            && (!intermed || intermed[0] == '\0')
            && command == 'm' && argcount >= 1 && CSI_ARG(args[0]) == 4) {
             long lvl = (argcount >= 2 && !CSI_ARG_IS_MISSING(args[1])) ? CSI_ARG(args[1]) : 0;
-            self->m_modifyOtherKeys = (lvl >= 0 && lvl <= 2) ? int(lvl) : 0;
+            int clamped = (lvl >= 0 && lvl <= 2) ? int(lvl) : 0;
+            if(self->m_screen == self->m_appScreen) {
+                self->m_modifyOtherKeysApp = clamped;
+            }else{
+                self->m_modifyOtherKeysMain = clamped;
+            }
             return 1;
         }
         return 0;
@@ -596,7 +603,8 @@ QVteImpl::QVteImpl(QObject *parent)
     , m_syncOutput(false)
     , m_code(QString::fromLatin1(DEFAULT_TEXT_CODEC))
     , m_clipOverflow(false)
-    , m_modifyOtherKeys(0)
+    , m_modifyOtherKeysMain(0)
+    , m_modifyOtherKeysApp(0)
 {
     m_cmdScreen = new QKxScreen(this);
     m_cmdScreen->setHistory(new QKxHistoryBuffer(this));
@@ -784,7 +792,11 @@ void QVteImpl::reset()
     m_penAttrs.reset();
     m_kittyStackMain.clear();
     m_kittyStackApp.clear();
-    m_modifyOtherKeys = 0;
+    m_modifyOtherKeysMain = 0;
+    m_modifyOtherKeysApp = 0;
+    m_osc99PendingId.clear();
+    m_osc99PendingTitle.clear();
+    m_osc99PendingBody.clear();
     if(m_state) {
         vterm_state_reset(m_state, 1);
     }
@@ -860,7 +872,7 @@ unsigned int QVteImpl::kittyKeyboardFlags() const
 
 int QVteImpl::modifyOtherKeysLevel() const
 {
-    return m_modifyOtherKeys;
+    return (m_screen == m_appScreen) ? m_modifyOtherKeysApp : m_modifyOtherKeysMain;
 }
 
 QKxScreen *QVteImpl::screen()
@@ -1024,7 +1036,56 @@ void QVteImpl::handleOscNotification(int osc, const QString &payload)
         if(sep < 0) {
             return;
         }
-        body = payload.mid(sep + 1).trimmed();
+        const QString meta = payload.left(sep);
+        const QString text = payload.mid(sep + 1).trimmed();
+        bool done = true;
+        bool isBody = false;
+        QString id;
+        if(!meta.isEmpty()) {
+            const QStringList kvs = meta.split(QLatin1Char(':'), QString::SkipEmptyParts);
+            for(int i = 0; i < kvs.size(); ++i) {
+                const QString &kv = kvs.at(i);
+                int eq = kv.indexOf(QLatin1Char('='));
+                if(eq <= 0) {
+                    continue;
+                }
+                const QString k = kv.left(eq);
+                const QString v = kv.mid(eq + 1);
+                if(k == QLatin1String("d")) {
+                    done = (v != QLatin1String("0"));
+                }else if(k == QLatin1String("p")) {
+                    isBody = (v == QLatin1String("body"));
+                }else if(k == QLatin1String("i")) {
+                    id = v;
+                }
+            }
+        }
+        if(id != m_osc99PendingId) {
+            m_osc99PendingId = id;
+            m_osc99PendingTitle.clear();
+            m_osc99PendingBody.clear();
+        }
+        if(!text.isEmpty()) {
+            if(isBody) {
+                if(!m_osc99PendingBody.isEmpty()) {
+                    m_osc99PendingBody.append(QLatin1Char(' '));
+                }
+                m_osc99PendingBody.append(text);
+            }else{
+                if(!m_osc99PendingTitle.isEmpty()) {
+                    m_osc99PendingTitle.append(QLatin1Char(' '));
+                }
+                m_osc99PendingTitle.append(text);
+            }
+        }
+        if(!done) {
+            return;
+        }
+        title = m_osc99PendingTitle;
+        body = m_osc99PendingBody;
+        m_osc99PendingId.clear();
+        m_osc99PendingTitle.clear();
+        m_osc99PendingBody.clear();
     }else if(osc == 777) {
         if(!payload.startsWith(QLatin1String("notify;"))) {
             return;

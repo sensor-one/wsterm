@@ -99,11 +99,13 @@
 #include <QSet>
 #include <QSignalBlocker>
 #include <QSystemTrayIcon>
+#include <QDateTime>
 
 QWoMainWindow::QWoMainWindow(QWidget *parent)
     : QMainWindow(parent)
     , ui(new Ui::QWoMainWindow)
     , m_windTermSidebarsActive(false)
+    , m_lastTrayNotifyMs(0)
     , m_quickSeqToken(0)
 {
     ui->setupUi(this);
@@ -733,6 +735,11 @@ void QWoMainWindow::clearTabNotificationBadge(int idx)
     }
 }
 
+bool QWoMainWindow::isTabNotified(QWoShowerWidget *tabOwner) const
+{
+    return tabOwner != nullptr && m_notifiedTabs.contains(tabOwner);
+}
+
 void QWoMainWindow::handleTerminalNotification(QWoShowerWidget *tabOwner, const QString &title, const QString &body)
 {
     int tabIdx = -1;
@@ -781,11 +788,12 @@ void QWoMainWindow::handleTerminalNotification(QWoShowerWidget *tabOwner, const 
 
     if(isBackgroundTab || isWindowUnfocused) {
         m_lastNotifiedTab = tabOwner;
-        QApplication::alert(this, 0);
-        if(QSystemTrayIcon::isSystemTrayAvailable()) {
-            if(m_notifyTrayIcon == nullptr) {
-                m_notifyTrayIcon = new QSystemTrayIcon(windowIcon(), this);
-                QObject::connect(m_notifyTrayIcon, &QSystemTrayIcon::messageClicked, this, [this]() {
+        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        if(nowMs - m_lastTrayNotifyMs >= 3000) {
+            m_lastTrayNotifyMs = nowMs;
+            QApplication::alert(this, 0);
+            if(QSystemTrayIcon::isSystemTrayAvailable()) {
+                auto focusNotifiedTab = [this]() {
                     showNormal();
                     raise();
                     activateWindow();
@@ -797,10 +805,19 @@ void QWoMainWindow::handleTerminalNotification(QWoShowerWidget *tabOwner, const 
                             }
                         }
                     }
-                });
-                m_notifyTrayIcon->show();
+                };
+                if(m_notifyTrayIcon == nullptr) {
+                    m_notifyTrayIcon = new QSystemTrayIcon(windowIcon(), this);
+                    QObject::connect(m_notifyTrayIcon, &QSystemTrayIcon::messageClicked, this, focusNotifiedTab);
+                    QObject::connect(m_notifyTrayIcon, &QSystemTrayIcon::activated, this, [focusNotifiedTab](QSystemTrayIcon::ActivationReason reason) {
+                        if(reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
+                            focusNotifiedTab();
+                        }
+                    });
+                    m_notifyTrayIcon->show();
+                }
+                m_notifyTrayIcon->showMessage(notifTitle, notifBody, QSystemTrayIcon::Information, 5000);
             }
-            m_notifyTrayIcon->showMessage(notifTitle, notifBody, QSystemTrayIcon::Information, 5000);
         }
     }
 }
@@ -1342,6 +1359,7 @@ void QWoMainWindow::onActionSystemOptionsTriggered()
                 QWoSetting::setLanguageFileName(lang);
                 QWoTheme::instance()->setSkinUniqueName(skin);
                 if(QKxMessageBox::warning(this, tr("Configure information"), tr("The configure has been changed, restart application to take effect right now."), QMessageBox::Yes|QMessageBox::No) == QMessageBox::Yes) {
+                    saveLastState();
                     QString path = QCoreApplication::instance()->applicationFilePath();
                     if(QKxProcessLaunch::startDetached(path)) {
                         QMetaObject::invokeMethod(QCoreApplication::instance(), "quit", Qt::QueuedConnection);
@@ -2472,6 +2490,34 @@ void QWoMainWindow::updateSftpPanelActiveState()
     m_sftpPanel->setPanelActive(active);
 }
 
+bool QWoMainWindow::sidePanelMeta(const QString &id, QString &title, QString &iconPath) const
+{
+    if(id == QLatin1String("sessions")) {
+        title = tr("Sessions");
+        iconPath = QStringLiteral("../private/skins/black/nodes.png");
+        return true;
+    }
+    if(id == QLatin1String("sftp")) {
+        title = tr("SFTP");
+        iconPath = QStringLiteral("../private/skins/black/sftp.png");
+        return true;
+    }
+    if(id == QLatin1String("quickconnect")) {
+        title = tr("Quick Connect");
+        iconPath = QStringLiteral("../private/skins/black/connect.png");
+        return true;
+    }
+    return false;
+}
+
+void QWoMainWindow::syncOtherSidePanelHints()
+{
+    if(m_leftSideContainer && m_rightSideContainer) {
+        m_leftSideContainer->setOtherSidePanelIds(m_rightSideContainer->panelIds());
+        m_rightSideContainer->setOtherSidePanelIds(m_leftSideContainer->panelIds());
+    }
+}
+
 void QWoMainWindow::saveWindTermSidebarLayout()
 {
     if(!m_windTermSidebarsActive || m_leftSideContainer == nullptr || m_rightSideContainer == nullptr) {
@@ -2481,6 +2527,7 @@ void QWoMainWindow::saveWindTermSidebarLayout()
     QWoSetting::setWindTermSidePanels(true, m_rightSideContainer->panelIds());
     QWoSetting::setWindTermActiveSidePanel(false, m_leftSideContainer->currentPanelId());
     QWoSetting::setWindTermActiveSidePanel(true, m_rightSideContainer->currentPanelId());
+    syncOtherSidePanelHints();
 }
 
 void QWoMainWindow::setWindTermSidebarsEnabled(bool enabled)
@@ -2491,21 +2538,14 @@ void QWoMainWindow::setWindTermSidebarsEnabled(bool enabled)
         return;
     }
 
-    QList<QWoSideDockContainer::PanelMeta> metas = {
-        {QStringLiteral("sessions"),     tr("Sessions"),      QStringLiteral("../private/skins/black/nodes.png")},
-        {QStringLiteral("sftp"),         tr("SFTP"),          QStringLiteral("../private/skins/black/sftp.png")},
-        {QStringLiteral("quickconnect"), tr("Quick Connect"), QStringLiteral("../private/skins/black/connect.png")}
-    };
-
-    auto findMeta = [&metas](const QString &id, QWoSideDockContainer::PanelMeta &out) -> bool {
-        for(int i = 0; i < metas.size(); ++i) {
-            if(metas.at(i).id == id) {
-                out = metas.at(i);
-                return true;
-            }
+    QList<QWoSideDockContainer::PanelMeta> metas;
+    const QStringList allIds = {QStringLiteral("sessions"), QStringLiteral("sftp"), QStringLiteral("quickconnect")};
+    for(const QString &id : allIds) {
+        QString title, iconPath;
+        if(sidePanelMeta(id, title, iconPath)) {
+            metas.append({id, title, iconPath});
         }
-        return false;
-    };
+    }
 
     if(enabled) {
         if(m_leftSideContainer == nullptr) {
@@ -2568,19 +2608,19 @@ void QWoMainWindow::setWindTermSidebarsEnabled(bool enabled)
 
         QSet<QString> placed;
         for(const QString &id : leftIds) {
-            QWoSideDockContainer::PanelMeta meta;
-            if(!placed.contains(id) && findMeta(id, meta)) {
+            QString title, iconPath;
+            if(!placed.contains(id) && sidePanelMeta(id, title, iconPath)) {
                 if(QWidget *w = sidePanelWidget(id)) {
-                    m_leftSideContainer->addPanel(meta.id, meta.title, meta.iconPath, w);
+                    m_leftSideContainer->addPanel(id, title, iconPath, w);
                     placed.insert(id);
                 }
             }
         }
         for(const QString &id : rightIds) {
-            QWoSideDockContainer::PanelMeta meta;
-            if(!placed.contains(id) && findMeta(id, meta)) {
+            QString title, iconPath;
+            if(!placed.contains(id) && sidePanelMeta(id, title, iconPath)) {
                 if(QWidget *w = sidePanelWidget(id)) {
-                    m_rightSideContainer->addPanel(meta.id, meta.title, meta.iconPath, w);
+                    m_rightSideContainer->addPanel(id, title, iconPath, w);
                     placed.insert(id);
                 }
             }
@@ -2604,6 +2644,7 @@ void QWoMainWindow::setWindTermSidebarsEnabled(bool enabled)
             m_rightSideContainer->show();
         }
         m_windTermSidebarsActive = true;
+        syncOtherSidePanelHints();
     }else{
         m_windTermSidebarsActive = false;
         if(m_leftSideContainer) {
@@ -2657,20 +2698,11 @@ void QWoMainWindow::onSidePanelToggleRequested(bool isRight, const QString &id, 
         if(other->hasPanel(id)) {
             other->takePanel(id, this);
         }
-        QString title;
-        QString iconPath;
-        if(id == QLatin1String("sessions")) {
-            title = tr("Sessions");
-            iconPath = QStringLiteral("../private/skins/black/nodes.png");
-        }else if(id == QLatin1String("sftp")) {
-            title = tr("SFTP");
-            iconPath = QStringLiteral("../private/skins/black/sftp.png");
-        }else if(id == QLatin1String("quickconnect")) {
-            title = tr("Quick Connect");
-            iconPath = QStringLiteral("../private/skins/black/connect.png");
-        }
-        if(QWidget *w = sidePanelWidget(id)) {
-            target->addPanel(id, title, iconPath, w);
+        QString title, iconPath;
+        if(sidePanelMeta(id, title, iconPath)) {
+            if(QWidget *w = sidePanelWidget(id)) {
+                target->addPanel(id, title, iconPath, w);
+            }
         }
     }else{
         target->takePanel(id, this);
@@ -2714,20 +2746,11 @@ void QWoMainWindow::onSwapSidebarsRequested()
 
         auto addByIds = [this](QWoSideDockContainer *dst, const QStringList &ids) {
             for(const QString &id : ids) {
-                QString title;
-                QString iconPath;
-                if(id == QLatin1String("sessions")) {
-                    title = tr("Sessions");
-                    iconPath = QStringLiteral("../private/skins/black/nodes.png");
-                }else if(id == QLatin1String("sftp")) {
-                    title = tr("SFTP");
-                    iconPath = QStringLiteral("../private/skins/black/sftp.png");
-                }else if(id == QLatin1String("quickconnect")) {
-                    title = tr("Quick Connect");
-                    iconPath = QStringLiteral("../private/skins/black/connect.png");
-                }
-                if(QWidget *w = sidePanelWidget(id)) {
-                    dst->addPanel(id, title, iconPath, w);
+                QString title, iconPath;
+                if(sidePanelMeta(id, title, iconPath)) {
+                    if(QWidget *w = sidePanelWidget(id)) {
+                        dst->addPanel(id, title, iconPath, w);
+                    }
                 }
             }
         };

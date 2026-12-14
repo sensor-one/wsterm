@@ -112,6 +112,11 @@ void QWoSideDockContainer::setAvailablePanels(const QList<PanelMeta> &panels)
     m_availablePanels = panels;
 }
 
+void QWoSideDockContainer::setOtherSidePanelIds(const QStringList &ids)
+{
+    m_otherSidePanelIds = ids;
+}
+
 int QWoSideDockContainer::indexOfPanel(const QString &id) const
 {
     if(m_tabs == nullptr) {
@@ -236,9 +241,14 @@ void QWoSideDockContainer::onMenuAboutToShow()
 
     for(int i = 0; i < m_availablePanels.size(); ++i) {
         const PanelMeta &meta = m_availablePanels.at(i);
-        QAction *act = m_panelMenu->addAction(meta.title);
+        const bool inThisSide = hasPanel(meta.id);
+        QString label = meta.title;
+        if(!inThisSide && m_otherSidePanelIds.contains(meta.id)) {
+            label += m_isRightSide ? tr(" (Left)") : tr(" (Right)");
+        }
+        QAction *act = m_panelMenu->addAction(label);
         act->setCheckable(true);
-        act->setChecked(hasPanel(meta.id));
+        act->setChecked(inThisSide);
         if(!meta.iconPath.isEmpty()) {
             act->setIcon(QIcon(meta.iconPath));
         }

@@ -61,6 +61,7 @@ public:
     void onActiveTermFocusChanged();
     void showTemporaryStatus(const QString& msg, int durationMs = 3000);
     void handleTerminalNotification(QWoShowerWidget *tabOwner, const QString& title, const QString& body);
+    bool isTabNotified(QWoShowerWidget *tabOwner) const;
 
 protected:
     void closeEvent(QCloseEvent *event);
@@ -213,6 +214,8 @@ private:
     void updateSidebarChromeLabels();
     void updateSftpPanelActiveState();
     void saveWindTermSidebarLayout();
+    void syncOtherSidePanelHints();
+    bool sidePanelMeta(const QString& id, QString& title, QString& iconPath) const;
     QWidget *sidePanelWidget(const QString& id);
     void onSidePanelToggleRequested(bool isRight, const QString& id, bool checked);
     void onSidePanelMoveOppositeRequested(bool fromRight, const QString& id);
@@ -271,6 +274,7 @@ private:
     QPointer<QSystemTrayIcon> m_notifyTrayIcon;
     QPointer<QWoShowerWidget> m_lastNotifiedTab;
     QSet<QObject*> m_notifiedTabs;
+    qint64 m_lastTrayNotifyMs;
     QPointer<QMenu> m_viewQuickButtonsMenu;
     QPointer<QMenu> m_viewEncodingMenu;
     QPointer<QAction> m_actChooseFont;
