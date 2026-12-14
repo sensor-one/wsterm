@@ -4936,6 +4936,18 @@ Origin: Derived from the open-source WoTerm project</source>
         <translation>显示/隐藏右侧 SFTP 面板</translation>
     </message>
     <message>
+        <source>Switched to WindTerm Mode</source>
+        <translation>已切换到 WindTerm 模式</translation>
+    </message>
+    <message>
+        <source>Switched to SecureCRT Mode</source>
+        <translation>已切换到 SecureCRT 模式</translation>
+    </message>
+    <message>
+        <source>Switched to FOSTerm Default Mode</source>
+        <translation>已切换到 FOSTerm 默认模式</translation>
+    </message>
+    <message>
         <location filename="../../woterm/qwomainwindow.ui" line="14"/>
         <source>QWoMainWindow</source>
         <translation>QWoMainWindow</translation>
@@ -11735,6 +11747,34 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
 </context>
 <context>
     <name>QWoSystemOptionDialog</name>
+    <message>
+        <source>Operation Mode</source>
+        <translation>操作模式</translation>
+    </message>
+    <message>
+        <source>FOSTerm Default</source>
+        <translation>FOSTerm 默认</translation>
+    </message>
+    <message>
+        <source>WindTerm Mode</source>
+        <translation>WindTerm 模式</translation>
+    </message>
+    <message>
+        <source>SecureCRT Mode</source>
+        <translation>SecureCRT 模式</translation>
+    </message>
+    <message>
+        <source>WindTerm Mode: Right-click pastes directly (TUI: right-paste / middle-menu), Ctrl+Shift+V paste (frees Ctrl+V for terminal/vim), Linux Backspace/Delete (0x7F / VT220), and opens Left Sessions + Right SFTP + Bottom Quick Command Bar.</source>
+        <translation>WindTerm 模式：普通终端右键直接粘贴（TUI 下右键粘贴 / 中键菜单）、Ctrl+Shift+V 粘贴（释放 Ctrl+V 给终端/vim）、Linux 风格退格/删除键（0x7F / VT220），并展开左侧会话栏 + 右侧 SFTP 栏 + 底部快捷命令栏。</translation>
+    </message>
+    <message>
+        <source>SecureCRT Mode: Right-click opens context menu (TUI: right-click app menu / middle-paste), Ctrl+V paste, Cisco/Legacy Backspace/Delete (^H / 0x7F), and auto-copy on select.</source>
+        <translation>SecureCRT 模式：普通终端右键弹出菜单（TUI 下右键应用菜单 / 中键粘贴）、Ctrl+V 粘贴、Cisco/传统退格/删除键（^H / 0x7F），并开启选中自动复制。</translation>
+    </message>
+    <message>
+        <source>FOSTerm Default: Right-click opens context menu (TUI: right-paste / middle-menu), Ctrl+V paste, Cisco/Legacy Backspace/Delete (^H / 0x7F), and auto-copy on select.</source>
+        <translation>FOSTerm 默认模式：普通终端右键弹出菜单（TUI 下右键粘贴 / 中键菜单）、Ctrl+V 粘贴、Cisco/传统退格/删除键（^H / 0x7F），并开启选中自动复制。</translation>
+    </message>
     <message>
         <location filename="../../woterm/qwosystemoptiondialog.ui" line="14"/>
         <source>Dialog</source>

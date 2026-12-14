@@ -95,7 +95,8 @@ protected:
 
 QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
     QDialog(parent),
-    ui(new Ui::QWoSystemOptionDialog)
+    ui(new Ui::QWoSystemOptionDialog),
+    m_modeChangedByUser(false)
 {
     Qt::WindowFlags flags = windowFlags();
     setWindowFlags(flags &~Qt::WindowContextHelpButtonHint);
@@ -123,12 +124,46 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
     // Reorganize dialog into 3 clean tabs: General, Mouse & Copy/Paste, Shortcuts
     QTabWidget *tabs = new QTabWidget(this);
 
-    // Tab 1: General (Language & Skin)
+    // Tab 1: General (Operation Mode, Language & Skin)
     {
         QWidget *tabGeneral = new QWidget(tabs);
         QVBoxLayout *lay = new QVBoxLayout(tabGeneral);
         lay->setContentsMargins(12, 12, 12, 12);
         lay->setSpacing(10);
+
+        QGroupBox *grpMode = new QGroupBox(tr("Operation Mode"), tabGeneral);
+        QVBoxLayout *modeLay = new QVBoxLayout(grpMode);
+        modeLay->setSpacing(6);
+
+        QHBoxLayout *modeRow = new QHBoxLayout();
+        modeRow->setSpacing(14);
+        m_radModeDefault = new QRadioButton(tr("FOSTerm Default"), grpMode);
+        m_radModeWindTerm = new QRadioButton(tr("WindTerm Mode"), grpMode);
+        m_radModeSecureCrt = new QRadioButton(tr("SecureCRT Mode"), grpMode);
+        modeRow->addWidget(m_radModeDefault);
+        modeRow->addWidget(m_radModeWindTerm);
+        modeRow->addWidget(m_radModeSecureCrt);
+        modeRow->addStretch(1);
+        modeLay->addLayout(modeRow);
+
+        m_lblModeDesc = new QLabel(grpMode);
+        m_lblModeDesc->setWordWrap(true);
+        modeLay->addWidget(m_lblModeDesc);
+
+        QString curMode = QWoSetting::operationMode();
+        if(curMode == QLatin1String("windterm")) {
+            m_radModeWindTerm->setChecked(true);
+        }else if(curMode == QLatin1String("securecrt")) {
+            m_radModeSecureCrt->setChecked(true);
+        }else{
+            m_radModeDefault->setChecked(true);
+            curMode = QStringLiteral("default");
+        }
+        updateOperationModeDescription(curMode);
+
+        QObject::connect(m_radModeDefault, SIGNAL(clicked()), this, SLOT(onOperationModeClicked()));
+        QObject::connect(m_radModeWindTerm, SIGNAL(clicked()), this, SLOT(onOperationModeClicked()));
+        QObject::connect(m_radModeSecureCrt, SIGNAL(clicked()), this, SLOT(onOperationModeClicked()));
 
         ui->verticalLayout->removeWidget(ui->groupBox_4);
         ui->verticalLayout->removeWidget(ui->groupBox_5);
@@ -137,6 +172,7 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
         ui->groupBox_5->setParent(tabGeneral);
         ui->label_4->setParent(tabGeneral);
 
+        lay->addWidget(grpMode);
         lay->addWidget(ui->groupBox_4);
         lay->addWidget(ui->groupBox_5);
         lay->addWidget(ui->label_4);
@@ -338,8 +374,78 @@ QString QWoSystemOptionDialog::skin() const
     return path;
 }
 
+QString QWoSystemOptionDialog::appliedOperationMode() const
+{
+    return m_appliedOperationMode;
+}
+
+QString QWoSystemOptionDialog::selectedOperationMode() const
+{
+    if(m_radModeWindTerm && m_radModeWindTerm->isChecked()) {
+        return QStringLiteral("windterm");
+    }
+    if(m_radModeSecureCrt && m_radModeSecureCrt->isChecked()) {
+        return QStringLiteral("securecrt");
+    }
+    return QStringLiteral("default");
+}
+
+void QWoSystemOptionDialog::updateOperationModeDescription(const QString &mode)
+{
+    if(m_lblModeDesc == nullptr) {
+        return;
+    }
+    if(mode == QLatin1String("windterm")) {
+        m_lblModeDesc->setText(
+            tr("WindTerm Mode: Right-click pastes directly (TUI: right-paste / middle-menu), "
+               "Ctrl+Shift+V paste (frees Ctrl+V for terminal/vim), Linux Backspace/Delete (0x7F / VT220), "
+               "and opens Left Sessions + Right SFTP + Bottom Quick Command Bar."));
+    }else if(mode == QLatin1String("securecrt")) {
+        m_lblModeDesc->setText(
+            tr("SecureCRT Mode: Right-click opens context menu (TUI: right-click app menu / middle-paste), "
+               "Ctrl+V paste, Cisco/Legacy Backspace/Delete (^H / 0x7F), and auto-copy on select."));
+    }else{
+        m_lblModeDesc->setText(
+            tr("FOSTerm Default: Right-click opens context menu (TUI: right-paste / middle-menu), "
+               "Ctrl+V paste, Cisco/Legacy Backspace/Delete (^H / 0x7F), and auto-copy on select."));
+    }
+}
+
+void QWoSystemOptionDialog::applyModePresetToUi(const QString &mode)
+{
+    updateOperationModeDescription(mode);
+    if(mode == QLatin1String("windterm")) {
+        if(m_radRightClickPaste) m_radRightClickPaste->setChecked(true);
+        if(m_radTuiPasteMiddleMenu) m_radTuiPasteMiddleMenu->setChecked(true);
+        if(m_chkAutoCopyOnSelect) m_chkAutoCopyOnSelect->setChecked(true);
+    }else if(mode == QLatin1String("securecrt")) {
+        if(m_radRightClickMenu) m_radRightClickMenu->setChecked(true);
+        if(m_radTuiAppPassthrough) m_radTuiAppPassthrough->setChecked(true);
+        if(m_chkAutoCopyOnSelect) m_chkAutoCopyOnSelect->setChecked(true);
+    }else{
+        if(m_radRightClickMenu) m_radRightClickMenu->setChecked(true);
+        if(m_radTuiPasteMiddleMenu) m_radTuiPasteMiddleMenu->setChecked(true);
+        if(m_chkAutoCopyOnSelect) m_chkAutoCopyOnSelect->setChecked(true);
+    }
+    for(auto it = m_shortcutEdits.constBegin(); it != m_shortcutEdits.constEnd(); ++it) {
+        if(it.value()) {
+            QString seq = QWoSetting::presetShortcut(mode, it.key());
+            it.value()->setKeySequence(QKeySequence::fromString(seq, QKeySequence::PortableText));
+        }
+    }
+}
+
+void QWoSystemOptionDialog::onOperationModeClicked()
+{
+    m_modeChangedByUser = true;
+    applyModePresetToUi(selectedOperationMode());
+}
+
 void QWoSystemOptionDialog::onButtonSaveClicked()
 {
+    QString mode = selectedOperationMode();
+    QWoSetting::setOperationMode(mode);
+
     if(m_radRightClickPaste) {
         QWoSetting::setRightClickDirectPaste(m_radRightClickPaste->isChecked());
     }
@@ -358,6 +464,18 @@ void QWoSystemOptionDialog::onButtonSaveClicked()
             QWoSetting::setCustomShortcut(it.key(), it.value()->keySequence());
         }
     }
+    if(m_modeChangedByUser) {
+        QVariantMap ttyDef = QWoSetting::ttyDefault();
+        if(mode == QLatin1String("windterm")) {
+            ttyDef.insert(QStringLiteral("backspaceMode"), QStringLiteral("del"));
+            ttyDef.insert(QStringLiteral("deleteMode"), QStringLiteral("vt220"));
+        }else{
+            ttyDef.insert(QStringLiteral("backspaceMode"), QStringLiteral("bs"));
+            ttyDef.insert(QStringLiteral("deleteMode"), QStringLiteral("del"));
+        }
+        QWoSetting::setTtyDefault(ttyDef);
+        m_appliedOperationMode = mode;
+    }
     done(QDialog::Accepted);
 }
 
@@ -372,9 +490,10 @@ void QWoSystemOptionDialog::onSkinCurrentIndexChanged(const QString &name)
 
 void QWoSystemOptionDialog::onRestoreDefaultShortcuts()
 {
+    QString mode = selectedOperationMode();
     for(auto it = m_shortcutEdits.constBegin(); it != m_shortcutEdits.constEnd(); ++it) {
         if(it.value()) {
-            QString def = QWoSetting::defaultShortcut(it.key());
+            QString def = QWoSetting::presetShortcut(mode, it.key());
             it.value()->setKeySequence(QKeySequence::fromString(def, QKeySequence::PortableText));
         }
     }

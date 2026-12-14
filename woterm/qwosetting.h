@@ -179,8 +179,11 @@ public:
     static void setAutoCopyOnSelect(bool on);
     static QString tuiMouseRightClickMode();
     static void setTuiMouseRightClickMode(const QString& mode);
+    static QString operationMode();
+    static void setOperationMode(const QString& mode);
 
     static QString defaultShortcut(const QString& actionId);
+    static QString presetShortcut(const QString& mode, const QString& actionId);
     static QKeySequence customShortcut(const QString& actionId);
     static void setCustomShortcut(const QString& actionId, const QKeySequence& seq);
     static void resetCustomShortcuts();

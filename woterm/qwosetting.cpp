@@ -845,6 +845,16 @@ void QWoSetting::setTuiMouseRightClickMode(const QString &mode)
     QWoSetting::setValue("input/tuiMouseRightClickMode", mode);
 }
 
+QString QWoSetting::operationMode()
+{
+    return QWoSetting::value("app/operationMode", QStringLiteral("default")).toString();
+}
+
+void QWoSetting::setOperationMode(const QString &mode)
+{
+    QWoSetting::setValue("app/operationMode", mode);
+}
+
 QString QWoSetting::defaultShortcut(const QString &actionId)
 {
     static const QMap<QString, QString> kDefaults = {
@@ -868,6 +878,16 @@ QString QWoSetting::defaultShortcut(const QString &actionId)
         {"fullScreen",     "F11"}
     };
     return kDefaults.value(actionId);
+}
+
+QString QWoSetting::presetShortcut(const QString &mode, const QString &actionId)
+{
+    if(mode == QLatin1String("windterm")) {
+        if(actionId == QLatin1String("termPaste")) {
+            return QStringLiteral("Ctrl+Shift+V");
+        }
+    }
+    return defaultShortcut(actionId);
 }
 
 QKeySequence QWoSetting::customShortcut(const QString &actionId)

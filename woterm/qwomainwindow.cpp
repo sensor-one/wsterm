@@ -1218,6 +1218,10 @@ void QWoMainWindow::onActionSystemOptionsTriggered()
     QWoSystemOptionDialog dlg(this);
     if(dlg.exec() == QDialog::Accepted) {
         // Apply mouse, copy/paste, and custom shortcut changes immediately
+        QString appliedMode = dlg.appliedOperationMode();
+        if(!appliedMode.isEmpty()) {
+            applyOperationMode(appliedMode);
+        }
         applyGlobalInputPreferences();
         applyCustomShortcuts();
 
@@ -2197,6 +2201,42 @@ void QWoMainWindow::applyGlobalInputPreferences()
         if(t) {
             t->applyGlobalInputPreferences();
         }
+    }
+}
+
+void QWoMainWindow::applyOperationMode(const QString &mode)
+{
+    QList<QPointer<QWoTermWidget>> all = QWoTermWidget::termsAll();
+    for(int i = 0; i < all.size(); ++i) {
+        QWoTermWidget *t = all.at(i);
+        if(t) {
+            t->reloadProperty();
+        }
+    }
+    if(mode == QLatin1String("windterm")) {
+        if(m_sessionDock) {
+            m_sessionDock->setVisible(true);
+        }
+        if(m_sftpDock) {
+            m_sftpDock->setVisible(true);
+            if(m_sftpDock->width() < 220) {
+                resizeDocks(QList<QDockWidget*>() << m_sftpDock, QList<int>() << 300, Qt::Horizontal);
+            }
+        }
+        onToggleQuickCommandBar(true);
+        showTemporaryStatus(tr("Switched to WindTerm Mode"), 3000);
+    }else if(mode == QLatin1String("securecrt")) {
+        if(m_sessionDock) {
+            m_sessionDock->setVisible(true);
+        }
+        onToggleQuickCommandBar(true);
+        showTemporaryStatus(tr("Switched to SecureCRT Mode"), 3000);
+    }else{
+        if(m_sessionDock) {
+            m_sessionDock->setVisible(true);
+        }
+        onToggleQuickCommandBar(true);
+        showTemporaryStatus(tr("Switched to FOSTerm Default Mode"), 3000);
     }
 }
 

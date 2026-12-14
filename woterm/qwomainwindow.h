@@ -201,6 +201,7 @@ private:
     void initTabShortcuts();
     void applyCustomShortcuts();
     void applyGlobalInputPreferences();
+    void applyOperationMode(const QString& mode);
     void focusActiveTabContent();
     void populateBottomQuickMenu(QMenu *menu);
     void populateLocalShellMenu(QMenu *menu);

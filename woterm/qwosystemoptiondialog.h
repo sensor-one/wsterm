@@ -23,6 +23,7 @@ class QWoSystemOptionDialog;
 
 class QRadioButton;
 class QCheckBox;
+class QLabel;
 class QKeySequenceEdit;
 
 class QWoSystemOptionDialog : public QDialog
@@ -34,17 +35,30 @@ public:
     ~QWoSystemOptionDialog();
     QString language() const;
     QString skin() const;
+    QString appliedOperationMode() const;
 private slots:
     void onButtonSaveClicked();
     void onSkinCurrentIndexChanged(const QString& name);
     void onRestoreDefaultShortcuts();
     void onOpenTerminalKeyMapping();
+    void onOperationModeClicked();
+private:
+    QString selectedOperationMode() const;
+    void updateOperationModeDescription(const QString& mode);
+    void applyModePresetToUi(const QString& mode);
 private:
     Ui::QWoSystemOptionDialog *ui;
     QMap<QString, QString> m_langs;
     QMap<QString, QString> m_skins;
     QString m_lang;
     QString m_result;
+    QString m_appliedOperationMode;
+    bool m_modeChangedByUser;
+
+    QPointer<QRadioButton> m_radModeDefault;
+    QPointer<QRadioButton> m_radModeWindTerm;
+    QPointer<QRadioButton> m_radModeSecureCrt;
+    QPointer<QLabel> m_lblModeDesc;
 
     QPointer<QRadioButton> m_radRightClickMenu;
     QPointer<QRadioButton> m_radRightClickPaste;
