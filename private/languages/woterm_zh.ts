@@ -4948,6 +4948,30 @@ Origin: Derived from the open-source WoTerm project</source>
         <translation>已切换到 FOSTerm 默认模式</translation>
     </message>
     <message>
+        <source>Left Sidebar</source>
+        <translation>左侧边栏</translation>
+    </message>
+    <message>
+        <source>Right Sidebar</source>
+        <translation>右侧边栏</translation>
+    </message>
+    <message>
+        <source>Left</source>
+        <translation>左栏</translation>
+    </message>
+    <message>
+        <source>Right</source>
+        <translation>右栏</translation>
+    </message>
+    <message>
+        <source>Toggle Left Sidebar</source>
+        <translation>显示/隐藏左侧边栏</translation>
+    </message>
+    <message>
+        <source>Toggle Right Sidebar</source>
+        <translation>显示/隐藏右侧边栏</translation>
+    </message>
+    <message>
         <location filename="../../woterm/qwomainwindow.ui" line="14"/>
         <source>QWoMainWindow</source>
         <translation>QWoMainWindow</translation>
@@ -10657,6 +10681,37 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
     </message>
 </context>
 <context>
+    <name>QWoSideDockContainer</name>
+    <message>
+        <source>Panels</source>
+        <translation>面板</translation>
+    </message>
+    <message>
+        <source>Choose which panels are shown in this sidebar</source>
+        <translation>选择在此侧边栏显示的面板</translation>
+    </message>
+    <message>
+        <source>Move current panel to Left Sidebar</source>
+        <translation>将当前面板移至左侧边栏</translation>
+    </message>
+    <message>
+        <source>Move current panel to Right Sidebar</source>
+        <translation>将当前面板移至右侧边栏</translation>
+    </message>
+    <message>
+        <source>No panel assigned to this sidebar.</source>
+        <translation>当前侧边栏未分配面板。</translation>
+    </message>
+    <message>
+        <source>Select Panels...</source>
+        <translation>选择面板...</translation>
+    </message>
+    <message>
+        <source>Swap Left &amp;&amp; Right Sidebars</source>
+        <translation>互换左右侧边栏</translation>
+    </message>
+</context>
+<context>
     <name>QWoSftpSidePanel</name>
     <message>
         <location filename="../../woterm/qwosftpsidepanel.cpp" line="34"/>
@@ -11764,8 +11819,8 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
         <translation>SecureCRT 模式</translation>
     </message>
     <message>
-        <source>WindTerm Mode: Right-click pastes directly (TUI: right-paste / middle-menu), Ctrl+Shift+V paste (frees Ctrl+V for terminal/vim), Linux Backspace/Delete (0x7F / VT220), and opens Left Sessions + Right SFTP + Bottom Quick Command Bar.</source>
-        <translation>WindTerm 模式：普通终端右键直接粘贴（TUI 下右键粘贴 / 中键菜单）、Ctrl+Shift+V 粘贴（释放 Ctrl+V 给终端/vim）、Linux 风格退格/删除键（0x7F / VT220），并展开左侧会话栏 + 右侧 SFTP 栏 + 底部快捷命令栏。</translation>
+        <source>WindTerm Mode: Right-click pastes directly (TUI: right-paste / middle-menu), Ctrl+Shift+V paste (frees Ctrl+V for terminal/vim), Linux Backspace/Delete (0x7F / VT220), and unlocks flexible Left &amp; Right sidebars (freely place Sessions / SFTP / Quick Connect on either side).</source>
+        <translation>WindTerm 模式：普通终端右键直接粘贴（TUI 下右键粘贴 / 中键菜单）、Ctrl+Shift+V 粘贴（释放 Ctrl+V 给终端/vim）、Linux 风格退格/删除键（0x7F / VT220），并开启灵活左右侧边栏（可在左/右侧边栏自由放置会话管理、SFTP 和快速连接面板）。</translation>
     </message>
     <message>
         <source>SecureCRT Mode: Right-click opens context menu (TUI: right-click app menu / middle-paste), Ctrl+V paste, Cisco/Legacy Backspace/Delete (^H / 0x7F), and auto-copy on select.</source>

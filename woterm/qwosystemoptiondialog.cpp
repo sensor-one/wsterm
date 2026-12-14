@@ -399,7 +399,7 @@ void QWoSystemOptionDialog::updateOperationModeDescription(const QString &mode)
         m_lblModeDesc->setText(
             tr("WindTerm Mode: Right-click pastes directly (TUI: right-paste / middle-menu), "
                "Ctrl+Shift+V paste (frees Ctrl+V for terminal/vim), Linux Backspace/Delete (0x7F / VT220), "
-               "and opens Left Sessions + Right SFTP + Bottom Quick Command Bar."));
+               "and unlocks flexible Left & Right sidebars (freely place Sessions / SFTP / Quick Connect on either side)."));
     }else if(mode == QLatin1String("securecrt")) {
         m_lblModeDesc->setText(
             tr("SecureCRT Mode: Right-click opens context menu (TUI: right-click app menu / middle-paste), "

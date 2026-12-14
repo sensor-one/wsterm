@@ -855,6 +855,34 @@ void QWoSetting::setOperationMode(const QString &mode)
     QWoSetting::setValue("app/operationMode", mode);
 }
 
+QStringList QWoSetting::windTermSidePanels(bool rightSide)
+{
+    const QString key = rightSide ? QStringLiteral("windterm/rightPanels") : QStringLiteral("windterm/leftPanels");
+    QVariant v = QWoSetting::value(key);
+    if(!v.isValid()) {
+        return rightSide ? QStringList{QStringLiteral("sftp")} : QStringList{QStringLiteral("sessions")};
+    }
+    return v.toStringList();
+}
+
+void QWoSetting::setWindTermSidePanels(bool rightSide, const QStringList &panels)
+{
+    const QString key = rightSide ? QStringLiteral("windterm/rightPanels") : QStringLiteral("windterm/leftPanels");
+    QWoSetting::setValue(key, panels);
+}
+
+QString QWoSetting::windTermActiveSidePanel(bool rightSide)
+{
+    const QString key = rightSide ? QStringLiteral("windterm/rightActivePanel") : QStringLiteral("windterm/leftActivePanel");
+    return QWoSetting::value(key).toString();
+}
+
+void QWoSetting::setWindTermActiveSidePanel(bool rightSide, const QString &panelId)
+{
+    const QString key = rightSide ? QStringLiteral("windterm/rightActivePanel") : QStringLiteral("windterm/leftActivePanel");
+    QWoSetting::setValue(key, panelId);
+}
+
 QString QWoSetting::defaultShortcut(const QString &actionId)
 {
     static const QMap<QString, QString> kDefaults = {
