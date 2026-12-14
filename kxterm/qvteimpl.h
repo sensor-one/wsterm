@@ -89,6 +89,7 @@ private:
     virtual void setLineTextSize(int y, TermTextSize t);
     virtual void ttyWrite(const char *s);
     virtual void setWindowTitle(const wchar_t *title);
+    virtual void setClipboard(const wchar_t *data);
     virtual void flagLockKeyboard(bool state);
     virtual void flagApplicationScreen(bool state);
     virtual void flagApplicationKeypad(bool state);

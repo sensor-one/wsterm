@@ -21,6 +21,7 @@
 #include <QFont>
 #include <QFontMetricsF>
 #include <QApplication>
+#include <QClipboard>
 
 static const int graphic_size = 32;
 //static quint16 vt100_graphics_std[graphic_size] =
@@ -371,6 +372,22 @@ void QVteImpl::setWindowTitle(const wchar_t *title)
 {
     QString tmp = QString::fromWCharArray(title);
     emit titleChanged(tmp);
+}
+
+void QVteImpl::setClipboard(const wchar_t *data)
+{
+    if(data == nullptr) {
+        return;
+    }
+    QString b64 = QString::fromWCharArray(data).trimmed();
+    if(b64.isEmpty() || b64 == QLatin1String("?")) {
+        return;
+    }
+    QByteArray decoded = QByteArray::fromBase64(b64.toLatin1());
+    QString text = QString::fromUtf8(decoded);
+    if(QClipboard *clip = QGuiApplication::clipboard()) {
+        clip->setText(text);
+    }
 }
 
 void QVteImpl::flagLockKeyboard(bool state)

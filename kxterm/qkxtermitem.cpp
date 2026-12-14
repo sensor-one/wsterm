@@ -97,6 +97,7 @@ QKxTermItem::QKxTermItem(QWidget* parent)
 #endif
     , m_defaultFontSize(12)
     , m_lastMouseCell(-1, -1)
+    , m_appMouseClickPending(false)
 {
     static int idx = 0;
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -1657,10 +1658,21 @@ void QKxTermItem::mousePressEvent(QMouseEvent *ev)
 {
     ev->accept();
     setFocus();
+    m_appMouseClickPending = false;
 
-    // Forward mouse press directly to TUI apps when mouse reporting is enabled
-    // (unless Shift is held to bypass app mouse mode for local selection/menu).
-    if(mouseTrackingEnabled() && !(ev->modifiers() & Qt::ShiftModifier)) {
+    const bool appMouse = mouseTrackingEnabled() && !(ev->modifiers() & Qt::ShiftModifier);
+    if(appMouse) {
+        const unsigned int states = m_vte->states();
+        const bool appWantsDrag = (states & (TF_MOUSE_1002 | TF_MOUSE_1003)) != 0;
+        if(ev->button() == Qt::LeftButton && !appWantsDrag) {
+            // App requested clicks/wheel only (?1000h), NOT drag (?1002h/?1003h):
+            // Defer click until release so plain left-drag still selects & copies text seamlessly!
+            m_ptDraged = QPoint(-1, -1);
+            clearSelection();
+            m_ptClicked = ev->pos();
+            m_appMouseClickPending = true;
+            return;
+        }
         int key = -1;
         switch(ev->button()) {
         case Qt::LeftButton:
@@ -1703,10 +1715,12 @@ void QKxTermItem::mousePressEvent(QMouseEvent *ev)
             }
         }
         Qt::KeyboardModifiers modifier = ev->modifiers();
-        if(modifier & Qt::ShiftModifier) {
+        // When mouse tracking is active, Shift+Left-Click bypasses app mouse mode to start
+        // a fresh local selection; only extend an existing selection in normal shell mode.
+        if((modifier & Qt::ShiftModifier) && !mouseTrackingEnabled()) {
             if(m_selectEnd != m_selectStart) {
                 QPoint pt = widgetPointToTermViewPosition(ev->pos());
-                m_selectEnd = QPoint(pt.x(), pt.y() + m_scrollValue);
+                m_selectEnd = pt;
                 m_view->setSelection(m_selectStart, m_selectEnd);
                 return;
             }
@@ -1724,7 +1738,13 @@ void QKxTermItem::mousePressEvent(QMouseEvent *ev)
 
 void QKxTermItem::mouseMoveEvent(QMouseEvent *ev)
 {
-    if(mouseTrackingEnabled() && !(ev->modifiers() & Qt::ShiftModifier)) {
+    if(m_appMouseClickPending && (ev->buttons() & Qt::LeftButton)) {
+        if((ev->pos() - m_ptClicked).manhattanLength() < 4) {
+            return;
+        }
+        // User is dragging in click-only mouse mode: switch smoothly to local text selection.
+        m_appMouseClickPending = false;
+    }else if(mouseTrackingEnabled() && !(ev->modifiers() & Qt::ShiftModifier)) {
         unsigned int states = m_vte->states();
         bool wantAnyMotion = (states & TF_MOUSE_1003) != 0;
         bool wantDragMotion = (states & TF_MOUSE_1002) != 0 && ev->buttons() != Qt::NoButton;
@@ -1744,8 +1764,11 @@ void QKxTermItem::mouseMoveEvent(QMouseEvent *ev)
                 }
                 sendMouseReport(32 + btn, true, ev->pos(), ev->modifiers());
             }
+            return;
         }
-        return;
+        if((ev->buttons() & Qt::LeftButton) == 0 || (states & (TF_MOUSE_1002 | TF_MOUSE_1003)) != 0) {
+            return;
+        }
     }
 
     if(ev->buttons() & Qt::LeftButton) {
@@ -1791,7 +1814,20 @@ void QKxTermItem::mouseReleaseEvent(QMouseEvent *ev)
     }
     m_ptDraged = QPoint(-1,-1);
 
+    if(m_appMouseClickPending && ev->button() == Qt::LeftButton) {
+        m_appMouseClickPending = false;
+        sendMouseReport(0, true, m_ptClicked, ev->modifiers());
+        sendMouseReport(0, false, pt, ev->modifiers());
+        return;
+    }
+
     if(mouseTrackingEnabled() && !(ev->modifiers() & Qt::ShiftModifier)) {
+        const unsigned int states = m_vte->states();
+        const bool appWantsDrag = (states & (TF_MOUSE_1002 | TF_MOUSE_1003)) != 0;
+        if(ev->button() == Qt::LeftButton && !appWantsDrag) {
+            // Finished local left-drag selection in click-only mode; let auto-copy handle it.
+            return;
+        }
         int key = -1;
         switch(ev->button()) {
         case Qt::LeftButton:

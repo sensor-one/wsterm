@@ -370,6 +370,12 @@ void QVte::handleControl(wchar_t c)
         resetEscape();
         mode = TM_CSI;
         break;
+    case 0x9c:      // ST (8-bit String Terminator)
+        if (str_data.isFinished()) {
+            parseString();
+        }
+        resetEscape();
+        break;
     case 0x9d:      // OSC introducer
         resetEscape();
         str_data.reset(StringData::ST_OSC);
@@ -757,6 +763,14 @@ void QVte::parseString()
             case 4:     // define color
                 if (str_data.parse(str_data.getArg(1), 1) == 1) {
                     defineColor(wtoi(str_data.getArg(1)), str_data.getArg(2));
+                }
+                break;
+            case 52:    // OSC 52 clipboard copy (e.g. \033]52;c;<base64>\007)
+                if (str_data.parse(str_data.getArg(1), 1) == 1) {
+                    const wchar_t *payload = str_data.getArg(2);
+                    if (payload != nullptr && !(payload[0] == L'?' && payload[1] == 0)) {
+                        setClipboard(payload);
+                    }
                 }
                 break;
             case 104:   // reset color

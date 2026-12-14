@@ -13,6 +13,7 @@
 #define QVTE_H
 
 #include "qvtedef.h"
+#include <vector>
 
 
 class QVte
@@ -51,6 +52,7 @@ protected:
     virtual void setLineTextSize(int y, TermTextSize t) = 0;
     virtual void ttyWrite(const char *s) = 0;
     virtual void setWindowTitle(const wchar_t *title) = 0;
+    virtual void setClipboard(const wchar_t *data) { Q_UNUSED(data); }
     virtual void flagLockKeyboard(bool state) = 0;
     virtual void flagApplicationScreen(bool state) = 0;
     virtual void flagApplicationKeypad(bool state) = 0;
@@ -190,23 +192,25 @@ private:
         }
 
         void reset(StringType st) {
-            for(int i = 0; i < STRING_DATA_LEN; i++) {
-                str_data[i] = 0;
-            }
-            next_str_data = str_data;
+            str_data.clear();
+            str_data.push_back(0);
             string_type = st;
             finished = false;
             nargs = 1;
-            args[0] = str_data;
+            arg_offsets[0] = 0;
         }
 
         int parse(wchar_t *s, int n) {
             int i = 0;
+            if(s == nullptr || str_data.empty()) {
+                return 0;
+            }
+            wchar_t *base = str_data.data();
             while (*s && i < n && nargs < STRING_ARG_LEN) {
                 if (*s == ';') {
                     *s = 0;
                     i++;
-                    args[nargs++] = s + 1;
+                    arg_offsets[nargs++] = size_t((s + 1) - base);
                 }
                 s++;
             }
@@ -226,31 +230,36 @@ private:
         }
 
         inline wchar_t *data() {
-            return str_data;
+            return str_data.empty() ? nullptr : str_data.data();
         }
 
         inline wchar_t *getArg(int arg) {
-            if (arg >= 0 && arg < nargs) {
-                return args[arg];
+            if (arg >= 0 && arg < nargs && !str_data.empty() && arg_offsets[arg] < str_data.size()) {
+                return str_data.data() + arg_offsets[arg];
             }
             return nullptr;
         }
 
         inline bool addChar(wchar_t c) {
-            if (next_str_data >= str_data + STRING_DATA_LEN - 2) {
+            if (str_data.size() >= STRING_MAX_LEN) {
                 return false;
             }
-            *next_str_data++ = c;
+            if (str_data.empty()) {
+                str_data.push_back(c);
+                str_data.push_back(0);
+            } else {
+                str_data.back() = c;
+                str_data.push_back(0);
+            }
             return true;
         }
 
-        static const int STRING_DATA_LEN = 256;
+        static const size_t STRING_MAX_LEN = 4 * 1024 * 1024;
         static const int STRING_ARG_LEN = 32;
-        wchar_t str_data[STRING_DATA_LEN];
-        wchar_t *next_str_data;
+        std::vector<wchar_t> str_data;
         StringType string_type;
         bool finished;
-        wchar_t *args[STRING_ARG_LEN];
+        size_t arg_offsets[STRING_ARG_LEN];
         int nargs;
     };
 private:

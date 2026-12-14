@@ -422,6 +422,7 @@ private:
     QKeySequence m_copyShortcut;
     int m_defaultFontSize;
     QPoint m_lastMouseCell;
+    bool m_appMouseClickPending;
 };
 
 #endif // QTERM_H
