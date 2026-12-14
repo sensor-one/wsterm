@@ -17,6 +17,7 @@
 #include "qkxtermitem.h"
 #include "qwotermwidget.h"
 #include "qwosessionlist.h"
+#include "qwosftpsidepanel.h"
 #include "ui_qwomainwindow.h"
 #include "qwosessionmanage.h"
 #include "qwoaboutdialog.h"
@@ -60,6 +61,8 @@
 #include "qwoquickcommandbar.h"
 
 #include "qwotermwidgetimpl.h"
+#include "qwosshtermwidgetimpl.h"
+#include "qwosshtermwidget.h"
 #include "qwopasswordinput.h"
 
 #include <QApplication>
@@ -128,6 +131,26 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
             m_btnStatusDock->setChecked(vis);
         }
     });
+
+    m_sftpDock = new QKxDockWidget(tr("SFTP"), this);
+    m_sftpDock->setObjectName("SftpPanel");
+    m_sftpDock->setFloating(false);
+    m_sftpDock->setMinimumWidth(200);
+    m_sftpDock->setFeatures(QDockWidget::DockWidgetMovable|QDockWidget::DockWidgetClosable);
+    m_sftpDock->setAllowedAreas(Qt::LeftDockWidgetArea|Qt::RightDockWidgetArea);
+    addDockWidget(Qt::RightDockWidgetArea, m_sftpDock);
+    m_sftpPanel = new QWoSftpSidePanel(m_sftpDock);
+    m_sftpDock->setWidget(m_sftpPanel);
+    m_sftpDock->setVisible(false);
+    QObject::connect(m_sftpDock, &QDockWidget::visibilityChanged, this, [=](bool vis) {
+        if(m_btnStatusSftpDock) {
+            m_btnStatusSftpDock->setChecked(vis);
+        }
+        if(m_sftpPanel) {
+            m_sftpPanel->setPanelActive(vis);
+        }
+    });
+    QObject::connect(m_sftpPanel, SIGNAL(openSftpTabRequested(QString,int)), this, SLOT(onOpenSftpTabRequested(QString,int)));
 
     QWoWidget *central = new QWoWidget(this);
     setCentralWidget(central);
@@ -351,6 +374,18 @@ void QWoMainWindow::onLayout()
     m_sessionDock->setVisible(!m_sessionDock->isVisible());
 }
 
+void QWoMainWindow::onToggleSftpDock()
+{
+    if(m_sftpDock == nullptr) {
+        return;
+    }
+    bool show = !m_sftpDock->isVisible();
+    m_sftpDock->setVisible(show);
+    if(show && m_sftpDock->width() < 220) {
+        resizeDocks(QList<QDockWidget*>() << m_sftpDock, QList<int>() << 300, Qt::Horizontal);
+    }
+}
+
 void QWoMainWindow::onEditConfig()
 {
     QString cfg = QDir::cleanPath(QApplication::applicationDirPath() + "/../");
@@ -408,7 +443,42 @@ void QWoMainWindow::onActiveTargetsChanged(const QStringList &targets)
     if(m_sessions) {
         m_sessions->setActiveTargets(targets);
     }
+    syncSidebarSftpSession();
     updateStatusBarInfo();
+}
+
+void QWoMainWindow::onOpenSftpTabRequested(const QString &target, int gid)
+{
+    if(m_shower && !target.isEmpty()) {
+        m_shower->openSftp(target, gid);
+    }
+}
+
+void QWoMainWindow::onActiveSshPathChanged(const QString &target, int gid, const QString &path)
+{
+    if(m_sftpPanel) {
+        m_sftpPanel->syncActiveSshPath(target, gid, path);
+    }
+}
+
+void QWoMainWindow::syncSidebarSftpSession()
+{
+    if(m_sftpPanel == nullptr) {
+        return;
+    }
+    QWoShowerWidget *w = activeShowerWidget();
+    QWoSshTermWidgetImpl *sshImpl = qobject_cast<QWoSshTermWidgetImpl*>(w);
+    if(sshImpl == nullptr) {
+        m_sftpPanel->setActiveSshSession(QString(), 0, nullptr);
+        return;
+    }
+    QObject::connect(sshImpl, SIGNAL(activePathChanged(QString,int,QString)),
+                     this, SLOT(onActiveSshPathChanged(QString,int,QString)),
+                     Qt::UniqueConnection);
+    QWoSshTermWidget *sshTerm = qobject_cast<QWoSshTermWidget*>(activeTermWidget());
+    QString target = sshTerm ? sshTerm->target() : sshImpl->targetName();
+    int gid = sshTerm ? sshTerm->gid() : sshImpl->gid();
+    m_sftpPanel->setActiveSshSession(target, gid, sshImpl);
 }
 
 void QWoMainWindow::onAppStart()
@@ -616,6 +686,7 @@ void QWoMainWindow::onTabSeperateButtonClicked()
 void QWoMainWindow::onTabCurrentChanged(int idx)
 {
     Q_UNUSED(idx);
+    syncSidebarSftpSession();
     updateStatusBarInfo();
     QTimer::singleShot(0, this, [this]() {
         focusActiveTabContent();
@@ -2044,6 +2115,14 @@ void QWoMainWindow::initToolBar()
     }
 
     {
+        QPushButton *btnSftpDock = new QPushButton(QIcon("../private/skins/black/sftp.png"), tr("SFTP"), tool);
+        btnSftpDock->setFlat(true);
+        btnSftpDock->setToolTip(tr("Toggle Right SFTP Panel"));
+        QObject::connect(btnSftpDock, SIGNAL(clicked()), this, SLOT(onToggleSftpDock()));
+        tool->addWidget(btnSftpDock);
+    }
+
+    {
         QPushButton *btnMerge = new QPushButton(QIcon("../private/skins/black/merge.png"), tr("Merge"), tool);
         btnMerge->setFlat(true);
         QObject::connect(btnMerge, SIGNAL(clicked()), this, SLOT(onTabMergeButtonClicked()));
@@ -2332,6 +2411,11 @@ void QWoMainWindow::initStatusBar()
     QObject::connect(m_btnStatusDock, SIGNAL(clicked()), this, SLOT(onLayout()));
     bar->addWidget(m_btnStatusDock);
     m_statusQuickButtons["dock"].append(m_btnStatusDock);
+
+    m_btnStatusSftpDock = makeStatusBtn("../private/skins/black/sftp.png", tr("SFTP"), tr("Toggle Right SFTP Panel"), true);
+    m_btnStatusSftpDock->setChecked(false);
+    QObject::connect(m_btnStatusSftpDock, SIGNAL(clicked()), this, SLOT(onToggleSftpDock()));
+    bar->addWidget(m_btnStatusSftpDock);
 
     m_btnStatusQuickCmds = makeStatusBtn("../private/skins/black/enter.png", tr("Quick Cmds"), tr("Show / Hide Bottom Quick Command Bar"), true);
     m_btnStatusQuickCmds->setChecked(QWoSetting::value("quickCommandBar/visible", true).toBool());
@@ -2797,6 +2881,15 @@ void QWoMainWindow::restoreLastState()
     m_sessionDock->setFloating(false);
     if(m_btnStatusDock) {
         m_btnStatusDock->setChecked(m_sessionDock->isVisible());
+    }
+    if(m_sftpDock) {
+        m_sftpDock->setFloating(false);
+        if(m_btnStatusSftpDock) {
+            m_btnStatusSftpDock->setChecked(m_sftpDock->isVisible());
+        }
+        if(m_sftpPanel) {
+            m_sftpPanel->setPanelActive(m_sftpDock->isVisible());
+        }
     }
     updateStatusBarInfo();
 }

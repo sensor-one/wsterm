@@ -40,6 +40,9 @@ public:
 
     QList<QPointer<QWoTermWidget>> termAll();
     int termCount();
+    inline int gid() const {
+        return m_gid;
+    }
 
     Q_INVOKABLE void openInput();
     void closeInput();

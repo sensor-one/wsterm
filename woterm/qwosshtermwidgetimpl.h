@@ -28,6 +28,8 @@ class QWoSshTermWidgetImpl : public QWoTermWidgetImpl
 public:
     explicit QWoSshTermWidgetImpl(const QString& target, int gid, QTabBar *tab, QWidget *parent=nullptr);
     ~QWoSshTermWidgetImpl();
+signals:
+    void activePathChanged(const QString& target, int gid, const QString& path);
 protected:
     virtual QWoTermWidget *createTermWidget(const QString& target, int gid, QWidget *parent);
     virtual void onTermAttached(QWoTermWidget *term) override;

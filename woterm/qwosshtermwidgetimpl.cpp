@@ -188,4 +188,8 @@ void QWoSshTermWidgetImpl::onActivePathArrived(const QString &path)
     if(m_sftp != nullptr) {
         m_sftp->tryToSyncPath(path);
     }
+    QWoSshTermWidget *term = qobject_cast<QWoSshTermWidget*>(sender());
+    QString target = term ? term->target() : m_target;
+    int gid = term ? term->gid() : m_gid;
+    emit activePathChanged(target, gid, path);
 }

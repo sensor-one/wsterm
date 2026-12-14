@@ -79,6 +79,7 @@ set(SOURCE_FILES
     qworenamedialog.cpp
     qwosftpnamedialog.cpp
     qwosessionlist.cpp
+    qwosftpsidepanel.cpp
     qwosessionmanage.cpp
     qwosessionmanagertab.cpp
     qwoquickconnectwidget.cpp
@@ -269,6 +270,7 @@ set(HEADER_FILES
     qworenamedialog.h
     qwosftpnamedialog.h
     qwosessionlist.h
+    qwosftpsidepanel.h
     qwosessionmanage.h
     qwosessionmanagertab.h
     qwoquickconnectwidget.h
