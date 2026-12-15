@@ -89,195 +89,25 @@ QuickCommandItem QuickCommandItem::fromVariantMap(const QVariantMap &m)
     return it;
 }
 
-static QByteArray decodeEscapedText(const QString &src)
-{
-    QByteArray out;
-    QByteArray utf8 = src.toUtf8();
-    int n = utf8.size();
-    for(int i = 0; i < n; ++i) {
-        char c = utf8.at(i);
-        if(c == '\\' && i + 1 < n) {
-            char next = utf8.at(i + 1);
-            if(next == 'r') {
-                out.append('\r');
-                ++i;
-                continue;
-            }else if(next == 'n') {
-                out.append('\r');
-                ++i;
-                continue;
-            }else if(next == 't') {
-                out.append('\t');
-                ++i;
-                continue;
-            }else if(next == 'e') {
-                out.append('\x1b');
-                ++i;
-                continue;
-            }else if(next == '\\') {
-                out.append('\\');
-                ++i;
-                continue;
-            }else if(next == 'x' && i + 3 < n) {
-                bool ok = false;
-                int val = QByteArray(utf8.constData() + i + 2, 2).toInt(&ok, 16);
-                if(ok) {
-                    out.append(static_cast<char>(val & 0xFF));
-                    i += 3;
-                    continue;
-                }
-            }
-        }
-        if(c == '\n') {
-            out.append('\r');
-        }else{
-            out.append(c);
-        }
-    }
-    return out;
-}
-
-static int parseDelayTokenMs(const QString &numStr, const QString &unitStr)
-{
-    bool ok = false;
-    double val = numStr.toDouble(&ok);
-    if(!ok || val <= 0.0) {
-        return 0;
-    }
-    if(unitStr.compare(QStringLiteral("ms"), Qt::CaseInsensitive) == 0) {
-        return qMax(0, qRound(val));
-    }
-    return qMax(0, qRound(val * 1000.0));
-}
-
-static bool matchStandaloneDelayLine(const QString &line, int *outMs)
-{
-    // Matches: @delay 2, @delay 1.5s, @delay 500ms, @sleep 3, @wait(2.5)
-    static const QRegularExpression rx(
-        QStringLiteral("^\\s*@(?:delay|sleep|wait)\\s*(?:\\(\\s*(\\d+(?:\\.\\d+)?)\\s*(ms|s)?\\s*\\)|(\\d+(?:\\.\\d+)?)\\s*(ms|s)?)\\s*$"),
-        QRegularExpression::CaseInsensitiveOption);
-    QRegularExpressionMatch m = rx.match(line);
-    if(!m.hasMatch()) {
-        return false;
-    }
-    QString num = !m.captured(1).isEmpty() ? m.captured(1) : m.captured(3);
-    QString unit = !m.captured(1).isEmpty() ? m.captured(2) : m.captured(4);
-    if(outMs) {
-        *outMs = parseDelayTokenMs(num, unit);
-    }
-    return true;
-}
-
-static bool matchInlineDelayPrefix(const QString &line, int *outMs, QString *outRemainder)
-{
-    // Matches: @delay(2) cmd, @delay(1.5s) cmd, @sleep(500ms) cmd
-    static const QRegularExpression rx(
-        QStringLiteral("^\\s*@(?:delay|sleep|wait)\\s*\\(\\s*(\\d+(?:\\.\\d+)?)\\s*(ms|s)?\\s*\\)\\s*(.*)$"),
-        QRegularExpression::CaseInsensitiveOption);
-    QRegularExpressionMatch m = rx.match(line);
-    if(!m.hasMatch()) {
-        return false;
-    }
-    if(outMs) {
-        *outMs = parseDelayTokenMs(m.captured(1), m.captured(2));
-    }
-    if(outRemainder) {
-        *outRemainder = m.captured(3);
-    }
-    return true;
-}
-
 QByteArray QWoQuickCommandBar::buildPayload(const QuickCommandItem &item)
 {
-    QString cmd = item.command;
-    cmd.replace("\r\n", "\n");
-    QByteArray payload;
-    if(item.parseEscapes) {
-        payload = decodeEscapedText(cmd);
-    }else{
-        cmd.replace('\n', '\r');
-        payload = cmd.toUtf8();
+    QByteArray combined;
+    const QList<QuickCommandStep> steps = buildSteps(item);
+    for(const QuickCommandStep &step : steps) {
+        combined.append(step.payload);
     }
-    if(item.appendEnter) {
-        if(payload.isEmpty() || !payload.endsWith('\r')) {
-            payload.append('\r');
-        }
-    }
-    return payload;
+    return combined;
 }
 
 QList<QuickCommandStep> QWoQuickCommandBar::buildSteps(const QuickCommandItem &item)
 {
     QList<QuickCommandStep> steps;
-    QString normalized = item.command;
-    normalized.replace("\r\n", "\n");
-    QStringList lines = normalized.split('\n');
-
-    bool anyDelay = false;
-    for(int i = 0; i < lines.size(); ++i) {
-        int ms = 0;
-        QString rem;
-        if(matchStandaloneDelayLine(lines.at(i), &ms) || matchInlineDelayPrefix(lines.at(i), &ms, &rem)) {
-            anyDelay = true;
-            break;
-        }
+    const QList<CrtButtonBarParser::ParsedCommandStep> parsed =
+        CrtButtonBarParser::buildCommandSteps(item.command, item.appendEnter, item.parseEscapes);
+    steps.reserve(parsed.size());
+    for(const CrtButtonBarParser::ParsedCommandStep &st : parsed) {
+        steps.append(QuickCommandStep(st.delayMs, st.payload));
     }
-
-    if(!anyDelay) {
-        QByteArray payload = buildPayload(item);
-        if(!payload.isEmpty()) {
-            steps.append(QuickCommandStep(0, payload));
-        }
-        return steps;
-    }
-
-    // Collect non-directive command lines with their pending delay
-    struct PendingLine {
-        int delayMs;
-        QString text;
-    };
-    QList<PendingLine> cmdLines;
-    int pendingDelayMs = 0;
-
-    for(int i = 0; i < lines.size(); ++i) {
-        const QString &rawLine = lines.at(i);
-        int ms = 0;
-        if(matchStandaloneDelayLine(rawLine, &ms)) {
-            pendingDelayMs += ms;
-            continue;
-        }
-        QString rem;
-        if(matchInlineDelayPrefix(rawLine, &ms, &rem)) {
-            pendingDelayMs += ms;
-            PendingLine pl;
-            pl.delayMs = pendingDelayMs;
-            pl.text = rem;
-            cmdLines.append(pl);
-            pendingDelayMs = 0;
-            continue;
-        }
-        PendingLine pl;
-        pl.delayMs = pendingDelayMs;
-        pl.text = rawLine;
-        cmdLines.append(pl);
-        pendingDelayMs = 0;
-    }
-
-    for(int i = 0; i < cmdLines.size(); ++i) {
-        const PendingLine &pl = cmdLines.at(i);
-        bool isLast = (i == cmdLines.size() - 1);
-        QByteArray chunk = item.parseEscapes ? decodeEscapedText(pl.text) : pl.text.toUtf8();
-        bool needCr = !isLast || item.appendEnter;
-        if(needCr && !chunk.endsWith('\r')) {
-            chunk.append('\r');
-        }
-        if(pl.delayMs == 0 && !steps.isEmpty()) {
-            steps.last().payload.append(chunk);
-        }else{
-            steps.append(QuickCommandStep(pl.delayMs, chunk));
-        }
-    }
-
     return steps;
 }
 
@@ -996,7 +826,7 @@ bool QWoQuickCommandBar::showEditDialog(QuickCommandItem *item, bool isNew)
         QString lineText = c.block().text();
         int existingMs = 0;
         QString remainder;
-        if(matchInlineDelayPrefix(lineText, &existingMs, &remainder)) {
+        if(CrtButtonBarParser::Detail::matchInlineDelayPrefix(lineText, &existingMs, &remainder)) {
             c.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
             c.insertText(QString("@delay(%1) %2").arg(formatSec(spinDelay->value()), remainder));
         }else{
@@ -1036,7 +866,7 @@ bool QWoQuickCommandBar::showEditDialog(QuickCommandItem *item, bool isNew)
     chkEnter->setChecked(item->appendEnter);
     QCheckBox *chkAll = new QCheckBox(tr("Send to all split panes in active tab"), &dlg);
     chkAll->setChecked(item->sendToAllPanes);
-    QCheckBox *chkEsc = new QCheckBox(tr("Parse escape sequences (\\r, \\n, \\t, \\x03)"), &dlg);
+    QCheckBox *chkEsc = new QCheckBox(tr("Parse escape sequences (\\r, \\n, \\p, \\t, \\x03)"), &dlg);
     chkEsc->setChecked(item->parseEscapes);
 
     vlay->addWidget(chkEnter);

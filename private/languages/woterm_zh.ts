@@ -6775,8 +6775,8 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
     </message>
     <message>
         <location filename="../../woterm/qwoquickcommandbar.cpp" line="780"/>
-        <source>Parse escape sequences (\r, \n, \t, \x03)</source>
-        <translation>解析转义字符 (\r, \n, \t, \x03)</translation>
+        <source>Parse escape sequences (\r, \n, \p, \t, \x03)</source>
+        <translation>解析转义字符 (\r, \n, \p, \t, \x03)</translation>
     </message>
     <message>
         <location filename="../../woterm/qwoquickcommandbar.cpp" line="792"/>
