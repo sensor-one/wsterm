@@ -51,6 +51,27 @@ int main(int argc, char **argv)
         check(!content.contains(QChar(0xFFFD)),
               "Split-packet UTF-8 session log contains zero replacement chars");
 
+        // Regression P2-2: Calling setTextCodec("UTF-8") redundantly mid-character must NOT break decoder state
+        {
+            const QString sameCodecLog = tmpDir.filePath("same_codec_utf8.log");
+            term.setTextCodec("UTF-8");
+            term.setHistoryFile(sameCodecLog);
+            const QByteArray zhong = QString::fromUtf8("中").toUtf8(); // 3 bytes: E4 B8 AD
+            term.parse(zhong.left(1));
+            term.setTextCodec("UTF-8"); // redundant re-apply of identical codec
+            term.parse(zhong.mid(1) + "\r\n");
+            term.stopHistoryFile();
+
+            QFile fs(sameCodecLog);
+            check(fs.open(QIODevice::ReadOnly), "Redundant same-codec log readable");
+            const QString sameContent = QString::fromUtf8(fs.readAll());
+            fs.close();
+            check(sameContent.contains(QString::fromUtf8("中")),
+                  "Redundant setTextCodec(UTF-8) mid-character preserves UTF-8 log decoding");
+            check(!sameContent.contains(QChar(0xFFFD)),
+                  "Redundant setTextCodec(UTF-8) produces zero replacement chars");
+        }
+
         // Also test GBK split-packet logging
         if(QTextCodec *gbk = QTextCodec::codecForName("GBK")) {
             const QString gbkLog = tmpDir.filePath("split_gbk.log");

@@ -397,6 +397,9 @@ void QWoSerialInput::selectPort(const QString &portName)
         items.append(target);
         model->setStringList(items);
         matchIdx = items.size() - 1;
+        QTimer::singleShot(0, this, [this, target]() {
+            QKxMessageBox::warning(this, tr("Serial Port"), tr("Serial port %1 is not currently detected.").arg(target));
+        });
     }
     ui->comx->setCurrentIndex(matchIdx);
     onSerialPortCurrentTextChanged(ui->comx->currentText());

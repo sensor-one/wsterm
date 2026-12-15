@@ -14,6 +14,7 @@
 #include <QSize>
 #include <QPixmap>
 #include <QGuiApplication>
+#include <QDir>
 #include <QFontMetrics>
 
 #define BUTTON_SPACE    (40)
@@ -32,8 +33,10 @@ QWoSftpQueueModel::QWoSftpQueueModel(QObject *parent)
 
 bool QWoSftpQueueModel::append(const TaskInfo &ti)
 {
-    auto it = std::find_if(m_tasks.begin(), m_tasks.end(), [=](const TaskInfo& t){
-        return ti.local == t.local || ti.remote == t.remote;
+    const QString normLocal = QDir::cleanPath(ti.local);
+    const QString normRemote = QDir::cleanPath(ti.remote);
+    auto it = std::find_if(m_tasks.begin(), m_tasks.end(), [&](const TaskInfo& t){
+        return QDir::cleanPath(t.local) == normLocal || QDir::cleanPath(t.remote) == normRemote;
     });
     if(it != m_tasks.end()) {
         return false;

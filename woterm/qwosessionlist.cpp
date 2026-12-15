@@ -999,7 +999,11 @@ void QWoSessionList::onRecentItemDoubleClicked(QListWidgetItem *item)
             return;
         }
         if(openType == EOT_SERIALPORT) {
-            emit openSerialPortRequested();
+            QString portName = entry.value("serialPort").toString();
+            if(entry.contains("baudRate")) {
+                QWoSetting::setValue("serialPort/baudRate", entry.value("baudRate").toString());
+            }
+            emit openSerialPortRequested(portName);
             return;
         }
         HostInfo hi;

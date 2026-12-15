@@ -241,6 +241,57 @@ int main(int argc, char **argv)
         check(SftpUploadPolicy::formatByteSize(2 * 1024 * 1024) == "2.00 MB", "format 2.00 MB");
     }
 
+    // 10. Regression P1-1: Same-batch duplicate target path (A/foo & B/foo -> /dst/foo)
+    {
+        SftpUploadCandidate cA;
+        cA.localPath = "C:/A/foo";
+        cA.fileName = "foo";
+        cA.size = 100;
+        SftpUploadCandidate cB;
+        cB.localPath = "C:/B/foo";
+        cB.fileName = "foo";
+        cB.size = 200;
+
+        QHash<QString, SftpRemoteEntry> emptyRemote;
+
+        // 10a. User skips duplicate in batch -> only A/foo planned, allowOverwrite=false (uses O_EXCL)
+        int promptsSkip = 0;
+        SftpUploadPlanResult resSkip = SftpUploadPolicy::resolveUploadBatch(
+            "/dst", {cA, cB}, emptyRemote,
+            [&](const SftpUploadCandidate &cand, const SftpRemoteEntry &rem, int remCount) {
+                promptsSkip++;
+                check(cand.localPath == "C:/B/foo", "same-batch collision prompts on second candidate B/foo");
+                check(rem.size == 100, "same-batch collision shows first candidate metadata");
+                check(remCount == 1, "same-batch collision counted in remainingConflicts");
+                return SftpConflictChoice{SftpConflictAction::Skip, false};
+            });
+        check(!resSkip.cancelled && promptsSkip == 1, "same-batch collision prompted once (Skip)");
+        check(resSkip.tasks.size() == 1 && resSkip.tasks[0].localPath == "C:/A/foo", "Skip keeps first candidate A/foo");
+        check(!resSkip.tasks[0].allowOverwrite, "brand-new file uses O_EXCL (allowOverwrite=false)");
+
+        // 10b. User chooses Overwrite on B/foo -> replaces A/foo in plan (still 1 task, allowOverwrite=false since remote had no file)
+        int promptsOver = 0;
+        SftpUploadPlanResult resOver = SftpUploadPolicy::resolveUploadBatch(
+            "/dst", {cA, cB}, emptyRemote,
+            [&](const SftpUploadCandidate &, const SftpRemoteEntry &, int) {
+                promptsOver++;
+                return SftpConflictChoice{SftpConflictAction::Overwrite, false};
+            });
+        check(!resOver.cancelled && promptsOver == 1, "same-batch collision prompted once (Overwrite)");
+        check(resOver.tasks.size() == 1 && resOver.tasks[0].localPath == "C:/B/foo", "Overwrite replaces earlier planned task so only B/foo uploads");
+        check(!resOver.tasks[0].allowOverwrite, "replaced batch task for non-existent remote file still keeps allowOverwrite=false");
+
+        // 10c. Existing remote file confirmed Overwrite -> allowOverwrite=true
+        QHash<QString, SftpRemoteEntry> existingRemote;
+        existingRemote.insert("foo", makeRemote(false, 50));
+        SftpUploadPlanResult resExist = SftpUploadPolicy::resolveUploadBatch(
+            "/dst", {cA}, existingRemote,
+            [](const SftpUploadCandidate &, const SftpRemoteEntry &, int) {
+                return SftpConflictChoice{SftpConflictAction::Overwrite, false};
+            });
+        check(resExist.tasks.size() == 1 && resExist.tasks[0].allowOverwrite, "confirmed overwrite on existing remote file sets allowOverwrite=true");
+    }
+
     std::printf("test_sftp_upload: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

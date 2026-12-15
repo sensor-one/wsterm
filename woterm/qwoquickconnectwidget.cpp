@@ -524,9 +524,20 @@ void QWoQuickConnectWidget::populateFromHistoryEntry(const QVariantMap &entry)
     if(openType == EOT_SERIALPORT) {
         QString sp = entry.value("serialPort").toString();
         if(!sp.isEmpty()) {
-            int idx = m_comboSerialPort->findText(sp);
+            int idx = m_comboSerialPort->findData(sp);
+            if(idx < 0) {
+                for(int i = 0; i < m_comboSerialPort->count(); ++i) {
+                    if(m_comboSerialPort->itemData(i).toString().compare(sp, Qt::CaseInsensitive) == 0) {
+                        idx = i;
+                        break;
+                    }
+                }
+            }
             if(idx >= 0) {
                 m_comboSerialPort->setCurrentIndex(idx);
+            }else{
+                m_comboSerialPort->addItem(tr("%1 (Not detected)").arg(sp), sp);
+                m_comboSerialPort->setCurrentIndex(m_comboSerialPort->count() - 1);
             }
         }
         if(entry.contains("baudRate")) {

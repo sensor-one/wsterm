@@ -187,7 +187,8 @@ public:
     enum TransferPolicy {
         TP_Skip = 0,
         TP_Append = 1,
-        TP_Override = 2
+        TP_Override = 2,
+        TP_CreateExclusive = 3
     };
 public:
     explicit QWoSshFtp(QObject *parent= nullptr);

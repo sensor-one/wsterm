@@ -87,6 +87,15 @@ bool QWoHostListModel::modifyOrAppend(const HostInfo &hi)
     return false;
 }
 
+bool QWoHostListModel::renameAndModify(const QString &oldName, const HostInfo &hi)
+{
+    if(QWoSshConf::instance()->renameAndSave(oldName, hi)) {
+        refreshList();
+        return true;
+    }
+    return false;
+}
+
 bool QWoHostListModel::qmlRemove(const QString &name)
 {
     return QWoSshConf::instance()->removeServer(name);

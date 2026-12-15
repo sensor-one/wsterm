@@ -446,7 +446,7 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     QObject::connect(m_sessions, SIGNAL(openQuickConnectRequested(QString)), this, SLOT(onQuickConnectWithUri(QString)));
     QObject::connect(m_sessions, SIGNAL(openLocalShellRequested()), this, SLOT(onOpenLocalSession()));
     QObject::connect(m_sessions, SIGNAL(openLocalShellWithCommandRequested(QString,QString)), this, SLOT(onOpenLocalShellProfile(QString,QString)));
-    QObject::connect(m_sessions, SIGNAL(openSerialPortRequested()), this, SLOT(onOpenSerialPort()));
+    QObject::connect(m_sessions, SIGNAL(openSerialPortRequested(QString)), this, SLOT(onOpenSerialPort(QString)));
     QObject::connect(m_sessions, SIGNAL(activateSessionTabRequested(QString)), this, SLOT(onActivateSessionTab(QString)));
 
 

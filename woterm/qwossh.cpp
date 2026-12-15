@@ -1052,7 +1052,9 @@ private:
         if(remote.isEmpty()) {
             return -1;
         }
-        int access_type = O_WRONLY | O_CREAT | O_TRUNC;
+        int access_type = (policy == QWoSshFtp::TP_CreateExclusive)
+            ? (O_WRONLY | O_CREAT | O_EXCL)
+            : (O_WRONLY | O_CREAT | O_TRUNC);
         qint64 fileOffset = 0;
         sftp_attributes attr = sftp_stat(m_sftp, remote);
         if(attr == nullptr) {
@@ -1063,7 +1065,10 @@ private:
         }else{
             fileOffset = attr->size;
             sftp_attributes_free(attr);
-            if(policy == QWoSshFtp::TP_Override) {
+            if(policy == QWoSshFtp::TP_CreateExclusive) {
+                m_userData.insert("errorString", tr("Remote file already exists. Upload stopped to prevent silent overwrite."));
+                return -1;
+            }else if(policy == QWoSshFtp::TP_Override) {
                 fileOffset = 0;
                 access_type = O_WRONLY | O_CREAT | O_TRUNC;
             }else{

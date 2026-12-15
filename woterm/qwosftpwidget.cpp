@@ -907,7 +907,7 @@ void QWoSftpWidget::finishUploadCheck(const PendingUploadBatch &batch, const QHa
 
     QStringList same;
     for(const SftpPlannedUpload &task : plan.tasks) {
-        if(!m_transfer->addTask(task.localPath, task.remotePath, task.isDir, false, task.isAppend)) {
+        if(!m_transfer->addTask(task.localPath, task.remotePath, task.isDir, false, task.isAppend, task.allowOverwrite)) {
             same.append(task.localPath);
         }
     }

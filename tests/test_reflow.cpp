@@ -187,27 +187,32 @@ int main(int argc, char **argv)
         ok &= check(all.contains(expected), "Regression #3: typing '!' after shrinking 40-char line to 40 cols appends '...AAAB!' without overwriting 'B'");
     }
 
-    // Regression #5: Resizing while inside altscreen (e.g. vim) must reflow and update saved primary cursor
-    // so exiting altscreen and typing '!' appends after 'BZ' instead of overwriting 'B' with '!Z'.
+    // Regression #5 & P1-2: Resizing while inside altscreen (e.g. vim) must reflow and preserve saved cursor
+    // INCLUDING exact column multiples (40, 80) where at_phantom=1 must NOT be cleared by CSI ?1049l cancel_phantom.
     {
-        term.resetZoom();
-        ok &= check(resizeToExactGrid(term, app, 80, 16), "Regression #5 setup: resized to 80x16");
-        term.clearAll();
-        app.processEvents();
-        QByteArray primaryLine(40, 'X');
-        primaryLine.append("BZ");
-        term.parse(primaryLine);
-        term.parse("\033[?1049h\033[HVIM_ALT_SCREEN");
-        app.processEvents();
+        const int testLens[] = {39, 40, 41, 42, 80};
+        for (int len : testLens) {
+            term.resetZoom();
+            ok &= check(resizeToExactGrid(term, app, 80, 16), "Regression #5/P1-2 setup: resized to 80x16");
+            term.clearAll();
+            app.processEvents();
+            QByteArray primaryLine(len - 2, 'X');
+            primaryLine.append("BZ");
+            term.parse(primaryLine);
+            term.parse("\033[?1049h\033[HVIM_ALT_SCREEN");
+            app.processEvents();
 
-        ok &= check(resizeToExactGrid(term, app, 40, 16), "Regression #5: resized in altscreen to 40x16");
-        term.parse("\033[?1049l");
-        term.parse("!");
-        app.processEvents();
+            ok &= check(resizeToExactGrid(term, app, 40, 16), "Regression #5/P1-2: resized in altscreen to 40x16");
+            term.parse("\033[?1049l");
+            term.parse("!");
+            app.processEvents();
 
-        QString all = term.copyAllText();
-        QString expected = QString::fromLatin1(primaryLine) + QLatin1Char('!');
-        ok &= check(all.contains(expected), "Regression #5: exiting altscreen after shrink restores reflowed primary cursor ('...BZ!')");
+            QString all = term.copyAllText();
+            QString expected = QString::fromLatin1(primaryLine) + QLatin1Char('!');
+            QByteArray desc = QByteArray("Regression #5/P1-2 (len=") + QByteArray::number(len)
+                + "): exiting altscreen after shrink preserves '...BZ!' without overwriting 'Z'";
+            ok &= check(all.contains(expected), desc.constData());
+        }
     }
 
     // Regression #6: Reflow with scrollback history present must use history-offset screen rows for libvterm lineinfo

@@ -259,8 +259,10 @@ QString QKxTermItem::textCodec() const
 
 void QKxTermItem::setTextCodec(const QString &c)
 {
+    QTextCodec *oldCodec = m_vte ? m_vte->getTextCodec() : nullptr;
     m_vte->setTextCodec(c);
-    if(m_logFile != nullptr && m_logFile->isOpen()) {
+    QTextCodec *newCodec = m_vte ? m_vte->getTextCodec() : nullptr;
+    if(m_logFile != nullptr && m_logFile->isOpen() && newCodec != oldCodec) {
         resetSessionLogDecoder();
     }
 }

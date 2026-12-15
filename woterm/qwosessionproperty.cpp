@@ -710,22 +710,16 @@ bool QWoSessionProperty::saveConfig()
             QKxMessageBox::warning(this, tr("Parameter information"), tr("The session name had been used, Change to another name."));
             return false;
         }
-        QKxVer *ver = QKxVer::instance();
-        if(ver->isFreeVersion() || ver->isExpired()) {
-            int cntMax = ver->maxSessionCount();
-            int cntNow = QWoSshConf::instance()->hostCount();
-            if(cntNow >= cntMax) {
-                QKxMessageBox::information(this, tr("Version restrictions"), tr("The number of sessions has exceeded the limit. Please purchase a ultimate license or delete infrequent sessions."));
-                return false;
-            }
-        }
     }
     QString key = hi.showerType(hi.type);
     hi.props = m_props;
     hi.group = ui->groupBox->currentText();
-    if(!m_name.isEmpty() && m_name != hi.name) {
-        QWoSshConf::instance()->removeServer(m_name);
+    bool saved = (!m_name.isEmpty() && m_name != hi.name)
+        ? QWoHostListModel::instance()->renameAndModify(m_name, hi)
+        : QWoHostListModel::instance()->modifyOrAppend(hi);
+    if(!saved) {
+        QKxMessageBox::warning(this, tr("Parameter information"), tr("Failed to save session to database."));
+        return false;
     }
-    QWoHostListModel::instance()->modifyOrAppend(hi);
     return true;
 }

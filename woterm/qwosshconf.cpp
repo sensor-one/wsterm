@@ -179,7 +179,14 @@ static bool ensureServersSchema(SQLite::Database& db) {
             break;
         }
     }
-    if(needMigrate) {
+    int schemaVer = 0;
+    try {
+        schemaVer = db.execAndGet("PRAGMA user_version").getInt();
+    } catch (...) {
+        schemaVer = 0;
+    }
+    const bool hasLegacyPath = cols.contains(QStringLiteral("path"));
+    if(needMigrate || schemaVer < 1) {
         SQLite::Transaction txn(db);
         bool addedGroupName = false;
         for(size_t i = 0; i < sizeof(required) / sizeof(required[0]); ++i) {
@@ -190,8 +197,27 @@ static bool ensureServersSchema(SQLite::Database& db) {
                 }
             }
         }
-        if(addedGroupName && cols.contains(QStringLiteral("path"))) {
+        if(addedGroupName && hasLegacyPath) {
             db.exec("UPDATE servers SET groupName=CASE WHEN path IS NOT NULL AND path!='' THEN path ELSE 'Default' END");
+        }else if(!addedGroupName && schemaVer < 1 && hasLegacyPath) {
+            // One-time recovery for DBs that passed through an earlier version where ADD COLUMN ... DEFAULT 'Default'
+            // caused legacy path values not to be copied. Only recover if no custom groupName was manually assigned yet.
+            int customGroups = 0;
+            int legacyPaths = 0;
+            try {
+                customGroups = db.execAndGet(
+                    "SELECT COUNT(*) FROM servers WHERE groupName IS NOT NULL AND groupName!='' AND groupName!='Default'").getInt();
+                legacyPaths = db.execAndGet(
+                    "SELECT COUNT(*) FROM servers WHERE path IS NOT NULL AND path!='' AND path!='Default'").getInt();
+            } catch (...) {
+                customGroups = 1;
+            }
+            if(customGroups == 0 && legacyPaths > 0) {
+                db.exec("UPDATE servers SET groupName=path WHERE (groupName IS NULL OR groupName='' OR groupName='Default') AND path IS NOT NULL AND path!=''");
+            }
+        }
+        if(schemaVer < 1) {
+            db.exec("PRAGMA user_version = 1");
         }
         txn.commit();
     }
@@ -680,6 +706,69 @@ QList<GroupInfo> QWoSshConf::loadGroupFromSqlite(const QString& dbFile)
     return names;
 }
 
+static void saveHostToDb(SQLite::Database &db, const HostInfo &hi)
+{
+    SQLite::Statement query(db, "select name from servers where name=@name and delFlag=0");
+    query.bind("@name", hi.name.toStdString());
+    if(query.executeStep()) {
+        std::string sql = "update servers set type=@type,host=@host,port=@port,loginName=@loginName,";
+        sql += "loginPassword=@loginPassword,identityFile=@identityFile,scriptFile=@scriptFile,script=@script,";
+        sql += "proxyJump=@proxyJump,memo=@memo,property=@property,groupName=@groupName,baudRate=@baudRate,";
+        sql += "dataBits=@dataBits,parity=@parity,stopBits=@stopBits,flowControl=@flowControl ";
+        sql += "where name=@name and delFlag=0";
+        SQLite::Statement update(db, sql);
+        update.bind("@type", (int)hi.type);
+        update.bind("@host", hi.host.toStdString());
+        update.bind("@port", hi.port);
+        update.bind("@loginName", hi.user.toStdString());
+        update.bind("@loginPassword", QWoUtils::aesEncrypt(hi.password.toUtf8(), PASSWORD_ENCRYPT).toStdString());
+        update.bind("@identityFile", hi.identityFile.toStdString());
+        update.bind("@scriptFile", hi.scriptFile.toStdString());
+        update.bind("@script", hi.script.toStdString());
+        update.bind("@proxyJump", hi.proxyJump.toStdString());
+        update.bind("@memo", hi.memo.toStdString());
+        update.bind("@property", HostInfo::configureToBase64(hi.props).toStdString());
+        update.bind("@groupName", hi.group.toStdString());
+        update.bind("@baudRate", hi.baudRate.toStdString());
+        update.bind("@dataBits", hi.dataBits.toStdString());
+        update.bind("@parity", hi.parity.toStdString());
+        update.bind("@stopBits", hi.stopBits.toStdString());
+        update.bind("@flowControl", hi.flowControl.toStdString());
+        update.bind("@name", hi.name.toStdString());
+        int cnt = update.exec();
+        qDebug() << "update server" << cnt << hi.name;
+    }else{
+        QString now = QDateTime::currentDateTime().toString("yyyy/dd/MM hh:mm:ss");
+        std::string sql = "INSERT INTO servers ";
+        sql += "(type,name,host,port,loginName,loginPassword,identityFile,scriptFile,script,proxyJump,memo,property,groupName,baudRate,dataBits,parity,stopBits,flowControl,ct)";
+        sql += " VALUES ";
+        sql += "(@type,@name,@host,@port,@loginName,@loginPassword,@identityFile,@scriptFile,@script,@proxyJump,@memo,@property,@groupName,@baudRate,@dataBits,@parity,@stopBits,@flowControl,@ct)";
+        SQLite::Statement insert(db, sql);
+        insert.reset();
+        insert.bind("@type", (int)hi.type);
+        insert.bind("@name", hi.name.toStdString());
+        insert.bind("@host", hi.host.toStdString());
+        insert.bind("@port", hi.port);
+        insert.bind("@loginName", hi.user.toStdString());
+        insert.bind("@loginPassword", QWoUtils::aesEncrypt(hi.password.toUtf8(), PASSWORD_ENCRYPT).toStdString());
+        insert.bind("@identityFile", hi.identityFile.toStdString());
+        insert.bind("@scriptFile", hi.scriptFile.toStdString());
+        insert.bind("@script", hi.script.toStdString());
+        insert.bind("@proxyJump", hi.proxyJump.toStdString());
+        insert.bind("@memo", hi.memo.toStdString());
+        insert.bind("@property", HostInfo::configureToBase64(hi.props).toStdString());
+        insert.bind("@groupName", hi.group.toStdString());
+        insert.bind("@baudRate", hi.baudRate.toStdString());
+        insert.bind("@dataBits", hi.dataBits.toStdString());
+        insert.bind("@parity", hi.parity.toStdString());
+        insert.bind("@stopBits", hi.stopBits.toStdString());
+        insert.bind("@flowControl", hi.flowControl.toStdString());
+        insert.bind("@ct", now.toStdString());
+        int cnt = insert.exec();
+        qDebug() << "insert server" << cnt << hi.name;
+    }
+}
+
 bool QWoSshConf::save(const HostInfo &hi)
 {
     if(!m_bInit) {
@@ -690,70 +779,43 @@ bool QWoSshConf::save(const HostInfo &hi)
         if(!db.tableExists("servers")) {
             ensureServersSchema(db);
         }
-        SQLite::Statement query(db, "select name from servers where name=@name and delFlag=0");
-        query.bind("@name", hi.name.toStdString());
-        if(query.executeStep()) {
-            std::string sql = "update servers set type=@type,host=@host,port=@port,loginName=@loginName,";
-            sql += "loginPassword=@loginPassword,identityFile=@identityFile,scriptFile=@scriptFile,script=@script,";
-            sql += "proxyJump=@proxyJump,memo=@memo,property=@property,groupName=@groupName,baudRate=@baudRate,";
-            sql += "dataBits=@dataBits,parity=@parity,stopBits=@stopBits,flowControl=@flowControl ";
-            sql += "where name=@name and delFlag=0";
-            SQLite::Statement update(db, sql);
-            update.bind("@type", (int)hi.type);
-            update.bind("@host", hi.host.toStdString());
-            update.bind("@port", hi.port);
-            update.bind("@loginName", hi.user.toStdString());
-            update.bind("@loginPassword", QWoUtils::aesEncrypt(hi.password.toUtf8(), PASSWORD_ENCRYPT).toStdString());
-            update.bind("@identityFile", hi.identityFile.toStdString());
-            update.bind("@scriptFile", hi.scriptFile.toStdString());
-            update.bind("@script", hi.script.toStdString());
-            update.bind("@proxyJump", hi.proxyJump.toStdString());
-            update.bind("@memo", hi.memo.toStdString());
-            update.bind("@property", HostInfo::configureToBase64(hi.props).toStdString());
-            update.bind("@groupName", hi.group.toStdString());
-            update.bind("@baudRate", hi.baudRate.toStdString());
-            update.bind("@dataBits", hi.dataBits.toStdString());
-            update.bind("@parity", hi.parity.toStdString());
-            update.bind("@stopBits", hi.stopBits.toStdString());
-            update.bind("@flowControl", hi.flowControl.toStdString());
-            update.bind("@name", hi.name.toStdString());
-            int cnt = update.exec();
-            qDebug() << "update server" << cnt << hi.name;
-        }else{
-            QString now = QDateTime::currentDateTime().toString("yyyy/dd/MM hh:mm:ss");
-            std::string sql = "INSERT INTO servers ";
-            sql += "(type,name,host,port,loginName,loginPassword,identityFile,scriptFile,script,proxyJump,memo,property,groupName,baudRate,dataBits,parity,stopBits,flowControl,ct)";
-            sql += " VALUES ";
-            sql += "(@type,@name,@host,@port,@loginName,@loginPassword,@identityFile,@scriptFile,@script,@proxyJump,@memo,@property,@groupName,@baudRate,@dataBits,@parity,@stopBits,@flowControl,@ct)";
-            SQLite::Statement insert(db, sql);
-            insert.reset();
-            insert.bind("@type", (int)hi.type);
-            insert.bind("@name", hi.name.toStdString());
-            insert.bind("@host", hi.host.toStdString());
-            insert.bind("@port", hi.port);
-            insert.bind("@loginName", hi.user.toStdString());
-            insert.bind("@loginPassword", QWoUtils::aesEncrypt(hi.password.toUtf8(), PASSWORD_ENCRYPT).toStdString());
-            insert.bind("@identityFile", hi.identityFile.toStdString());
-            insert.bind("@scriptFile", hi.scriptFile.toStdString());
-            insert.bind("@script", hi.script.toStdString());
-            insert.bind("@proxyJump", hi.proxyJump.toStdString());
-            insert.bind("@memo", hi.memo.toStdString());
-            insert.bind("@property", HostInfo::configureToBase64(hi.props).toStdString());
-            insert.bind("@groupName", hi.group.toStdString());
-            insert.bind("@baudRate", hi.baudRate.toStdString());
-            insert.bind("@dataBits", hi.dataBits.toStdString());
-            insert.bind("@parity", hi.parity.toStdString());
-            insert.bind("@stopBits", hi.stopBits.toStdString());
-            insert.bind("@flowControl", hi.flowControl.toStdString());
-            insert.bind("@ct", now.toStdString());
-            int cnt = insert.exec();
-            qDebug() << "insert server" << cnt << hi.name;
-        }
+        saveHostToDb(db, hi);
     }catch(std::exception& e) {
         QByteArray err = e.what();
         qWarning() << "QWoSshConf::save failed:" << err;
         return false;
     }
+    return true;
+}
+
+bool QWoSshConf::renameAndSave(const QString &oldName, const HostInfo &hi)
+{
+    if(oldName.isEmpty() || oldName == hi.name) {
+        return modifyOrAppend(hi);
+    }
+    if(!m_bInit) {
+        init();
+    }
+    try{
+        SQLite::Database db(m_dbFile.toUtf8(), SQLite::OPEN_READWRITE|SQLite::OPEN_CREATE);
+        if(!db.tableExists("servers")) {
+            ensureServersSchema(db);
+        }
+        SQLite::Transaction txn(db);
+        SQLite::Statement del(db, "DELETE FROM servers WHERE name=@oldName");
+        del.bind("@oldName", oldName.toStdString());
+        del.exec();
+        saveHostToDb(db, hi);
+        txn.commit();
+    }catch(std::exception& e) {
+        QByteArray err = e.what();
+        qWarning() << "QWoSshConf::renameAndSave failed:" << err;
+        return false;
+    }
+    m_hosts.remove(oldName);
+    m_hosts.insert(hi.name, hi);
+    emit serverRemove(oldName);
+    resetLater();
     return true;
 }
 

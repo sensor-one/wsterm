@@ -6433,6 +6433,10 @@ Click to stop or open log.</source>
         <source>Failed to read remote directory completely before upload.</source>
         <translation>上传前未能完整读取远程目录。</translation>
     </message>
+    <message>
+        <source>Remote file already exists. Upload stopped to prevent silent overwrite.</source>
+        <translation>远程文件已存在，已停止上传以防止静默覆盖。</translation>
+    </message>
 </context>
 <context>
     <name>QWoPtyTermWidget</name>
@@ -6953,6 +6957,10 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
         <translation>保存会话到数据库失败。</translation>
     </message>
     <message>
+        <source>%1 (Not detected)</source>
+        <translation>%1（未检测到）</translation>
+    </message>
+    <message>
         <location filename="../../woterm/qwoquickconnectwidget.cpp" line="82"/>
         <source>e.g. ssh://root@192.168.1.10:22 or user@host:port</source>
         <translation>例如 ssh://root@192.168.1.10:22 或 user@host:port</translation>
@@ -7450,6 +7458,14 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
 </context>
 <context>
     <name>QWoSerialInput</name>
+    <message>
+        <source>Serial Port</source>
+        <translation>串口</translation>
+    </message>
+    <message>
+        <source>Serial port %1 is not currently detected.</source>
+        <translation>当前未检测到串口 %1。</translation>
+    </message>
     <message>
         <location filename="../../woterm/qwoserialinput.ui" line="20"/>
         <source>Form</source>
@@ -9170,6 +9186,10 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
 </context>
 <context>
     <name>QWoSessionProperty</name>
+    <message>
+        <source>Failed to save session to database.</source>
+        <translation>保存会话到数据库失败。</translation>
+    </message>
     <message>
         <location filename="../../woterm/qwosessionproperty.ui" line="14"/>
         <source>Dialog</source>

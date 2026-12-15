@@ -336,6 +336,7 @@ struct TaskInfo {
     bool isDir;
     bool isDown;
     bool isAppend;
+    bool allowOverwrite;
     ETState state;
     int tryCount;
     int fileCount;
@@ -344,6 +345,7 @@ struct TaskInfo {
         state = ETS_None;
         taskId = -1;
         isDir = isDown = isAppend = false;
+        allowOverwrite = true;
         textWidth = 0;
         tryCount = 0;
         fileCount = 0;
@@ -355,6 +357,7 @@ struct TaskInfo {
 
     void clear() {
         isDir = isDown = isAppend = false;
+        allowOverwrite = true;
         state = ETS_None;
         textWidth = 0;
         taskId = 0;

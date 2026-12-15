@@ -1383,8 +1383,12 @@ static int on_csi(const char *leader, const long args[], int argcount, const cha
 
   case LEADER('?', 0x6c): // DEC private mode reset
     for(int i = 0; i < argcount; i++) {
-      if(!CSI_ARG_IS_MISSING(args[i]))
-        set_dec_mode(state, CSI_ARG(args[i]), 0);
+      if(!CSI_ARG_IS_MISSING(args[i])) {
+        int mode = CSI_ARG(args[i]);
+        set_dec_mode(state, mode, 0);
+        if(mode == 1048 || mode == 1049)
+          cancel_phantom = 0;
+      }
     }
     break;
 

@@ -33,6 +33,7 @@ public:
     bool exists(const QString &name);
     void resetAllProperty(QString v);
     bool modifyOrAppend(const HostInfo& hi);
+    bool renameAndModify(const QString& oldName, const HostInfo& hi);
 
     Q_INVOKABLE bool qmlRemove(const QString& name);
     Q_INVOKABLE QVariantMap qmlGet(int row);

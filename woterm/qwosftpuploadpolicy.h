@@ -55,6 +55,7 @@ struct SftpPlannedUpload
     QString remotePath;
     bool isDir = false;
     bool isAppend = false;
+    bool allowOverwrite = false;
 };
 
 struct SftpUploadPlanResult
@@ -136,11 +137,26 @@ inline SftpUploadPlanResult resolveUploadBatch(
         return result;
     }
 
+    QHash<QString, SftpRemoteEntry> effectiveEntries;
+    QSet<QString> originallyOnServer;
+    for(auto it = remoteEntries.constBegin(); it != remoteEntries.constEnd(); ++it) {
+        if(it.value().exists) {
+            const QString rp = joinRemotePath(remoteDir, it.key());
+            effectiveEntries.insert(rp, it.value());
+            originallyOnServer.insert(rp);
+        }
+    }
+
     int remainingConflicts = 0;
-    for(const SftpUploadCandidate &cand : candidates) {
-        auto it = remoteEntries.constFind(cand.fileName);
-        if(it != remoteEntries.constEnd() && it->exists) {
-            remainingConflicts++;
+    {
+        QSet<QString> projectedPaths = originallyOnServer;
+        for(const SftpUploadCandidate &cand : candidates) {
+            const QString rp = joinRemotePath(remoteDir, cand.fileName);
+            if(projectedPaths.contains(rp)) {
+                remainingConflicts++;
+            }else{
+                projectedPaths.insert(rp);
+            }
         }
     }
 
@@ -149,8 +165,8 @@ inline SftpUploadPlanResult resolveUploadBatch(
 
     for(const SftpUploadCandidate &cand : candidates) {
         const QString remotePath = joinRemotePath(remoteDir, cand.fileName);
-        auto it = remoteEntries.constFind(cand.fileName);
-        const bool hasConflict = (it != remoteEntries.constEnd() && it->exists);
+        auto it = effectiveEntries.constFind(remotePath);
+        const bool hasConflict = (it != effectiveEntries.constEnd() && it->exists);
 
         if(!hasConflict) {
             SftpPlannedUpload task;
@@ -158,7 +174,16 @@ inline SftpUploadPlanResult resolveUploadBatch(
             task.remotePath = remotePath;
             task.isDir = cand.isDir;
             task.isAppend = false;
+            task.allowOverwrite = false;
             result.tasks.append(task);
+
+            SftpRemoteEntry projected;
+            projected.exists = true;
+            projected.isDir = cand.isDir;
+            projected.isLink = false;
+            projected.size = cand.size;
+            projected.modified = cand.modified;
+            effectiveEntries.insert(remotePath, projected);
             continue;
         }
 
@@ -195,13 +220,29 @@ inline SftpUploadPlanResult resolveUploadBatch(
             continue;
         }
 
+        // Remove any earlier planned upload in this same batch targeting the same remotePath
+        for(int i = result.tasks.size() - 1; i >= 0; --i) {
+            if(result.tasks.at(i).remotePath == remotePath) {
+                result.tasks.removeAt(i);
+            }
+        }
+
         SftpPlannedUpload task;
         task.localPath = cand.localPath;
         task.remotePath = remotePath;
         task.isDir = cand.isDir;
         task.isAppend = false;
+        task.allowOverwrite = originallyOnServer.contains(remotePath);
         result.tasks.append(task);
         result.overwrittenCount++;
+
+        SftpRemoteEntry projected;
+        projected.exists = true;
+        projected.isDir = cand.isDir;
+        projected.isLink = false;
+        projected.size = cand.size;
+        projected.modified = cand.modified;
+        effectiveEntries.insert(remotePath, projected);
     }
 
     return result;

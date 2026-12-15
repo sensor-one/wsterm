@@ -270,8 +270,9 @@ void QWoSftpTransferWidget::onTransferStart()
         QString local = m_taskDetail.value("local").toString();
         QString remote = m_taskDetail.value("remote").toString();
         bool append = m_taskDetail.value("append").toBool();
+        bool allowOverwrite = m_taskDetail.value("allowOverwrite", true).toBool();
         if(command == "upload") {
-            uploadFile(local, remote, append, taskId);
+            uploadFile(local, remote, append, taskId, allowOverwrite);
         }else if(command == "download") {
             downloadFile(remote, local, append, taskId);
         }else if(command == "listFile") {
@@ -534,7 +535,7 @@ void QWoSftpTransferWidget::runTask(const TaskInfo& ti)
         if(ti.isDown) {
             downloadFile(ti.remote, ti.local, ti.isAppend, ti.taskId);
         }else{
-            uploadFile(ti.local, ti.remote, ti.isAppend, ti.taskId);
+            uploadFile(ti.local, ti.remote, ti.isAppend, ti.taskId, ti.allowOverwrite);
         }
     }
 }
@@ -575,7 +576,7 @@ bool QWoSftpTransferWidget::runNextSubTask(int tid)
         if(isDir) {
             remoteMkDir(fileRemote, m_taskRun.taskId);
         }else{
-            uploadFile(fileLocal, fileRemote, m_taskRun.isAppend, m_taskRun.taskId);
+            uploadFile(fileLocal, fileRemote, m_taskRun.isAppend, m_taskRun.taskId, m_taskRun.allowOverwrite);
         }
     }
     QWoUtils::setLayoutVisible(ui->dirLayout, m_taskRun.isDir);
@@ -621,7 +622,7 @@ bool QWoSftpTransferWidget::uploadDir(const QString &_local, const QString &_rem
     return true;
 }
 
-bool QWoSftpTransferWidget::uploadFile(const QString &_local, const QString &_remote, bool append, int tid)
+bool QWoSftpTransferWidget::uploadFile(const QString &_local, const QString &_remote, bool append, int tid, bool allowOverwrite)
 {
     append = m_queueMode && append;
     m_abortExpected = EAbortNone;
@@ -639,6 +640,7 @@ bool QWoSftpTransferWidget::uploadFile(const QString &_local, const QString &_re
     dm.insert("remote", remote);
     dm.insert("local", local);
     dm.insert("append", append);
+    dm.insert("allowOverwrite", allowOverwrite);
     dm.insert("command", "upload");
     m_taskDetail = dm;
     if(m_sftp == nullptr && !reconnect()) {
@@ -646,7 +648,10 @@ bool QWoSftpTransferWidget::uploadFile(const QString &_local, const QString &_re
         QKxMessageBox::warning(this, tr("Error"), tr("Failed to start SFTP transfer channel."), QMessageBox::Ok);
         return false;
     }
-    m_sftp->upload(local, remote, append ? QWoSshFtp::TP_Append : QWoSshFtp::TP_Override, dm);
+    QWoSshFtp::TransferPolicy policy = append
+        ? QWoSshFtp::TP_Append
+        : (allowOverwrite ? QWoSshFtp::TP_Override : QWoSshFtp::TP_CreateExclusive);
+    m_sftp->upload(local, remote, policy, dm);
     return true;
 }
 
@@ -819,17 +824,23 @@ bool QWoSftpTransferWidget::canAddTask()
     return !m_taskRun.isValid();
 }
 
-bool QWoSftpTransferWidget::addTask(const QString &pathLocal, const QString &pathRemote, bool isDir, bool isDown, bool isAppend)
+bool QWoSftpTransferWidget::addTask(const QString &pathLocal, const QString &pathRemote, bool isDir, bool isDown, bool isAppend, bool allowOverwrite)
 {
+    const QString normLocal = QDir::cleanPath(pathLocal);
+    const QString normRemote = QDir::cleanPath(pathRemote);
     if(m_queueMode) {
+        if(m_taskRun.isValid()) {
+            if(QDir::cleanPath(m_taskRun.local) == normLocal || QDir::cleanPath(m_taskRun.remote) == normRemote) {
+                return false;
+            }
+        }
         TaskInfo ti;
-        //QWoSftpTask *task = get();
-        //int tid = task->addTask(m_target, pathLocal, pathRemote, isDir, isDown);
         ti.isAppend = isAppend;
+        ti.allowOverwrite = allowOverwrite;
         ti.isDir = isDir;
         ti.isDown = isDown;
-        ti.local = pathLocal;
-        ti.remote = pathRemote;
+        ti.local = normLocal;
+        ti.remote = normRemote;
         ti.state = ETS_Ready;
         ti.taskId = localTaskId();
         if(m_taskRun.isValid()) {
@@ -848,10 +859,11 @@ bool QWoSftpTransferWidget::addTask(const QString &pathLocal, const QString &pat
     }else if(!isDir) {
         TaskInfo ti;
         ti.isAppend = isAppend;
+        ti.allowOverwrite = allowOverwrite;
         ti.isDir = isDir;
         ti.isDown = isDown;
-        ti.local = pathLocal;
-        ti.remote = pathRemote;
+        ti.local = normLocal;
+        ti.remote = normRemote;
         ti.state = ETS_Ready;
         ti.taskId = localTaskId();
         runTask(ti);
