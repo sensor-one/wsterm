@@ -109,8 +109,19 @@
 #include <QPen>
 #include <QPixmap>
 #include <QPaintEvent>
+#include <QShowEvent>
 #include <QStylePainter>
 #include <QStyleOptionTab>
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
+#include <QLibrary>
+#endif
 
 namespace {
 
@@ -421,13 +432,17 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     , m_tabActivityHighlightEnabled(true)
     , m_lastTrayNotifyMs(0)
     , m_quickSeqToken(0)
+#ifdef Q_OS_WIN
+    , m_winBgBrush(nullptr)
+    , m_lastDwmDarkMode(-1)
+#endif
 {
     ui->setupUi(this);
     setMinimumSize(QSize(560, 380));
     setAttribute(Qt::WA_DeleteOnClose);
     setDockOptions(QMainWindow::AnimatedDocks | QMainWindow::AllowTabbedDocks | QMainWindow::AllowNestedDocks);
 
-    setWindowIcon(QIcon(":/woterm/resource/images/woterm.png"));
+    setWindowIcon(QIcon(QWoSetting::appIconResourcePath()));
     setWindowTitle(tr("FOSTerm"));
 
     initMenuBar();
@@ -636,6 +651,7 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
 
 
     restoreLastState();
+    applyThemeWindowSurface();
 }
 
 QWoMainWindow::~QWoMainWindow()
@@ -643,6 +659,12 @@ QWoMainWindow::~QWoMainWindow()
     if(QCoreApplication::instance()) {
         QCoreApplication::instance()->removeEventFilter(this);
     }
+#ifdef Q_OS_WIN
+    if(m_winBgBrush != nullptr) {
+        ::DeleteObject(reinterpret_cast<HBRUSH>(m_winBgBrush));
+        m_winBgBrush = nullptr;
+    }
+#endif
     delete ui;
     if(m_dlgTunnel) {
         delete m_dlgTunnel;
@@ -682,6 +704,97 @@ void QWoMainWindow::closeEvent(QCloseEvent *event)
 
     QMainWindow::closeEvent(event);
 }
+
+void QWoMainWindow::applyThemeWindowSurface()
+{
+    const QColor bg = QWoTheme::instance()->windowBackgroundColor();
+    if(palette().color(QPalette::Window) != bg) {
+        QPalette pal = palette();
+        pal.setColor(QPalette::Window, bg);
+        setPalette(pal);
+    }
+    if(m_shower) {
+        m_shower->setBackgroundColor(bg);
+    }
+#ifdef Q_OS_WIN
+    if(m_winBgBrush == nullptr || m_winBgBrushColor != bg) {
+        if(m_winBgBrush != nullptr) {
+            ::DeleteObject(reinterpret_cast<HBRUSH>(m_winBgBrush));
+            m_winBgBrush = nullptr;
+        }
+        m_winBgBrush = reinterpret_cast<void*>(::CreateSolidBrush(RGB(bg.red(), bg.green(), bg.blue())));
+        m_winBgBrushColor = bg;
+    }
+    if(testAttribute(Qt::WA_WState_Created)) {
+        const int wantDark = QWoTheme::instance()->isDarkSkin() ? 1 : 0;
+        if(m_lastDwmDarkMode != wantDark) {
+            HWND hwnd = reinterpret_cast<HWND>(winId());
+            if(hwnd != nullptr) {
+                QLibrary dwm(QStringLiteral("dwmapi"));
+                typedef HRESULT (WINAPI *DwmSetWindowAttributeFn)(HWND, DWORD, LPCVOID, DWORD);
+                DwmSetWindowAttributeFn setAttr = reinterpret_cast<DwmSetWindowAttributeFn>(dwm.resolve("DwmSetWindowAttribute"));
+                if(setAttr != nullptr) {
+                    BOOL useDark = (wantDark != 0) ? TRUE : FALSE;
+                    const DWORD kDwmwaUseImmersiveDarkMode = 20;
+                    const DWORD kDwmwaUseImmersiveDarkModeBefore20H1 = 19;
+                    if(FAILED(setAttr(hwnd, kDwmwaUseImmersiveDarkMode, &useDark, sizeof(useDark)))) {
+                        setAttr(hwnd, kDwmwaUseImmersiveDarkModeBefore20H1, &useDark, sizeof(useDark));
+                    }
+                    ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+                }
+                m_lastDwmDarkMode = wantDark;
+            }
+        }
+    }
+#endif
+}
+
+void QWoMainWindow::showEvent(QShowEvent *event)
+{
+    QMainWindow::showEvent(event);
+    applyThemeWindowSurface();
+}
+
+void QWoMainWindow::changeEvent(QEvent *event)
+{
+    QMainWindow::changeEvent(event);
+    if(event != nullptr && (event->type() == QEvent::StyleChange || event->type() == QEvent::PaletteChange)) {
+        applyThemeWindowSurface();
+    }
+}
+
+#ifdef Q_OS_WIN
+bool QWoMainWindow::nativeEvent(const QByteArray &eventType, void *message, long *result)
+{
+    if(eventType == "windows_generic_MSG" && message != nullptr) {
+        MSG *msg = static_cast<MSG*>(message);
+        if(msg->message == WM_ERASEBKGND) {
+            HDC hdc = reinterpret_cast<HDC>(msg->wParam);
+            if(hdc != nullptr) {
+                const QColor bg = QWoTheme::instance()->windowBackgroundColor();
+                if(m_winBgBrush == nullptr || m_winBgBrushColor != bg) {
+                    if(m_winBgBrush != nullptr) {
+                        ::DeleteObject(reinterpret_cast<HBRUSH>(m_winBgBrush));
+                        m_winBgBrush = nullptr;
+                    }
+                    m_winBgBrush = reinterpret_cast<void*>(::CreateSolidBrush(RGB(bg.red(), bg.green(), bg.blue())));
+                    m_winBgBrushColor = bg;
+                }
+                RECT rc;
+                if(m_winBgBrush != nullptr && ::GetClientRect(msg->hwnd, &rc)) {
+                    ::FillRect(hdc, &rc, reinterpret_cast<HBRUSH>(m_winBgBrush));
+                }
+            }
+            if(result != nullptr) {
+                *result = 1;
+            }
+            return true;
+        }
+    }
+    return QMainWindow::nativeEvent(eventType, message, result);
+}
+#endif
 
 
 void QWoMainWindow::onNewSession()
@@ -880,7 +993,10 @@ void QWoMainWindow::syncSidebarSftpSession()
     QString target = sshTerm ? sshTerm->target() : sshImpl->targetName();
     int gid = sshTerm ? sshTerm->gid() : sshImpl->gid();
     QObject *owner = sshTerm ? static_cast<QObject*>(sshTerm) : static_cast<QObject*>(sshImpl);
-    m_sftpPanel->setActiveSshSession(target, gid, owner);
+    bool sshConnected = sshTerm
+        ? (sshTerm->connectionState() == QWoTermWidget::ECS_Connected)
+        : (sshImpl->tabConnectionState() == QWoShowerWidget::eTabStateConnected);
+    m_sftpPanel->setActiveSshSession(target, gid, owner, sshConnected);
 }
 
 void QWoMainWindow::onAppStart()
@@ -1206,6 +1322,9 @@ void QWoMainWindow::refreshTabVisualState(QWoShowerWidget *tabOwner)
     for(int i = 0; i < m_tab->count(); ++i) {
         if(m_tab->tabData(i).value<QWoShowerWidget*>() == tabOwner) {
             refreshTabVisualState(i);
+            if(tabOwner == activeShowerWidget() && qobject_cast<QWoSshTermWidgetImpl*>(tabOwner) != nullptr) {
+                syncSidebarSftpSession();
+            }
             return;
         }
     }
@@ -3021,6 +3140,12 @@ void QWoMainWindow::initTabShortcuts()
 
 void QWoMainWindow::applyGlobalInputPreferences()
 {
+    const QIcon appIcon(QWoSetting::appIconResourcePath());
+    QApplication::setWindowIcon(appIcon);
+    setWindowIcon(appIcon);
+    if(m_notifyTrayIcon) {
+        m_notifyTrayIcon->setIcon(appIcon);
+    }
     m_tabHoverSwitchDelayMs = QWoSetting::tabHoverSwitchDelayMs();
     if(m_tabHoverSwitchDelayMs <= 0) {
         cancelTabHoverSwitch();

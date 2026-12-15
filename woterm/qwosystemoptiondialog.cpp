@@ -147,9 +147,13 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
     // Reorganize dialog into 3 clean tabs: General, Mouse & Copy/Paste, Shortcuts
     QTabWidget *tabs = new QTabWidget(this);
 
-    // Tab 1: General (Language, Skin, Terminal Display & Tools)
+    // Tab 1: General (Language, Skin, App Icon, Terminal Display & Tools)
     {
-        QWidget *tabGeneral = new QWidget(tabs);
+        QScrollArea *genScroll = new QScrollArea(tabs);
+        genScroll->setWidgetResizable(true);
+        genScroll->setFrameShape(QFrame::NoFrame);
+
+        QWidget *tabGeneral = new QWidget(genScroll);
         QVBoxLayout *lay = new QVBoxLayout(tabGeneral);
         lay->setContentsMargins(12, 12, 12, 12);
         lay->setSpacing(10);
@@ -164,6 +168,45 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
         lay->addWidget(ui->groupBox_4);
         lay->addWidget(ui->groupBox_5);
         lay->addWidget(ui->label_4);
+
+        QGroupBox *grpAppIcon = new QGroupBox(tr("Application Icon"), tabGeneral);
+        QHBoxLayout *iconLay = new QHBoxLayout(grpAppIcon);
+        iconLay->setSpacing(10);
+        m_lblAppIconPreview = new QLabel(grpAppIcon);
+        m_lblAppIconPreview->setFixedSize(36, 36);
+        m_lblAppIconPreview->setAlignment(Qt::AlignCenter);
+
+        m_cmbAppIcon = new QComboBox(grpAppIcon);
+        m_cmbAppIcon->setIconSize(QSize(20, 20));
+        m_cmbAppIcon->setMinimumWidth(200);
+        m_cmbAppIcon->addItem(QIcon(QWoSetting::appIconResourcePath(QStringLiteral("default"))),
+                              tr("FOSTerm Default"), QStringLiteral("default"));
+        m_cmbAppIcon->addItem(QIcon(QWoSetting::appIconResourcePath(QStringLiteral("eclipse"))),
+                              tr("Eclipse Astrolabe"), QStringLiteral("eclipse"));
+        m_cmbAppIcon->addItem(QIcon(QWoSetting::appIconResourcePath(QStringLiteral("warp"))),
+                              tr("Warp Crystal"), QStringLiteral("warp"));
+        int appIconIdx = m_cmbAppIcon->findData(QWoSetting::appIconStyle());
+        m_cmbAppIcon->setCurrentIndex(appIconIdx >= 0 ? appIconIdx : 0);
+
+        auto refreshIconPreview = [this]() {
+            if(m_lblAppIconPreview && m_cmbAppIcon) {
+                QString key = m_cmbAppIcon->currentData().toString();
+                QPixmap pm(QWoSetting::appIconResourcePath(key));
+                m_lblAppIconPreview->setPixmap(pm.scaled(36, 36, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+            }
+        };
+        refreshIconPreview();
+        QObject::connect(m_cmbAppIcon, static_cast<void(QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+                         this, [refreshIconPreview](int) { refreshIconPreview(); });
+
+        QLabel *lblAppIconHint = new QLabel(
+            tr("Updates window, taskbar, and tray icon immediately."), grpAppIcon);
+        lblAppIconHint->setWordWrap(true);
+
+        iconLay->addWidget(m_lblAppIconPreview);
+        iconLay->addWidget(m_cmbAppIcon);
+        iconLay->addWidget(lblAppIconHint, 1);
+        lay->addWidget(grpAppIcon);
 
         QGroupBox *grpTermDisplay = new QGroupBox(tr("Terminal Display"), tabGeneral);
         QVBoxLayout *tdLay = new QVBoxLayout(grpTermDisplay);
@@ -231,7 +274,8 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
 
         lay->addStretch(1);
 
-        tabs->addTab(tabGeneral, tr("General"));
+        genScroll->setWidget(tabGeneral);
+        tabs->addTab(genScroll, tr("General"));
     }
 
     // Tab 2: Mouse & Copy/Paste habits
@@ -522,6 +566,9 @@ void QWoSystemOptionDialog::onButtonSaveClicked()
     }
     if(m_cmbTabActivityStyle) {
         QWoSetting::setTabOutputActivityStyle(m_cmbTabActivityStyle->currentData().toString());
+    }
+    if(m_cmbAppIcon) {
+        QWoSetting::setAppIconStyle(m_cmbAppIcon->currentData().toString());
     }
     for(auto it = m_shortcutEdits.constBegin(); it != m_shortcutEdits.constEnd(); ++it) {
         if(it.value()) {

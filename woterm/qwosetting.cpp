@@ -886,6 +886,28 @@ void QWoSetting::setTabOutputActivityStyle(const QString &style)
     QWoSetting::setValue("ui/tabOutputActivityStyle", style.trimmed().isEmpty() ? QStringLiteral("blue") : style.trimmed());
 }
 
+QString QWoSetting::appIconStyle()
+{
+    return QWoSetting::value("ui/appIconStyle", QStringLiteral("default")).toString();
+}
+
+void QWoSetting::setAppIconStyle(const QString &style)
+{
+    QWoSetting::setValue("ui/appIconStyle", style.trimmed().isEmpty() ? QStringLiteral("default") : style.trimmed());
+}
+
+QString QWoSetting::appIconResourcePath(const QString &style)
+{
+    const QString key = style.trimmed().isEmpty() ? appIconStyle() : style.trimmed();
+    if(key == QLatin1String("eclipse")) {
+        return QStringLiteral(":/woterm/resource/images/appicon_eclipse.png");
+    }
+    if(key == QLatin1String("warp")) {
+        return QStringLiteral(":/woterm/resource/images/appicon_warp.png");
+    }
+    return QStringLiteral(":/woterm/resource/images/woterm.png");
+}
+
 bool QWoSetting::outputHighlightEnabled()
 {
     return QWoSetting::value("terminal/outputHighlight", true).toBool();

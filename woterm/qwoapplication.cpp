@@ -47,7 +47,7 @@ QWoApplication::QWoApplication(int &argc, char **argv)
     : QApplication(argc, argv)
 {
     QKxVer::installQSettingCipher();
-    setWindowIcon(QIcon(":/woterm/resource/images/woterm.png"));
+    setWindowIcon(QIcon(QWoSetting::appIconResourcePath()));
     QString path = applicationDirPath();
     addLibraryPath(path);
     QString libPath = QDir::cleanPath(path + "/../lib");

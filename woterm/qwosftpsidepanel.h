@@ -25,7 +25,7 @@ public:
     ~QWoSftpSidePanel() override;
 
     void setPanelActive(bool active);
-    void setActiveSshSession(const QString& target, int gid, QObject *owner = nullptr);
+    void setActiveSshSession(const QString& target, int gid, QObject *owner = nullptr, bool sshConnected = true);
     void syncActiveSshPath(const QString& target, int gid, const QString& path);
 
 signals:
@@ -56,5 +56,6 @@ private:
 
     QString m_activeTarget;
     int m_activeGid;
+    bool m_activeSshConnected;
     bool m_panelActive;
 };

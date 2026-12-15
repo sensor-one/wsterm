@@ -240,6 +240,11 @@ QWoSftpWidget::QWoSftpWidget(const QString &target, int gid, bool assist, QWidge
 QWoSftpWidget::~QWoSftpWidget()
 {
     m_bexit = true;
+    if(m_passInput) {
+        m_passInput->hide();
+        m_passInput->deleteLater();
+        m_passInput = nullptr;
+    }
     delete ui;
 
     cleanupEditorsOrFilesWatch();
@@ -351,7 +356,8 @@ void QWoSftpWidget::onConnectionFinished(bool ok)
 void QWoSftpWidget::showPasswordInput(const QString &title, const QString &prompt, bool echo)
 {
     if(m_passInput == nullptr) {
-        m_passInput = new QWoPasswordInput(this);
+        QWidget *hostParent = (m_bAssist && window() != nullptr) ? window() : this;
+        m_passInput = new QWoPasswordInput(hostParent);
         QObject::connect(m_passInput, SIGNAL(result(QString,bool)), this, SLOT(onPasswordInputResult(QString,bool)));
     }
     if(m_passInput->isVisible()) {
@@ -1816,8 +1822,9 @@ void QWoSftpWidget::onAdjustPosition()
         if(sz.width() == 0 || sz.height() == 0) {
             sz = m_passInput->size();
         }
+        QWidget *hostParent = m_passInput->parentWidget() ? m_passInput->parentWidget() : this;
         QRect rt(0, 0, sz.width(), sz.height());
-        rt.moveCenter(QPoint(width() / 2, height() / 2));
+        rt.moveCenter(QPoint(hostParent->width() / 2, hostParent->height() / 2));
         m_passInput->setGeometry(rt);
     }
 }

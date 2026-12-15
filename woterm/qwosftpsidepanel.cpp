@@ -20,6 +20,7 @@
 QWoSftpSidePanel::QWoSftpSidePanel(QWidget *parent)
     : QWidget(parent)
     , m_activeGid(0)
+    , m_activeSshConnected(false)
     , m_panelActive(false)
 {
     setObjectName("sftpSidePanel");
@@ -89,10 +90,11 @@ void QWoSftpSidePanel::setPanelActive(bool active)
     }
 }
 
-void QWoSftpSidePanel::setActiveSshSession(const QString &target, int gid, QObject *owner)
+void QWoSftpSidePanel::setActiveSshSession(const QString &target, int gid, QObject *owner, bool sshConnected)
 {
     m_activeTarget = target;
     m_activeGid = gid;
+    m_activeSshConnected = !target.isEmpty() && sshConnected;
 
     if(!target.isEmpty() && owner != nullptr) {
         QString key = panelKey(target, gid);
@@ -150,6 +152,11 @@ void QWoSftpSidePanel::updateHeaderAndEmptyState()
                     tr("SFTP is unavailable for %1.\n%2\n\n(Network devices such as Cisco/Huawei often allow SSH shell only.)")
                         .arg(m_activeTarget, failReason));
                 m_btnEmptyAction->setText(tr("Retry SFTP"));
+            }else if(QWoSetting::autoConnectSftpPanel() && !m_activeSshConnected) {
+                m_emptyLabel->setText(
+                    tr("Waiting for SSH session %1 to finish connecting...\nSFTP will connect automatically once SSH is ready.")
+                        .arg(m_activeTarget));
+                m_btnEmptyAction->setText(tr("Connect SFTP Now"));
             }else{
                 m_emptyLabel->setText(
                     tr("SFTP is not connected for %1.\nClick below to connect on demand.")
@@ -182,6 +189,7 @@ void QWoSftpSidePanel::ensureCurrentPanel(bool forceCreate)
     QPointer<QWoSftpWidget> panel = m_panels.value(key);
     if(panel == nullptr) {
         const bool allowAuto = QWoSetting::autoConnectSftpPanel()
+                               && m_activeSshConnected
                                && !m_failedReasons.contains(key);
         if(!forceCreate && !allowAuto) {
             m_stack->setCurrentWidget(m_emptyWidget);

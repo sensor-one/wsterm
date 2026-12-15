@@ -187,6 +187,9 @@ public:
     static void setTabOutputActivityHighlight(bool on);
     static QString tabOutputActivityStyle();
     static void setTabOutputActivityStyle(const QString& style);
+    static QString appIconStyle();
+    static void setAppIconStyle(const QString& style);
+    static QString appIconResourcePath(const QString& style = QString());
     static bool outputHighlightEnabled();
     static void setOutputHighlightEnabled(bool on);
     static QStringList windTermSidePanels(bool rightSide);

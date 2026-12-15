@@ -28,6 +28,8 @@
         <file>qml/MoLanguageView.qml</file>
         <file>qml/MoSystemInformation.qml</file>
         <file>resource/images/woterm.png</file>
+        <file>resource/images/appicon_eclipse.png</file>
+        <file>resource/images/appicon_warp.png</file>
         <file>resource/images/woterm2.png</file>
         <file>resource/images/woterm3.png</file>
         <file>resource/images/woterm4.png</file>

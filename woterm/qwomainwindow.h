@@ -18,6 +18,7 @@
 #include <QPointer>
 #include <QDockWidget>
 #include <QSet>
+#include <QColor>
 #include <QIcon>
 
 class QMenuBar;
@@ -73,7 +74,12 @@ public:
     void refreshTabVisualState(int idx);
 
 protected:
-    void closeEvent(QCloseEvent *event);
+    void closeEvent(QCloseEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    void changeEvent(QEvent *event) override;
+#ifdef Q_OS_WIN
+    bool nativeEvent(const QByteArray &eventType, void *message, long *result) override;
+#endif
     bool eventFilter(QObject *obj, QEvent *ev) override;
 private slots:
     void onNewSession();
@@ -221,6 +227,7 @@ private:
     void initTabShortcuts();
     void applyCustomShortcuts();
     void applyGlobalInputPreferences();
+    void applyThemeWindowSurface();
     void initFlexibleSidebars();
     void updateSidebarChromeLabels();
     void updateSftpPanelActiveState();
@@ -339,4 +346,9 @@ private:
     quint64 m_quickSeqToken;
     QMap<quint64, QuickSeqTask> m_activeQuickSeqs;
     void refreshQuickSeqStatusUi();
+#ifdef Q_OS_WIN
+    void *m_winBgBrush;
+    QColor m_winBgBrushColor;
+    int m_lastDwmDarkMode;
+#endif
 };

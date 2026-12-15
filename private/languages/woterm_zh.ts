@@ -11039,6 +11039,16 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
         <translation>重试连接 SFTP</translation>
     </message>
     <message>
+        <source>Waiting for SSH session %1 to finish connecting...
+SFTP will connect automatically once SSH is ready.</source>
+        <translation>正在等待 SSH 会话 %1 完成连接...
+SSH 登录成功后将自动连接 SFTP。</translation>
+    </message>
+    <message>
+        <source>Connect SFTP Now</source>
+        <translation>立即连接 SFTP</translation>
+    </message>
+    <message>
         <source>SFTP is not connected for %1.
 Click below to connect on demand.</source>
         <translation>%1 尚未连接 SFTP。
@@ -12347,6 +12357,26 @@ Make sure the corresponding SSH session is open and at a shell prompt.</source>
     <message>
         <source>Highlight color style:</source>
         <translation>高亮配色风格：</translation>
+    </message>
+    <message>
+        <source>Application Icon</source>
+        <translation>应用图标</translation>
+    </message>
+    <message>
+        <source>FOSTerm Default</source>
+        <translation>FOSTerm 默认</translation>
+    </message>
+    <message>
+        <source>Eclipse Astrolabe</source>
+        <translation>日蚀星环</translation>
+    </message>
+    <message>
+        <source>Warp Crystal</source>
+        <translation>折跃水晶</translation>
+    </message>
+    <message>
+        <source>Updates window, taskbar, and tray icon immediately.</source>
+        <translation>保存后立即更新窗口、任务栏与托盘图标。</translation>
     </message>
     <message>
         <source>Ocean Blue (Default)</source>

@@ -13,6 +13,7 @@
 #define QWOTHEME_H
 
 #include <QObject>
+#include <QColor>
 #include <QIcon>
 #include <QPointer>
 #include <QMap>
@@ -43,6 +44,8 @@ public:
 
     QString skinPath() const;
     QString skinUniqueName() const;
+    bool isDarkSkin() const;
+    QColor windowBackgroundColor() const;
     void setSkinUniqueName(const QString& name);
     QString skinPathByUniqueName(const QString& name);
     QMap<QString,QString> skinFriendNames();
@@ -53,6 +56,7 @@ public:
 private:
     QAbstractFileEngine *create(const QString &file) const;
     void reload();
+    void applyPaletteForSkin(const QString& name);
 
 private:
     friend class FileEngineHandler;

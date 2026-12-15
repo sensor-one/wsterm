@@ -19,6 +19,8 @@
 #include "qwoapplication.h"
 
 #include <QStyleFactory>
+#include <QStyle>
+#include <QPalette>
 #include <QDebug>
 #include <QApplication>
 #include <QDir>
@@ -80,6 +82,75 @@ QString QWoTheme::skinUniqueName() const
     // return QWoSetting::value("skin/current", "black").toString();
     //
     return m_skinUniqueName;
+}
+
+bool QWoTheme::isDarkSkin() const
+{
+    return m_skinUniqueName != QLatin1String("light");
+}
+
+QColor QWoTheme::windowBackgroundColor() const
+{
+    if(m_skinUniqueName == QLatin1String("light")) {
+        return QColor(243, 243, 243);
+    }
+    if(m_skinUniqueName == QLatin1String("blue")) {
+        return QColor(0, 26, 64);
+    }
+    if(m_skinUniqueName == QLatin1String("gold")) {
+        return QColor(87, 67, 13);
+    }
+    return QColor(0x1e, 0x1e, 0x1e);
+}
+
+void QWoTheme::applyPaletteForSkin(const QString &name)
+{
+    QPalette pal = QApplication::style() ? QApplication::style()->standardPalette() : QPalette();
+    if(name == QLatin1String("light")) {
+        pal.setColor(QPalette::Window, QColor(243, 243, 243));
+        pal.setColor(QPalette::WindowText, QColor(51, 51, 51));
+        pal.setColor(QPalette::Base, Qt::white);
+        pal.setColor(QPalette::AlternateBase, QColor(245, 245, 245));
+        pal.setColor(QPalette::Text, QColor(34, 34, 34));
+        pal.setColor(QPalette::Button, QColor(236, 236, 236));
+        pal.setColor(QPalette::ButtonText, QColor(34, 34, 34));
+    }else if(name == QLatin1String("blue")) {
+        pal.setColor(QPalette::Window, QColor(0, 26, 64));
+        pal.setColor(QPalette::WindowText, QColor(220, 232, 248));
+        pal.setColor(QPalette::Base, QColor(0, 20, 50));
+        pal.setColor(QPalette::AlternateBase, QColor(0, 26, 64));
+        pal.setColor(QPalette::Text, QColor(225, 235, 250));
+        pal.setColor(QPalette::Button, QColor(10, 45, 100));
+        pal.setColor(QPalette::ButtonText, QColor(225, 235, 250));
+        pal.setColor(QPalette::Highlight, QColor(14, 99, 156));
+        pal.setColor(QPalette::HighlightedText, Qt::white);
+    }else if(name == QLatin1String("gold")) {
+        pal.setColor(QPalette::Window, QColor(87, 67, 13));
+        pal.setColor(QPalette::WindowText, QColor(255, 251, 230));
+        pal.setColor(QPalette::Base, QColor(62, 47, 9));
+        pal.setColor(QPalette::AlternateBase, QColor(87, 67, 13));
+        pal.setColor(QPalette::Text, QColor(255, 251, 230));
+        pal.setColor(QPalette::Button, QColor(118, 90, 20));
+        pal.setColor(QPalette::ButtonText, QColor(255, 251, 230));
+        pal.setColor(QPalette::Highlight, QColor(205, 155, 29));
+        pal.setColor(QPalette::HighlightedText, QColor(35, 35, 35));
+    }else{
+        pal.setColor(QPalette::Window, QColor(0x1e, 0x1e, 0x1e));
+        pal.setColor(QPalette::WindowText, QColor(0xd4, 0xd4, 0xd4));
+        pal.setColor(QPalette::Base, QColor(0x1e, 0x1e, 0x1e));
+        pal.setColor(QPalette::AlternateBase, QColor(0x25, 0x25, 0x26));
+        pal.setColor(QPalette::ToolTipBase, QColor(0x25, 0x25, 0x26));
+        pal.setColor(QPalette::ToolTipText, QColor(0xd4, 0xd4, 0xd4));
+        pal.setColor(QPalette::Text, QColor(0xd4, 0xd4, 0xd4));
+        pal.setColor(QPalette::Button, QColor(0x2d, 0x2d, 0x2d));
+        pal.setColor(QPalette::ButtonText, QColor(0xd4, 0xd4, 0xd4));
+        pal.setColor(QPalette::BrightText, Qt::white);
+        pal.setColor(QPalette::Highlight, QColor(0x09, 0x47, 0x71));
+        pal.setColor(QPalette::HighlightedText, Qt::white);
+        pal.setColor(QPalette::Disabled, QPalette::Text, QColor(0x6e, 0x6e, 0x6e));
+        pal.setColor(QPalette::Disabled, QPalette::ButtonText, QColor(0x6e, 0x6e, 0x6e));
+    }
+    QApplication::setPalette(pal);
 }
 
 void QWoTheme::setSkinUniqueName(const QString &name)
@@ -215,6 +286,8 @@ bool QWoTheme::loadSkinByUniqueName(const QString &name)
     }
     QByteArray qss = f.readAll();
     f.close();
+    m_skinUniqueName = name;
+    applyPaletteForSkin(name);
     QWoApplication::instance()->setStyleSheet(qss);
     return true;
 }
