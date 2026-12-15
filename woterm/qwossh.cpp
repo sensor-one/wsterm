@@ -415,6 +415,7 @@ class QWoPowerSftp : public QWoSshFtp
     QByteArray m_uploadTempRemote;
     int m_uploadPolicy;
     uint32_t m_uploadPreserveMode;
+    bool m_hasUploadPreserveMode;
     int m_activeUploadAbortGen;
     bool m_abort;
     // for list file next.
@@ -439,6 +440,7 @@ public:
      , m_rfile(nullptr)
      , m_uploadPolicy(QWoSshFtp::TP_Override)
      , m_uploadPreserveMode(0)
+     , m_hasUploadPreserveMode(false)
      , m_activeUploadAbortGen(0)
      , m_abort(false) {
 
@@ -1082,11 +1084,39 @@ private:
             sftp_unlink(m_sftp, m_uploadTempRemote);
             return -999;
         }
-        if(m_uploadPreserveMode != 0 && m_uploadPolicy == QWoSshFtp::TP_Override) {
-            // Best-effort restore original file permissions (e.g. 0755) on the staged temp file before swap.
-            sftp_chmod(m_sftp, m_uploadTempRemote, m_uploadPreserveMode);
+        if(m_hasUploadPreserveMode && m_uploadPolicy == QWoSshFtp::TP_Override) {
+            // Restore exact original file permissions (including 0755 or 0000) before swap;
+            // if chmod fails and staged permissions do not match, abort instead of degrading permissions.
+            int chmodErr = sftp_chmod(m_sftp, m_uploadTempRemote, m_uploadPreserveMode);
+            if(isTaskAborted(m_activeUploadAbortGen)) {
+                sftp_unlink(m_sftp, m_uploadTempRemote);
+                return -999;
+            }
+            if(chmodErr != SSH_NO_ERROR) {
+                bool permsMatch = false;
+                sftp_attributes stAttr = sftp_lstat(m_sftp, m_uploadTempRemote);
+                if(stAttr != nullptr) {
+                    permsMatch = (stAttr->flags & SSH_FILEXFER_ATTR_PERMISSIONS)
+                                 && ((stAttr->permissions & 0777) == m_uploadPreserveMode);
+                    sftp_attributes_free(stAttr);
+                }
+                if(!permsMatch) {
+                    sftp_unlink(m_sftp, m_uploadTempRemote);
+                    m_userData.insert("errorString",
+                        tr("Failed to preserve remote file permissions (%1); upload aborted to protect the original file.")
+                            .arg(QString::number(m_uploadPreserveMode, 8).rightJustified(4, QLatin1Char('0'))));
+                    return -3;
+                }
+            }
+        }
+        if(isTaskAborted(m_activeUploadAbortGen)) {
+            sftp_unlink(m_sftp, m_uploadTempRemote);
+            return -999;
         }
         SftpUploadPolicy::SftpStageOps ops;
+        ops.isAborted = [this]() -> bool {
+            return isTaskAborted(m_activeUploadAbortGen);
+        };
         ops.statState = [this](const QByteArray &path) -> SftpUploadPolicy::SftpStatState {
             sftp_attributes lattr = sftp_lstat(m_sftp, path);
             if(lattr != nullptr) {
@@ -1132,6 +1162,8 @@ private:
         switch(res.status) {
         case SftpUploadPolicy::SftpStageFinalizeStatus::Ok:
             return 0;
+        case SftpUploadPolicy::SftpStageFinalizeStatus::Aborted:
+            return -999;
         case SftpUploadPolicy::SftpStageFinalizeStatus::AlreadyExists:
             m_userData.insert("errorString", tr("Remote file already exists. Upload stopped to prevent silent overwrite."));
             break;
@@ -1160,6 +1192,7 @@ private:
         m_uploadTempRemote.clear();
         m_uploadPolicy = policy;
         m_uploadPreserveMode = 0;
+        m_hasUploadPreserveMode = false;
         m_activeUploadAbortGen = taskAbortGen;
         if(isChannelStopping()
            || (taskAbortGen >= 0 && m_abortGen.loadAcquire() != taskAbortGen)
@@ -1178,6 +1211,7 @@ private:
             m_uploadFinalRemote.clear();
             m_uploadTempRemote.clear();
             m_uploadPreserveMode = 0;
+            m_hasUploadPreserveMode = false;
             m_opAsync = eNone;
             handleCommandFinish(MT_FTP_UPLOAD, reasonResult(code, m_userData));
         }
@@ -1213,6 +1247,9 @@ private:
             sftp_attributes lattr = sftp_lstat(m_sftp, remote);
             if(lattr != nullptr) {
                 const uint8_t ltype = lattr->type;
+                const uint32_t lflags = lattr->flags;
+                const uint64_t lsize = lattr->size;
+                const uint32_t lperms = lattr->permissions & 0777;
                 sftp_attributes_free(lattr);
                 if(ltype == SSH_FILEXFER_TYPE_DIRECTORY) {
                     m_lfile.close();
@@ -1223,6 +1260,18 @@ private:
                     m_lfile.close();
                     m_userData.insert("errorString", tr("Remote file already exists. Upload stopped to prevent silent overwrite."));
                     return -1;
+                }
+                if(policy == QWoSshFtp::TP_Append) {
+                    // TP_Append MUST have a verified remote file size; never resume with fileOffset=0 when target exists!
+                    if(ltype != SSH_FILEXFER_TYPE_REGULAR || !(lflags & SSH_FILEXFER_ATTR_SIZE)) {
+                        m_lfile.close();
+                        m_userData.insert("errorString", tr("Failed to determine remote file size for resume; upload aborted to prevent duplicate data."));
+                        return -1;
+                    }
+                    fileOffset = qint64(lsize);
+                }else if(policy == QWoSshFtp::TP_Override && (lflags & SSH_FILEXFER_ATTR_PERMISSIONS)) {
+                    m_hasUploadPreserveMode = true;
+                    m_uploadPreserveMode = lperms;
                 }
                 remoteExists = true;
             }else{
@@ -1246,17 +1295,42 @@ private:
                 m_userData.insert("errorString", tr("Remote target is a directory; cannot overwrite a directory with a file."));
                 return -1;
             }
-            remoteExists = true;
-            fileOffset = attr->size;
+            const uint32_t aflags = attr->flags;
+            const uint64_t asize = attr->size;
             const uint32_t existingPerms = attr->permissions & 0777;
             sftp_attributes_free(attr);
+            remoteExists = true;
             if(policy == QWoSshFtp::TP_CreateExclusive) {
                 m_lfile.close();
                 m_userData.insert("errorString", tr("Remote file already exists. Upload stopped to prevent silent overwrite."));
                 return -1;
             }else if(policy == QWoSshFtp::TP_Override) {
                 fileOffset = 0;
-                m_uploadPreserveMode = existingPerms;
+                if(aflags & SSH_FILEXFER_ATTR_PERMISSIONS) {
+                    m_hasUploadPreserveMode = true;
+                    m_uploadPreserveMode = existingPerms;
+                }
+            }else if(policy == QWoSshFtp::TP_Append) {
+                if(!(aflags & SSH_FILEXFER_ATTR_SIZE)) {
+                    m_lfile.close();
+                    m_userData.insert("errorString", tr("Failed to determine remote file size for resume; upload aborted to prevent duplicate data."));
+                    return -1;
+                }
+                fileOffset = qint64(asize);
+            }
+        }
+
+        if(policy == QWoSshFtp::TP_Append && remoteExists) {
+            const qint64 localSize = m_lfile.size();
+            if(fileOffset > localSize) {
+                m_lfile.close();
+                m_userData.insert("errorString", tr("Remote file is larger than local file; resume aborted to prevent data corruption."));
+                return -1;
+            }
+            if(fileOffset == localSize) {
+                m_lfile.close();
+                emit progress(MT_FTP_UPLOAD, 100, m_userData);
+                return 0;
             }
         }
 
@@ -1268,7 +1342,8 @@ private:
                 ? SftpUploadPolicy::SftpUploadOpenMode::StagedCreateExclusive
                 : SftpUploadPolicy::SftpUploadOpenMode::StagedOverwrite);
         const QByteArray token = user.value("uploadToken").toString().toUtf8();
-        const uint32_t openPerms = (m_uploadPreserveMode != 0) ? m_uploadPreserveMode : 0600;
+        // Keep owner rw (0600) while writing staged .part even if original was 0000/0444; exact mode is restored before swap.
+        const uint32_t openPerms = m_hasUploadPreserveMode ? (m_uploadPreserveMode | 0600) : 0600;
         const SftpUploadPolicy::SftpUploadOpenResult openRes = SftpUploadPolicy::openUploadTarget(
             remote, openMode, remoteExists, token,
             [this, openPerms](const QByteArray &path, SftpUploadPolicy::SftpOpenIntent intent) -> void * {
@@ -2019,6 +2094,7 @@ private:
         m_uploadFinalRemote.clear();
         m_uploadTempRemote.clear();
         m_uploadPreserveMode = 0;
+        m_hasUploadPreserveMode = false;
         m_lfile.close();
         // Keep m_closeState == ChannelClosing until the GUI thread runs onWorkerCloseCompleted()
         // so release() can NEVER destroy this object while the worker thread is still accessing it.
@@ -2083,6 +2159,7 @@ private:
                 m_uploadFinalRemote.clear();
                 m_uploadTempRemote.clear();
                 m_uploadPreserveMode = 0;
+                m_hasUploadPreserveMode = false;
                 if(n == 0 && m_percent < 100) {
                     m_percent = 100;
                     emit progress(MT_FTP_UPLOAD, 100, m_userData);

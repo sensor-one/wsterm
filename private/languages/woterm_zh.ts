@@ -6469,6 +6469,18 @@ Click to stop or open log.</source>
         <source>SFTP initialization timed out.</source>
         <translation>SFTP 初始化超时。</translation>
     </message>
+    <message>
+        <source>Failed to preserve remote file permissions (%1); upload aborted to protect the original file.</source>
+        <translation>无法保留远程文件权限（%1），已中止上传以保护原文件。</translation>
+    </message>
+    <message>
+        <source>Failed to determine remote file size for resume; upload aborted to prevent duplicate data.</source>
+        <translation>无法获取远程文件大小，已中止断点续传以防重复写入数据。</translation>
+    </message>
+    <message>
+        <source>Remote file is larger than local file; resume aborted to prevent data corruption.</source>
+        <translation>远程文件大于本地文件，已中止续传以防数据损坏。</translation>
+    </message>
 </context>
 <context>
     <name>QWoPtyTermWidget</name>

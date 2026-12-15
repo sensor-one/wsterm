@@ -562,6 +562,129 @@ int main(int argc, char **argv)
                   "P1-2: TP_Override finalize aborts on stat error instead of risking directory overwrite");
             check(errRenameCalls == 0 && tempUnlinked, "P1-2: no rename occurs on stat error and temp is cleaned up");
         }
+
+        // 15. Regression Round-6 P1-1: Cancel during lstat, during first rename failure, and after backup move
+        {
+            // 15a. Cancel triggered during initial lstat -> MUST abort (-999) with 0 renames
+            bool aborted = false;
+            int renames = 0;
+            bool unlinked = false;
+            SftpUploadPolicy::SftpStageOps ops;
+            ops.isAborted = [&]() { return aborted; };
+            ops.statState = [&](const QByteArray &) {
+                aborted = true; // user cancels while lstat is in flight
+                return SftpUploadPolicy::SftpStatState::Exists;
+            };
+            ops.renameFile = [&](const QByteArray &, const QByteArray &) {
+                renames++;
+                return true;
+            };
+            ops.unlinkFile = [&](const QByteArray &p) {
+                if(p == "/dst/.f.fosterm-c1.part") unlinked = true;
+                return true;
+            };
+            const auto fin = SftpUploadPolicy::finalizeStagedUpload("/dst/.f.fosterm-c1.part", "/dst/f", false, ops);
+            check(fin.code == -999 && fin.status == SftpUploadPolicy::SftpStageFinalizeStatus::Aborted,
+                  "P1-1: cancel during lstat aborts with -999");
+            check(renames == 0 && unlinked, "P1-1: cancel during lstat performs 0 renames and cleans temp");
+        }
+        {
+            // 15b. Cancel triggered during first rename failure -> MUST abort (-999) without backup swap
+            bool aborted = false;
+            int renames = 0;
+            bool unlinked = false;
+            SftpUploadPolicy::SftpStageOps ops;
+            ops.isAborted = [&]() { return aborted; };
+            ops.statState = [&](const QByteArray &) { return SftpUploadPolicy::SftpStatState::Exists; };
+            ops.renameFile = [&](const QByteArray &, const QByteArray &) {
+                renames++;
+                aborted = true; // user cancels while first rename fails
+                return false;
+            };
+            ops.unlinkFile = [&](const QByteArray &p) {
+                if(p == "/dst/.f.fosterm-c2.part") unlinked = true;
+                return true;
+            };
+            const auto fin = SftpUploadPolicy::finalizeStagedUpload("/dst/.f.fosterm-c2.part", "/dst/f", false, ops);
+            check(fin.code == -999 && fin.status == SftpUploadPolicy::SftpStageFinalizeStatus::Aborted,
+                  "P1-1: cancel during first rename failure aborts with -999");
+            check(renames == 1 && unlinked, "P1-1: cancel during first rename failure skips backup swap");
+        }
+        {
+            // 15c. Cancel triggered AFTER original moved to backupPath -> MUST roll back original!
+            QHash<QByteArray, QByteArray> fs;
+            fs.insert("/dst/f", "ORIG");
+            fs.insert("/dst/.f.fosterm-c3.part", "NEW");
+            bool aborted = false;
+            SftpUploadPolicy::SftpStageOps ops;
+            ops.isAborted = [&]() { return aborted; };
+            ops.statState = [&](const QByteArray &p) {
+                if(p == "/dst/.f.fosterm-c3.part.bak") {
+                    aborted = true; // cancel arrives right after original was moved to .bak
+                }
+                return fs.contains(p) ? SftpUploadPolicy::SftpStatState::Exists
+                                      : SftpUploadPolicy::SftpStatState::NotFound;
+            };
+            ops.renameFile = [&](const QByteArray &from, const QByteArray &to) {
+                if(!fs.contains(from) || fs.contains(to)) return false;
+                fs.insert(to, fs.take(from));
+                return true;
+            };
+            ops.unlinkFile = [&](const QByteArray &p) { return fs.remove(p) > 0; };
+            const auto fin = SftpUploadPolicy::finalizeStagedUpload("/dst/.f.fosterm-c3.part", "/dst/f", false, ops);
+            check(fin.code == -999 && fin.status == SftpUploadPolicy::SftpStageFinalizeStatus::Aborted,
+                  "P1-1: cancel after backup move returns Aborted (-999) after rollback");
+            check(fs.value("/dst/f") == "ORIG" && fs.size() == 1,
+                  "P1-1: cancel after backup move rolls back original file intact");
+        }
+
+        // 16. Regression Round-6 P1-2: Target becomes directory between first stat & backup swap,
+        //     OR even right after moving to .bak -> MUST detect directory and roll back!
+        {
+            // 16a. Target becomes directory after first rename fails -> re-stat catches it before backup rename
+            int statCalls = 0;
+            int renameCalls = 0;
+            SftpUploadPolicy::SftpStageOps ops;
+            ops.statState = [&](const QByteArray &) {
+                statCalls++;
+                return (statCalls == 1) ? SftpUploadPolicy::SftpStatState::Exists
+                                        : SftpUploadPolicy::SftpStatState::ExistsDirectory;
+            };
+            ops.renameFile = [&](const QByteArray &, const QByteArray &) {
+                renameCalls++;
+                return false; // direct rename fails
+            };
+            ops.unlinkFile = [](const QByteArray &) { return true; };
+            const auto fin = SftpUploadPolicy::finalizeStagedUpload("/dst/.d.fosterm-d1.part", "/dst/d", false, ops);
+            check(fin.code == -1 && fin.status == SftpUploadPolicy::SftpStageFinalizeStatus::TargetIsDirectory,
+                  "P1-2: re-stat after direct rename failure detects directory before backup swap");
+            check(renameCalls == 1, "P1-2: directory is never moved to .bak when re-stat detects it");
+        }
+        {
+            // 16b. Target becomes directory right between st2 and rename(final, backup) -> backup stat catches & rolls back!
+            QHash<QByteArray, QByteArray> fs;
+            fs.insert("/dst/d", "DIR_ENTRY");
+            fs.insert("/dst/.d.fosterm-d2.part", "FILE_DATA");
+            SftpUploadPolicy::SftpStageOps ops;
+            ops.statState = [&](const QByteArray &p) {
+                if(p == "/dst/.d.fosterm-d2.part.bak") {
+                    return SftpUploadPolicy::SftpStatState::ExistsDirectory;
+                }
+                return fs.contains(p) ? SftpUploadPolicy::SftpStatState::Exists
+                                      : SftpUploadPolicy::SftpStatState::NotFound;
+            };
+            ops.renameFile = [&](const QByteArray &from, const QByteArray &to) {
+                if(!fs.contains(from) || fs.contains(to)) return false;
+                fs.insert(to, fs.take(from));
+                return true;
+            };
+            ops.unlinkFile = [&](const QByteArray &p) { return fs.remove(p) > 0; };
+            const auto fin = SftpUploadPolicy::finalizeStagedUpload("/dst/.d.fosterm-d2.part", "/dst/d", false, ops);
+            check(fin.code == -1 && fin.status == SftpUploadPolicy::SftpStageFinalizeStatus::TargetIsDirectory,
+                  "P1-2: backup stat detects directory and returns TargetIsDirectory");
+            check(fs.value("/dst/d") == "DIR_ENTRY" && fs.size() == 1,
+                  "P1-2: directory is rolled back to original path and temp is cleaned up");
+        }
     }
 
     std::printf("test_sftp_upload: %d passed, %d failed\n", g_pass, g_fail);

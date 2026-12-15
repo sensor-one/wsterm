@@ -296,13 +296,14 @@ enum class SftpStageFinalizeStatus
     StatFailed = 2,
     RenameFailedOriginalPreserved = 3,
     RollbackFailed = 4,
-    TargetIsDirectory = 5
+    TargetIsDirectory = 5,
+    Aborted = 6
 };
 
 struct SftpStageFinalizeResult
 {
     SftpStageFinalizeStatus status = SftpStageFinalizeStatus::Ok;
-    int code = 0; // 0 ok, -1 already exists, -3 rename/stat/rollback error
+    int code = 0; // 0 ok, -1 already exists / target is dir, -3 rename/stat/rollback error, -999 aborted
     QByteArray backupPath;
 };
 
@@ -311,6 +312,7 @@ struct SftpStageOps
     std::function<SftpStatState(const QByteArray &path)> statState;
     std::function<bool(const QByteArray &from, const QByteArray &to)> renameFile;
     std::function<bool(const QByteArray &path)> unlinkFile;
+    std::function<bool()> isAborted;
 };
 
 inline QByteArray sanitizeUploadToken(const QByteArray &token)
@@ -403,10 +405,28 @@ inline SftpStageFinalizeResult finalizeStagedUpload(const QByteArray &tempPath,
         return res;
     }
 
+    auto checkAborted = [&]() -> bool {
+        return ops.isAborted && ops.isAborted();
+    };
+    auto abortBeforeMove = [&]() -> SftpStageFinalizeResult {
+        if(ops.unlinkFile) ops.unlinkFile(tempPath);
+        SftpStageFinalizeResult r;
+        r.status = SftpStageFinalizeStatus::Aborted;
+        r.code = -999;
+        return r;
+    };
+
+    if(checkAborted()) {
+        return abortBeforeMove();
+    }
+
     // ALWAYS verify target state & type right before final rename/backup swap in BOTH modes so:
     //  - a target that became a directory mid-upload is NEVER renamed to .bak or replaced by a file;
     //  - a stat error never proceeds blindly into overwriting an unknown remote entry.
     const SftpStatState st = ops.statState ? ops.statState(finalPath) : SftpStatState::Error;
+    if(checkAborted()) {
+        return abortBeforeMove();
+    }
     if(st == SftpStatState::ExistsDirectory) {
         if(ops.unlinkFile) ops.unlinkFile(tempPath);
         res.status = SftpStageFinalizeStatus::TargetIsDirectory;
@@ -427,6 +447,9 @@ inline SftpStageFinalizeResult finalizeStagedUpload(const QByteArray &tempPath,
             res.code = -1;
             return res;
         }
+        if(checkAborted()) {
+            return abortBeforeMove();
+        }
         if(!ops.renameFile || !ops.renameFile(tempPath, finalPath)) {
             if(ops.unlinkFile) ops.unlinkFile(tempPath);
             res.status = SftpStageFinalizeStatus::RenameFailedOriginalPreserved;
@@ -438,41 +461,92 @@ inline SftpStageFinalizeResult finalizeStagedUpload(const QByteArray &tempPath,
 
     // Confirmed overwrite:
     // 1. Try direct rename first (works when target does not exist or server supports POSIX rename).
+    if(checkAborted()) {
+        return abortBeforeMove();
+    }
     if(ops.renameFile && ops.renameFile(tempPath, finalPath)) {
         return res;
     }
 
+    if(checkAborted()) {
+        return abortBeforeMove();
+    }
     if(st == SftpStatState::NotFound) {
-        // Target does not exist yet, so backup swap is not applicable.
+        // Target did not exist before rename, so backup swap is not applicable.
         if(ops.unlinkFile) ops.unlinkFile(tempPath);
         res.status = SftpStageFinalizeStatus::RenameFailedOriginalPreserved;
         res.code = -3;
         return res;
     }
 
-    // 2. Standard SFTP v3 rejects rename when destination file exists: swap via temporary backup for rollback safety.
+    // 2. Re-verify target type after first rename failure (another process may have replaced it with a directory).
+    const SftpStatState st2 = ops.statState ? ops.statState(finalPath) : SftpStatState::Error;
+    if(checkAborted()) {
+        return abortBeforeMove();
+    }
+    if(st2 == SftpStatState::ExistsDirectory) {
+        if(ops.unlinkFile) ops.unlinkFile(tempPath);
+        res.status = SftpStageFinalizeStatus::TargetIsDirectory;
+        res.code = -1;
+        return res;
+    }
+    if(st2 == SftpStatState::Error) {
+        if(ops.unlinkFile) ops.unlinkFile(tempPath);
+        res.status = SftpStageFinalizeStatus::StatFailed;
+        res.code = -3;
+        return res;
+    }
+    if(st2 == SftpStatState::NotFound) {
+        if(ops.renameFile && ops.renameFile(tempPath, finalPath)) {
+            return res;
+        }
+        if(ops.unlinkFile) ops.unlinkFile(tempPath);
+        res.status = SftpStageFinalizeStatus::RenameFailedOriginalPreserved;
+        res.code = -3;
+        return res;
+    }
+
+    // 3. Standard SFTP v3 rejects rename when destination file exists: swap via temporary backup for rollback safety.
     const QByteArray backupPath = tempPath + ".bak";
     if(ops.renameFile && ops.renameFile(finalPath, backupPath)) {
+        auto rollbackAndReturn = [&](SftpStageFinalizeStatus okStatus, int okCode) -> SftpStageFinalizeResult {
+            SftpStageFinalizeResult r;
+            if(ops.renameFile(backupPath, finalPath)) {
+                if(ops.unlinkFile) ops.unlinkFile(tempPath);
+                r.status = okStatus;
+                r.code = okCode;
+                return r;
+            }
+            // Rollback also failed: NEVER delete backupPath! Report its exact path so the user can recover.
+            if(ops.unlinkFile) ops.unlinkFile(tempPath);
+            r.status = SftpStageFinalizeStatus::RollbackFailed;
+            r.code = -3;
+            r.backupPath = backupPath;
+            return r;
+        };
+
+        // Verify the moved backup entry is NOT a directory (closes race between st2 and backup rename).
+        const SftpStatState bakSt = ops.statState ? ops.statState(backupPath) : SftpStatState::Error;
+        if(bakSt == SftpStatState::ExistsDirectory) {
+            return rollbackAndReturn(SftpStageFinalizeStatus::TargetIsDirectory, -1);
+        }
+        if(bakSt == SftpStatState::Error) {
+            return rollbackAndReturn(SftpStageFinalizeStatus::StatFailed, -3);
+        }
+        // If user cancelled after original was moved to backupPath, prioritize rollback to preserve original file.
+        if(checkAborted()) {
+            return rollbackAndReturn(SftpStageFinalizeStatus::Aborted, -999);
+        }
+
         if(ops.renameFile(tempPath, finalPath)) {
             if(ops.unlinkFile) ops.unlinkFile(backupPath);
             return res;
         }
         // Final rename failed: roll back original file from backupPath and verify rollback result.
-        if(ops.renameFile(backupPath, finalPath)) {
-            if(ops.unlinkFile) ops.unlinkFile(tempPath);
-            res.status = SftpStageFinalizeStatus::RenameFailedOriginalPreserved;
-            res.code = -3;
-            return res;
-        }
-        // Rollback also failed: NEVER delete backupPath! Report its exact path so the user can recover.
-        if(ops.unlinkFile) ops.unlinkFile(tempPath);
-        res.status = SftpStageFinalizeStatus::RollbackFailed;
-        res.code = -3;
-        res.backupPath = backupPath;
-        return res;
+        return rollbackAndReturn(SftpStageFinalizeStatus::RenameFailedOriginalPreserved, -3);
     }
 
-    // 3. Server refused backup rename (e.g., rename is disallowed):
+    // 4. Server refused backup rename (e.g., rename is disallowed):
     //    NEVER unlink finalPath! Preserve the original remote file untouched and remove only our temp file.
     if(ops.unlinkFile) ops.unlinkFile(tempPath);
     res.status = SftpStageFinalizeStatus::RenameFailedOriginalPreserved;

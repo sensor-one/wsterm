@@ -200,9 +200,9 @@ static bool ensureServersSchema(SQLite::Database& db) {
         bool markMigrated = true;
         if(addedGroupName && hasLegacyPath) {
             db.exec("UPDATE servers SET groupName=CASE WHEN path IS NOT NULL AND path!='' THEN path ELSE 'Default' END");
-        }else if(!addedGroupName && schemaVer < 2 && hasLegacyPath) {
-            // Recovery for DBs that passed through an earlier version where ADD COLUMN ... DEFAULT 'Default'
-            // (or an earlier user_version=1 migration) left legacy path values uncopied. Exclude delFlag!=0.
+        }else if(!addedGroupName && schemaVer == 0 && hasLegacyPath) {
+            // One-time automatic recovery ONLY for unmigrated schemaVer==0 DBs where ADD COLUMN ... DEFAULT 'Default'
+            // left legacy path values uncopied. Exclude soft-deleted rows (delFlag!=0).
             int customGroups = 0;
             int legacyPaths = 0;
             int unrecoveredLegacy = 0;
@@ -221,6 +221,19 @@ static bool ensureServersSchema(SQLite::Database& db) {
             }else if(customGroups > 0 && unrecoveredLegacy > 0) {
                 // Mixed database: do not silently overwrite rows that may have been moved manually,
                 // and leave user_version < 2 so optional user-triggered recovery remains available.
+                markMigrated = false;
+            }
+        }else if(!addedGroupName && schemaVer == 1 && hasLegacyPath) {
+            // DB already reached user_version=1: NEVER auto-overwrite Default (the user may have moved it intentionally).
+            // Only keep user_version=1 when recoverable legacy rows exist so the optional manual button stays available.
+            int unrecoveredLegacy = 0;
+            try {
+                unrecoveredLegacy = db.execAndGet(
+                    "SELECT COUNT(*) FROM servers WHERE delFlag=0 AND (groupName IS NULL OR groupName='' OR groupName='Default') AND path IS NOT NULL AND path!='' AND path!='Default'").getInt();
+            } catch (...) {
+                unrecoveredLegacy = 0;
+            }
+            if(unrecoveredLegacy > 0) {
                 markMigrated = false;
             }
         }

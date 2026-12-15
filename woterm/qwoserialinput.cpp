@@ -378,15 +378,24 @@ void QWoSerialInput::onSerialPortRefresh()
     QStringListModel *model = qobject_cast<QStringListModel*>(ui->comx->model());
     QStringList old = model->stringList();
     if(old != coms) {
+        auto findCaseInsensitive = [&](const QString &name) -> int {
+            if(name.isEmpty()) {
+                return -1;
+            }
+            for(int i = 0; i < coms.size(); ++i) {
+                if(coms.at(i).compare(name, Qt::CaseInsensitive) == 0) {
+                    return i;
+                }
+            }
+            return -1;
+        };
         QSignalBlocker blocker(ui->comx);
         model->setStringList(coms);
-        if(coms.contains(txtSelected)) {
-            ui->comx->setCurrentText(txtSelected);
-        }else if(!m_pinnedMissingPort.isEmpty() && coms.contains(m_pinnedMissingPort)) {
-            ui->comx->setCurrentText(m_pinnedMissingPort);
-        }else{
-            ui->comx->setCurrentIndex(0);
+        int idx = findCaseInsensitive(txtSelected);
+        if(idx < 0 && !m_pinnedMissingPort.isEmpty()) {
+            idx = findCaseInsensitive(m_pinnedMissingPort);
         }
+        ui->comx->setCurrentIndex(idx >= 0 ? idx : 0);
     }
     const bool isMissingSelected = !m_pinnedMissingPort.isEmpty()
         && ui->comx->currentText().compare(m_pinnedMissingPort, Qt::CaseInsensitive) == 0;

@@ -1233,9 +1233,9 @@ bool QWoQuickCommandBar::importFromCrtButtonBar(QWidget *parent)
         return it.group + QChar(0x1F) + it.label + QChar(0x1F) + it.command + QChar(0x1F) + (it.appendEnter ? QLatin1Char('1') : QLatin1Char('0'));
     };
 
-    QSet<QString> seenKeys;
-    for(const QuickCommandItem &it : existingItems) {
-        seenKeys.insert(makeDedupKey(it));
+    QHash<QString, int> seenKeyToIdx;
+    for(int i = 0; i < existingItems.size(); ++i) {
+        seenKeyToIdx.insert(makeDedupKey(existingItems.at(i)), i);
     }
 
     int addedCount = 0;
@@ -1256,11 +1256,19 @@ bool QWoQuickCommandBar::importFromCrtButtonBar(QWidget *parent)
         it.crtEscapes = b.crtEscapes;
 
         const QString key = makeDedupKey(it);
-        if(!replaceAll && seenKeys.contains(key)) {
+        if(!replaceAll && seenKeyToIdx.contains(key)) {
+            const int existingIdx = seenKeyToIdx.value(key);
+            if(existingIdx >= 0 && existingIdx < existingItems.size()
+               && !existingItems[existingIdx].crtEscapes && it.crtEscapes) {
+                // Upgrade previously imported SecureCRT buttons so inline \p/octal semantics are restored on re-import.
+                existingItems[existingIdx].crtEscapes = true;
+                addedCount++;
+                continue;
+            }
             duplicateCount++;
             continue;
         }
-        seenKeys.insert(key);
+        seenKeyToIdx.insert(key, existingItems.size());
         existingItems.append(it);
         addedCount++;
     }
