@@ -143,25 +143,53 @@ Set-Content -Path (Join-Path $stageDir "README.txt") -Value $readmeContent -Enco
 # 8. Optional isolated-PATH launch smoke test
 if ($SmokeTest) {
     Write-Host "=== Running isolated-PATH smoke test ==="
+    if (-not ("Win32ErrorMode" -as [type])) {
+        Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class Win32ErrorMode {
+    [DllImport("kernel32.dll")]
+    public static extern uint SetErrorMode(uint uMode);
+}
+"@
+    }
     $oldPath = $env:PATH
     $env:PATH = "C:\Windows\System32;C:\Windows"
+    # Suppress OS missing-DLL modal dialog so child fails fast with 0xC0000135 instead of hanging
+    $prevErrMode = [Win32ErrorMode]::SetErrorMode(0x0001 -bor 0x0002)
     try {
-        $p = Start-Process -FilePath (Join-Path $stageBin "fosterm.exe") -WorkingDirectory $stageBin -PassThru
-        Start-Sleep -Seconds 3
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = (Join-Path $stageBin "fosterm.exe")
+        $psi.WorkingDirectory = $stageBin
+        $psi.UseShellExecute = $false
+        $p = [System.Diagnostics.Process]::Start($psi)
+
+        $hwnd = [IntPtr]::Zero
+        for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep -Milliseconds 200
+            $p.Refresh()
+            if ($p.HasExited) { break }
+            if ($p.MainWindowHandle -ne [IntPtr]::Zero) {
+                $hwnd = $p.MainWindowHandle
+                break
+            }
+        }
         $p.Refresh()
         $alive = -not $p.HasExited
-        $title = $p.MainWindowTitle
-        $resp = $p.Responding
-        Write-Host "SmokeTest: Alive=$alive Title=[$title] Responding=$resp"
+        $exitHex = if (-not $alive) { "0x{0:X8}" -f $p.ExitCode } else { "N/A" }
+        $title = if ($alive) { $p.MainWindowTitle } else { "" }
+        $resp = if ($alive) { $p.Responding } else { $false }
+        Write-Host "SmokeTest: Alive=$alive ExitCode=$exitHex HWND=$hwnd Title=[$title] Responding=$resp"
         if ($alive) {
             $null = $p.CloseMainWindow()
             Start-Sleep -Milliseconds 800
             if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
         }
-        if (-not $alive -or -not $resp) {
-            throw "Portable smoke test failed (Alive=$alive Responding=$resp)"
+        if (-not $alive -or -not $resp -or $hwnd -eq [IntPtr]::Zero) {
+            throw "Portable smoke test failed (Alive=$alive ExitCode=$exitHex HWND=$hwnd Responding=$resp)"
         }
     } finally {
+        [void][Win32ErrorMode]::SetErrorMode($prevErrMode)
         $env:PATH = $oldPath
     }
 }
