@@ -16,6 +16,7 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QUuid>
 #include <functional>
 
 struct SftpUploadCandidate
@@ -256,6 +257,194 @@ inline SftpUploadPlanResult resolveUploadBatch(
     }
 
     return result;
+}
+
+enum class SftpStatState
+{
+    NotFound = 0,
+    Exists = 1,
+    Error = 2
+};
+
+enum class SftpOpenIntent
+{
+    CreateTruncateStaging = 0, // Used strictly for temporary .part staging files, never the final remote target.
+    AppendExisting = 1,
+    CreateOrAppend = 2
+};
+
+enum class SftpUploadOpenMode
+{
+    StagedOverwrite = 0,
+    StagedCreateExclusive = 1,
+    DirectAppend = 2
+};
+
+struct SftpUploadOpenResult
+{
+    void *handle = nullptr;
+    QByteArray tempPath;
+    bool invalidPath = false;
+    bool stagingCreateFailed = false;
+};
+
+enum class SftpStageFinalizeStatus
+{
+    Ok = 0,
+    AlreadyExists = 1,
+    StatFailed = 2,
+    RenameFailedOriginalPreserved = 3,
+    RollbackFailed = 4
+};
+
+struct SftpStageFinalizeResult
+{
+    SftpStageFinalizeStatus status = SftpStageFinalizeStatus::Ok;
+    int code = 0; // 0 ok, -1 already exists, -3 rename/stat/rollback error
+    QByteArray backupPath;
+};
+
+struct SftpStageOps
+{
+    std::function<SftpStatState(const QByteArray &path)> statState;
+    std::function<bool(const QByteArray &from, const QByteArray &to)> renameFile;
+    std::function<bool(const QByteArray &path)> unlinkFile;
+};
+
+inline QByteArray sanitizeUploadToken(const QByteArray &token)
+{
+    QByteArray out;
+    out.reserve(token.size());
+    for(char c : token) {
+        if((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+           || (c >= '0' && c <= '9') || c == '-' || c == '_') {
+            out.append(c);
+        }
+    }
+    return out;
+}
+
+inline QByteArray buildStagingTempPath(const QByteArray &remotePath,
+                                       const QByteArray &token = QByteArray())
+{
+    const int slash = remotePath.lastIndexOf('/');
+    const QByteArray dir = (slash > 0) ? remotePath.left(slash) : QByteArray("/");
+    const QByteArray base = (slash >= 0) ? remotePath.mid(slash + 1) : remotePath;
+    if(base.isEmpty() || base == "." || base == "..") {
+        return QByteArray();
+    }
+    QByteArray safeToken = sanitizeUploadToken(token);
+    if(safeToken.isEmpty()) {
+        safeToken = QUuid::createUuid().toString(QUuid::WithoutBraces).remove('-').left(12).toLatin1();
+    }
+    return (dir == "/" ? QByteArray("/") : (dir + "/"))
+           + "." + base + ".fosterm-" + safeToken + ".part";
+}
+
+inline SftpUploadOpenResult openUploadTarget(
+    const QByteArray &remotePath,
+    SftpUploadOpenMode mode,
+    bool remoteExists,
+    const QByteArray &uploadToken,
+    const std::function<void *(const QByteArray &path, SftpOpenIntent intent)> &openFn)
+{
+    SftpUploadOpenResult res;
+    if(!openFn || remotePath.isEmpty()) {
+        res.invalidPath = true;
+        return res;
+    }
+
+    if(mode == SftpUploadOpenMode::DirectAppend) {
+        const SftpOpenIntent intent = remoteExists
+            ? SftpOpenIntent::AppendExisting
+            : SftpOpenIntent::CreateOrAppend;
+        res.handle = openFn(remotePath, intent);
+        return res;
+    }
+
+    // Both StagedOverwrite and StagedCreateExclusive MUST upload into a temporary staging file
+    // and NEVER fall back to opening/truncating remotePath directly.
+    const QByteArray tempPath = buildStagingTempPath(remotePath, uploadToken);
+    if(tempPath.isEmpty()) {
+        res.invalidPath = true;
+        return res;
+    }
+    res.handle = openFn(tempPath, SftpOpenIntent::CreateTruncateStaging);
+    if(res.handle == nullptr) {
+        res.stagingCreateFailed = true;
+        return res;
+    }
+    res.tempPath = tempPath;
+    return res;
+}
+
+inline SftpStageFinalizeResult finalizeStagedUpload(const QByteArray &tempPath,
+                                                    const QByteArray &finalPath,
+                                                    bool createExclusive,
+                                                    const SftpStageOps &ops)
+{
+    SftpStageFinalizeResult res;
+    if(tempPath.isEmpty() || finalPath.isEmpty()) {
+        return res;
+    }
+
+    if(createExclusive) {
+        const SftpStatState st = ops.statState ? ops.statState(finalPath) : SftpStatState::Error;
+        if(st == SftpStatState::Exists) {
+            if(ops.unlinkFile) ops.unlinkFile(tempPath);
+            res.status = SftpStageFinalizeStatus::AlreadyExists;
+            res.code = -1;
+            return res;
+        }
+        if(st != SftpStatState::NotFound) {
+            if(ops.unlinkFile) ops.unlinkFile(tempPath);
+            res.status = SftpStageFinalizeStatus::StatFailed;
+            res.code = -3;
+            return res;
+        }
+        if(!ops.renameFile || !ops.renameFile(tempPath, finalPath)) {
+            if(ops.unlinkFile) ops.unlinkFile(tempPath);
+            res.status = SftpStageFinalizeStatus::RenameFailedOriginalPreserved;
+            res.code = -3;
+            return res;
+        }
+        return res;
+    }
+
+    // Confirmed overwrite:
+    // 1. Try direct rename first (works if target does not exist or server supports POSIX rename).
+    if(ops.renameFile && ops.renameFile(tempPath, finalPath)) {
+        return res;
+    }
+
+    // 2. Standard SFTP v3 rejects rename when destination exists: swap via temporary backup for rollback safety.
+    const QByteArray backupPath = tempPath + ".bak";
+    if(ops.renameFile && ops.renameFile(finalPath, backupPath)) {
+        if(ops.renameFile(tempPath, finalPath)) {
+            if(ops.unlinkFile) ops.unlinkFile(backupPath);
+            return res;
+        }
+        // Final rename failed: roll back original file from backupPath and verify rollback result.
+        if(ops.renameFile(backupPath, finalPath)) {
+            if(ops.unlinkFile) ops.unlinkFile(tempPath);
+            res.status = SftpStageFinalizeStatus::RenameFailedOriginalPreserved;
+            res.code = -3;
+            return res;
+        }
+        // Rollback also failed: NEVER delete backupPath! Report its exact path so the user can recover.
+        if(ops.unlinkFile) ops.unlinkFile(tempPath);
+        res.status = SftpStageFinalizeStatus::RollbackFailed;
+        res.code = -3;
+        res.backupPath = backupPath;
+        return res;
+    }
+
+    // 3. Server refused backup rename (e.g., rename is disallowed):
+    //    NEVER unlink finalPath! Preserve the original remote file untouched and remove only our temp file.
+    if(ops.unlinkFile) ops.unlinkFile(tempPath);
+    res.status = SftpStageFinalizeStatus::RenameFailedOriginalPreserved;
+    res.code = -3;
+    return res;
 }
 
 } // namespace SftpUploadPolicy

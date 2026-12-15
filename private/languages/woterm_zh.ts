@@ -6437,6 +6437,30 @@ Click to stop or open log.</source>
         <source>Remote file already exists. Upload stopped to prevent silent overwrite.</source>
         <translation>远程文件已存在，已停止上传以防止静默覆盖。</translation>
     </message>
+    <message>
+        <source>Failed to verify remote target file before finalizing upload; the original file was preserved.</source>
+        <translation>完成上传前校验远程目标文件失败，原文件已保留。</translation>
+    </message>
+    <message>
+        <source>Failed to replace remote file via rename; the original file was preserved.</source>
+        <translation>无法通过重命名安全替换远程文件，原文件已保留。</translation>
+    </message>
+    <message>
+        <source>Failed to replace remote file and rollback also failed. The original file backup is preserved at: %1</source>
+        <translation>替换远程文件失败且回滚失败，原文件备份已保留在：%1</translation>
+    </message>
+    <message>
+        <source>Failed to verify remote target file before upload; upload aborted.</source>
+        <translation>上传前校验远程目标文件失败，已中止上传。</translation>
+    </message>
+    <message>
+        <source>Failed to create temporary staging file on server; upload aborted to protect the existing remote file.</source>
+        <translation>无法在服务器上创建临时暂存文件，已中止上传以保护现有远程文件。</translation>
+    </message>
+    <message>
+        <source>Invalid remote upload path.</source>
+        <translation>无效的远程上传路径。</translation>
+    </message>
 </context>
 <context>
     <name>QWoPtyTermWidget</name>

@@ -321,6 +321,194 @@ int main(int argc, char **argv)
               "second dir B/foo kept and marked allowOverwrite=true for merge");
     }
 
+    // 12. Regression Round-4 #1: Server allows unlink but rejects rename -> MUST preserve original file!
+    {
+        QHash<QByteArray, QByteArray> fs;
+        fs.insert("/dst/config.ini", "ORIGINAL_CONTENT");
+        fs.insert("/dst/.config.ini.fosterm-tok1.part", "NEW_CONTENT");
+
+        SftpUploadPolicy::SftpStageOps ops;
+        ops.statState = [&](const QByteArray &p) {
+            return fs.contains(p) ? SftpUploadPolicy::SftpStatState::Exists
+                                  : SftpUploadPolicy::SftpStatState::NotFound;
+        };
+        ops.renameFile = [&](const QByteArray &, const QByteArray &) {
+            return false; // Server disallows rename completely
+        };
+        ops.unlinkFile = [&](const QByteArray &p) {
+            return fs.remove(p) > 0; // Server DOES allow unlink
+        };
+
+        const SftpUploadPolicy::SftpStageFinalizeResult fin = SftpUploadPolicy::finalizeStagedUpload(
+            "/dst/.config.ini.fosterm-tok1.part", "/dst/config.ini", false, ops);
+        check(fin.code == -3, "rename-disallowed finalize returns -3");
+        check(fin.status == SftpUploadPolicy::SftpStageFinalizeStatus::RenameFailedOriginalPreserved,
+              "rename-disallowed reports RenameFailedOriginalPreserved");
+        check(fs.contains("/dst/config.ini") && fs.value("/dst/config.ini") == "ORIGINAL_CONTENT",
+              "original target file is preserved intact when rename is rejected");
+        check(!fs.contains("/dst/.config.ini.fosterm-tok1.part"),
+              "staged temp file is cleaned up on rename rejection");
+        check(fs.size() == 1, "exactly 1 file (original) remains on server");
+    }
+
+    // 13. Regression Round-4 #1b: SFTP v3 backup swap succeeds, rollback succeeds, and rollback failure preserves backupPath
+    {
+        // 13a. Standard SFTP v3: direct rename fails when destination exists, backup swap succeeds
+        QHash<QByteArray, QByteArray> fs;
+        fs.insert("/dst/app.bin", "OLD_BIN");
+        fs.insert("/dst/.app.bin.fosterm-t2.part", "NEW_BIN");
+
+        SftpUploadPolicy::SftpStageOps ops;
+        ops.statState = [&](const QByteArray &p) {
+            return fs.contains(p) ? SftpUploadPolicy::SftpStatState::Exists
+                                  : SftpUploadPolicy::SftpStatState::NotFound;
+        };
+        ops.renameFile = [&](const QByteArray &from, const QByteArray &to) {
+            if(!fs.contains(from) || fs.contains(to)) {
+                return false; // Strict SFTP v3: refuses overwrite rename
+            }
+            fs.insert(to, fs.take(from));
+            return true;
+        };
+        ops.unlinkFile = [&](const QByteArray &p) {
+            return fs.remove(p) > 0;
+        };
+
+        const SftpUploadPolicy::SftpStageFinalizeResult finOk = SftpUploadPolicy::finalizeStagedUpload(
+            "/dst/.app.bin.fosterm-t2.part", "/dst/app.bin", false, ops);
+        check(finOk.code == 0 && finOk.status == SftpUploadPolicy::SftpStageFinalizeStatus::Ok,
+              "SFTP v3 backup swap succeeds cleanly");
+        check(fs.value("/dst/app.bin") == "NEW_BIN" && fs.size() == 1,
+              "SFTP v3 backup swap replaces target and removes backup");
+
+        // 13b. Backup rename succeeds, second rename fails, rollback succeeds -> original restored
+        QHash<QByteArray, QByteArray> fsRbOk;
+        fsRbOk.insert("/dst/app.bin", "OLD_BIN");
+        fsRbOk.insert("/dst/.app.bin.fosterm-t3.part", "NEW_BIN");
+        SftpUploadPolicy::SftpStageOps opsRbOk;
+        opsRbOk.renameFile = [&](const QByteArray &from, const QByteArray &to) {
+            if(from == "/dst/.app.bin.fosterm-t3.part" && to == "/dst/app.bin") {
+                return false; // fail moving temp -> target
+            }
+            if(!fsRbOk.contains(from) || fsRbOk.contains(to)) {
+                return false;
+            }
+            fsRbOk.insert(to, fsRbOk.take(from));
+            return true;
+        };
+        opsRbOk.unlinkFile = [&](const QByteArray &p) { return fsRbOk.remove(p) > 0; };
+
+        const SftpUploadPolicy::SftpStageFinalizeResult finRbOk = SftpUploadPolicy::finalizeStagedUpload(
+            "/dst/.app.bin.fosterm-t3.part", "/dst/app.bin", false, opsRbOk);
+        check(finRbOk.code == -3
+              && finRbOk.status == SftpUploadPolicy::SftpStageFinalizeStatus::RenameFailedOriginalPreserved,
+              "successful rollback reports RenameFailedOriginalPreserved");
+        check(fsRbOk.value("/dst/app.bin") == "OLD_BIN" && fsRbOk.size() == 1,
+              "successful rollback restores exact original file and removes temp");
+
+        // 13c. Backup rename succeeds, second rename fails, AND rollback ALSO fails -> backupPath preserved and reported!
+        QHash<QByteArray, QByteArray> fsRbFail;
+        fsRbFail.insert("/dst/app.bin", "OLD_BIN");
+        fsRbFail.insert("/dst/.app.bin.fosterm-t4.part", "NEW_BIN");
+        int renameCalls = 0;
+        SftpUploadPolicy::SftpStageOps opsRbFail;
+        opsRbFail.renameFile = [&](const QByteArray &from, const QByteArray &to) {
+            renameCalls++;
+            if(renameCalls == 2 && from == "/dst/app.bin" && to == "/dst/.app.bin.fosterm-t4.part.bak") {
+                fsRbFail.insert(to, fsRbFail.take(from));
+                return true; // only backup rename succeeds
+            }
+            return false; // direct rename, commit rename, and rollback rename all fail
+        };
+        opsRbFail.unlinkFile = [&](const QByteArray &p) { return fsRbFail.remove(p) > 0; };
+
+        const SftpUploadPolicy::SftpStageFinalizeResult finRbFail = SftpUploadPolicy::finalizeStagedUpload(
+            "/dst/.app.bin.fosterm-t4.part", "/dst/app.bin", false, opsRbFail);
+        check(finRbFail.code == -3
+              && finRbFail.status == SftpUploadPolicy::SftpStageFinalizeStatus::RollbackFailed,
+              "failed rollback reports RollbackFailed");
+        check(finRbFail.backupPath == "/dst/.app.bin.fosterm-t4.part.bak",
+              "failed rollback returns exact backupPath for user recovery");
+        check(fsRbFail.value("/dst/.app.bin.fosterm-t4.part.bak") == "OLD_BIN",
+              "failed rollback NEVER deletes backupPath and keeps original content intact");
+    }
+
+    // 14. Regression Round-4 #2: Staging temp creation failure MUST abort without touching/truncating target;
+    //     empty uploadToken (e.g., remote edit sync) MUST auto-generate a staging token; TP_Append NEVER truncates.
+    {
+        QByteArray openedPath;
+        int openCalls = 0;
+        SftpUploadPolicy::SftpOpenIntent seenIntent = SftpUploadPolicy::SftpOpenIntent::AppendExisting;
+
+        // 14a. Server forbids creating .part temp files -> MUST abort, NEVER open /dst/secret.conf
+        const SftpUploadPolicy::SftpUploadOpenResult failRes = SftpUploadPolicy::openUploadTarget(
+            "/dst/secret.conf",
+            SftpUploadPolicy::SftpUploadOpenMode::StagedOverwrite,
+            true,
+            QByteArray(), // empty uploadToken, like remote file edit sync
+            [&](const QByteArray &path, SftpUploadPolicy::SftpOpenIntent intent) -> void * {
+                openCalls++;
+                openedPath = path;
+                seenIntent = intent;
+                return nullptr; // server rejects creating staging temp file
+            });
+        check(failRes.handle == nullptr && failRes.stagingCreateFailed,
+              "temp creation failure aborts upload and sets stagingCreateFailed");
+        check(openCalls == 1, "openUploadTarget does NOT fall back to a second sftp_open on remote target");
+        check(openedPath.startsWith("/dst/.secret.conf.fosterm-") && openedPath.endsWith(".part"),
+              "empty uploadToken auto-generates per-upload .fosterm-<uuid>.part staging path");
+        check(openedPath != "/dst/secret.conf", "original target file is never opened or truncated");
+        check(seenIntent == SftpUploadPolicy::SftpOpenIntent::CreateTruncateStaging,
+              "staging open uses CreateTruncateStaging only on temp path");
+
+        // 14b. Same-token retry uses deterministic staging temp path
+        int dummyHandle = 42;
+        const SftpUploadPolicy::SftpUploadOpenResult okRes = SftpUploadPolicy::openUploadTarget(
+            "/rootfile.txt",
+            SftpUploadPolicy::SftpUploadOpenMode::StagedCreateExclusive,
+            false,
+            "task_01/../bad",
+            [&](const QByteArray &path, SftpUploadPolicy::SftpOpenIntent) -> void * {
+                openedPath = path;
+                return &dummyHandle;
+            });
+        check(okRes.handle == &dummyHandle && okRes.tempPath == "/.rootfile.txt.fosterm-task_01bad.part",
+              "uploadToken is sanitized and root staging path avoids double slash");
+
+        // 14c. TP_Append opens target with AppendExisting / CreateOrAppend, never CreateTruncateStaging
+        SftpUploadPolicy::SftpOpenIntent appendIntent1 = SftpUploadPolicy::SftpOpenIntent::CreateTruncateStaging;
+        SftpUploadPolicy::openUploadTarget(
+            "/dst/log.txt", SftpUploadPolicy::SftpUploadOpenMode::DirectAppend, true, QByteArray(),
+            [&](const QByteArray &, SftpUploadPolicy::SftpOpenIntent intent) -> void * {
+                appendIntent1 = intent;
+                return &dummyHandle;
+            });
+        SftpUploadPolicy::SftpOpenIntent appendIntent2 = SftpUploadPolicy::SftpOpenIntent::CreateTruncateStaging;
+        SftpUploadPolicy::openUploadTarget(
+            "/dst/log.txt", SftpUploadPolicy::SftpUploadOpenMode::DirectAppend, false, QByteArray(),
+            [&](const QByteArray &, SftpUploadPolicy::SftpOpenIntent intent) -> void * {
+                appendIntent2 = intent;
+                return &dummyHandle;
+            });
+        check(appendIntent1 == SftpUploadPolicy::SftpOpenIntent::AppendExisting,
+              "DirectAppend on existing file uses AppendExisting (never O_TRUNC)");
+        check(appendIntent2 == SftpUploadPolicy::SftpOpenIntent::CreateOrAppend,
+              "DirectAppend on missing file uses CreateOrAppend (never O_TRUNC)");
+
+        // 14d. TP_CreateExclusive finalize aborts safely when stat returns Error (e.g., permission denied)
+        QHash<QByteArray, QByteArray> fsExcl;
+        fsExcl.insert("/dst/.new.txt.fosterm-t5.part", "DATA");
+        SftpUploadPolicy::SftpStageOps opsErr;
+        opsErr.statState = [](const QByteArray &) { return SftpUploadPolicy::SftpStatState::Error; };
+        opsErr.renameFile = [](const QByteArray &, const QByteArray &) { return true; };
+        opsErr.unlinkFile = [&](const QByteArray &p) { return fsExcl.remove(p) > 0; };
+        const SftpUploadPolicy::SftpStageFinalizeResult finStatErr = SftpUploadPolicy::finalizeStagedUpload(
+            "/dst/.new.txt.fosterm-t5.part", "/dst/new.txt", true, opsErr);
+        check(finStatErr.code == -3 && finStatErr.status == SftpUploadPolicy::SftpStageFinalizeStatus::StatFailed,
+              "TP_CreateExclusive finalize aborts on stat error instead of risking overwrite");
+        check(fsExcl.isEmpty(), "TP_CreateExclusive cleans up temp file on stat error");
+    }
+
     std::printf("test_sftp_upload: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

@@ -11,6 +11,7 @@
 
 #include "qwossh.h"
 #include "qwosshconf.h"
+#include "qwosftpuploadpolicy.h"
 #include "qkxver.h"
 #include "qwoutils.h"
 #include "qwosetting.h"
@@ -1040,43 +1041,58 @@ private:
         if(m_uploadTempRemote.isEmpty() || m_uploadFinalRemote.isEmpty()) {
             return 0;
         }
-        if(m_uploadPolicy == QWoSshFtp::TP_CreateExclusive) {
-            sftp_attributes existing = sftp_stat(m_sftp, m_uploadFinalRemote);
-            if(existing != nullptr) {
-                sftp_attributes_free(existing);
-                sftp_unlink(m_sftp, m_uploadTempRemote);
-                m_userData.insert("errorString", tr("Remote file already exists. Upload stopped to prevent silent overwrite."));
-                return -1;
+        SftpUploadPolicy::SftpStageOps ops;
+        ops.statState = [this](const QByteArray &path) -> SftpUploadPolicy::SftpStatState {
+            sftp_attributes attr = sftp_stat(m_sftp, path);
+            if(attr != nullptr) {
+                sftp_attributes_free(attr);
+                return SftpUploadPolicy::SftpStatState::Exists;
             }
-            if(sftp_rename(m_sftp, m_uploadTempRemote, m_uploadFinalRemote) != SSH_NO_ERROR) {
-                sftp_unlink(m_sftp, m_uploadTempRemote);
-                return -3;
+            int err = sftp_get_error(m_sftp);
+            if(err == SSH_FX_NO_CONNECTION || err == SSH_FX_CONNECTION_LOST || !channelValid()) {
+                return SftpUploadPolicy::SftpStatState::Error;
             }
-            return 0;
-        }
-        // Confirmed overwrite: try direct rename first (works if target does not exist or server supports posix rename).
-        if(sftp_rename(m_sftp, m_uploadTempRemote, m_uploadFinalRemote) == SSH_NO_ERROR) {
-            return 0;
-        }
-        // Standard SFTP v3 fails rename when destination exists: swap via temporary backup for rollback safety.
-        QByteArray backupPath = m_uploadTempRemote + ".bak";
-        if(sftp_rename(m_sftp, m_uploadFinalRemote, backupPath) == SSH_NO_ERROR) {
-            if(sftp_rename(m_sftp, m_uploadTempRemote, m_uploadFinalRemote) == SSH_NO_ERROR) {
-                sftp_unlink(m_sftp, backupPath);
-                return 0;
+            attr = sftp_lstat(m_sftp, path);
+            if(attr != nullptr) {
+                sftp_attributes_free(attr);
+                return SftpUploadPolicy::SftpStatState::Exists;
             }
-            // Rollback original file if final rename failed.
-            sftp_rename(m_sftp, backupPath, m_uploadFinalRemote);
-            sftp_unlink(m_sftp, m_uploadTempRemote);
-            return -3;
-        }
-        // Fallback if backup rename is unsupported.
-        if(sftp_unlink(m_sftp, m_uploadFinalRemote) == SSH_NO_ERROR
-           && sftp_rename(m_sftp, m_uploadTempRemote, m_uploadFinalRemote) == SSH_NO_ERROR) {
+            err = sftp_get_error(m_sftp);
+            if(err == SSH_FX_NO_SUCH_FILE || err == SSH_FX_NO_SUCH_PATH) {
+                return SftpUploadPolicy::SftpStatState::NotFound;
+            }
+            return SftpUploadPolicy::SftpStatState::Error;
+        };
+        ops.renameFile = [this](const QByteArray &from, const QByteArray &to) -> bool {
+            return sftp_rename(m_sftp, from, to) == SSH_NO_ERROR;
+        };
+        ops.unlinkFile = [this](const QByteArray &path) -> bool {
+            return sftp_unlink(m_sftp, path) == SSH_NO_ERROR;
+        };
+
+        const SftpUploadPolicy::SftpStageFinalizeResult res = SftpUploadPolicy::finalizeStagedUpload(
+            m_uploadTempRemote,
+            m_uploadFinalRemote,
+            m_uploadPolicy == QWoSshFtp::TP_CreateExclusive,
+            ops);
+
+        switch(res.status) {
+        case SftpUploadPolicy::SftpStageFinalizeStatus::Ok:
             return 0;
+        case SftpUploadPolicy::SftpStageFinalizeStatus::AlreadyExists:
+            m_userData.insert("errorString", tr("Remote file already exists. Upload stopped to prevent silent overwrite."));
+            break;
+        case SftpUploadPolicy::SftpStageFinalizeStatus::StatFailed:
+            m_userData.insert("errorString", tr("Failed to verify remote target file before finalizing upload; the original file was preserved."));
+            break;
+        case SftpUploadPolicy::SftpStageFinalizeStatus::RenameFailedOriginalPreserved:
+            m_userData.insert("errorString", tr("Failed to replace remote file via rename; the original file was preserved."));
+            break;
+        case SftpUploadPolicy::SftpStageFinalizeStatus::RollbackFailed:
+            m_userData.insert("errorString", tr("Failed to replace remote file and rollback also failed. The original file backup is preserved at: %1").arg(QString::fromUtf8(res.backupPath)));
+            break;
         }
-        sftp_unlink(m_sftp, m_uploadTempRemote);
-        return -3;
+        return res.code;
     }
 
     int runUpload(const QByteArray& local, const QByteArray& remote, int policy, const QVariantMap& user) {
@@ -1116,17 +1132,38 @@ private:
             m_lfile.close();
             return -1;
         }
-        int access_type = (policy == QWoSshFtp::TP_CreateExclusive)
-            ? (O_WRONLY | O_CREAT | O_EXCL)
-            : (O_WRONLY | O_CREAT | O_TRUNC);
         qint64 fileOffset = 0;
+        bool remoteExists = false;
         sftp_attributes attr = sftp_stat(m_sftp, remote);
         if(attr == nullptr) {
-            // file not exist.
+            int err = sftp_get_error(m_sftp);
+            if(policy == QWoSshFtp::TP_CreateExclusive) {
+                if(err == SSH_FX_NO_CONNECTION || err == SSH_FX_CONNECTION_LOST || !channelValid()) {
+                    m_lfile.close();
+                    return -1;
+                }
+                sftp_attributes lattr = sftp_lstat(m_sftp, remote);
+                if(lattr != nullptr) {
+                    sftp_attributes_free(lattr);
+                    m_lfile.close();
+                    m_userData.insert("errorString", tr("Remote file already exists. Upload stopped to prevent silent overwrite."));
+                    return -1;
+                }
+                int lerr = sftp_get_error(m_sftp);
+                if(lerr != SSH_FX_NO_SUCH_FILE && lerr != SSH_FX_NO_SUCH_PATH) {
+                    m_lfile.close();
+                    m_userData.insert("errorString", tr("Failed to verify remote target file before upload; upload aborted."));
+                    return -1;
+                }
+            }
+            // file does not exist yet: best-effort create parent directory.
             QString path = QDir::cleanPath(remote);
-            path = path.left(path.lastIndexOf('/'));
-            sftp_mkdir(m_sftp, path.toUtf8(), 0x1FF);
+            int slashPos = path.lastIndexOf('/');
+            if(slashPos > 0) {
+                sftp_mkdir(m_sftp, path.left(slashPos).toUtf8(), 0x1FF);
+            }
         }else{
+            remoteExists = true;
             fileOffset = attr->size;
             sftp_attributes_free(attr);
             if(policy == QWoSshFtp::TP_CreateExclusive) {
@@ -1135,44 +1172,65 @@ private:
                 return -1;
             }else if(policy == QWoSshFtp::TP_Override) {
                 fileOffset = 0;
-                access_type = O_WRONLY | O_CREAT | O_TRUNC;
-            }else{
-                access_type = O_WRONLY|O_APPEND;
             }
         }
 
-        // 2. For non-empty non-append uploads with a per-task token, stage into a per-task temp file so:
-        //    - confirmed overwrites never truncate/corrupt the remote target if transfer fails mid-way;
-        //    - TP_CreateExclusive retries cleanly overwrite their own partial temp file while still protecting remote.
-        sftp_file wf = nullptr;
+        // 2. All non-append uploads (including 0-byte files and callers without uploadToken such as remote
+        //    file edit sync) stage into a per-upload temporary file and NEVER fall back to truncating remote.
+        const SftpUploadPolicy::SftpUploadOpenMode openMode = (policy == QWoSshFtp::TP_Append)
+            ? SftpUploadPolicy::SftpUploadOpenMode::DirectAppend
+            : ((policy == QWoSshFtp::TP_CreateExclusive)
+                ? SftpUploadPolicy::SftpUploadOpenMode::StagedCreateExclusive
+                : SftpUploadPolicy::SftpUploadOpenMode::StagedOverwrite);
         const QByteArray token = user.value("uploadToken").toString().toUtf8();
-        if(policy != QWoSshFtp::TP_Append && m_lfile.size() > 0 && !token.isEmpty()) {
-            int slash = remote.lastIndexOf('/');
-            QByteArray dir = (slash > 0) ? remote.left(slash) : QByteArray("/");
-            QByteArray base = (slash >= 0) ? remote.mid(slash + 1) : remote;
-            if(!base.isEmpty()) {
-                QByteArray tempPath = (dir == "/" ? QByteArray("/") : (dir + "/"))
-                                      + "." + base + ".fosterm-" + token + ".part";
-                wf = sftp_open(m_sftp, tempPath, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-                if(wf != nullptr) {
-                    m_uploadFinalRemote = remote;
-                    m_uploadTempRemote = tempPath;
-                    m_uploadPolicy = policy;
+        const SftpUploadPolicy::SftpUploadOpenResult openRes = SftpUploadPolicy::openUploadTarget(
+            remote, openMode, remoteExists, token,
+            [this](const QByteArray &path, SftpUploadPolicy::SftpOpenIntent intent) -> void * {
+                int flags = O_WRONLY | O_APPEND;
+                switch(intent) {
+                case SftpUploadPolicy::SftpOpenIntent::CreateTruncateStaging:
+                    flags = O_WRONLY | O_CREAT | O_TRUNC;
+                    break;
+                case SftpUploadPolicy::SftpOpenIntent::AppendExisting:
+                    flags = O_WRONLY | O_APPEND;
+                    break;
+                case SftpUploadPolicy::SftpOpenIntent::CreateOrAppend:
+                    flags = O_WRONLY | O_CREAT | O_APPEND;
+                    break;
                 }
+                return sftp_open(m_sftp, path, flags, 0600);
+            });
+
+        if(openRes.handle == nullptr) {
+            m_lfile.close();
+            if(openRes.stagingCreateFailed) {
+                m_userData.insert("errorString", tr("Failed to create temporary staging file on server; upload aborted to protect the existing remote file."));
+            }else if(openRes.invalidPath) {
+                m_userData.insert("errorString", tr("Invalid remote upload path."));
             }
+            return -1;
         }
-        if(wf == nullptr) {
-            wf = sftp_open(m_sftp, remote, access_type, 0600);
-            if(wf == nullptr) {
-                m_lfile.close();
-                return -1;
-            }
+        sftp_file wf = static_cast<sftp_file>(openRes.handle);
+        if(!openRes.tempPath.isEmpty()) {
+            m_uploadFinalRemote = remote;
+            m_uploadTempRemote = openRes.tempPath;
+            m_uploadPolicy = policy;
         }
+
         if(m_lfile.size() == 0) {
             int closeErr = sftp_close(wf);
             m_lfile.close();
             if(closeErr != SSH_NO_ERROR) {
+                if(!m_uploadTempRemote.isEmpty()) {
+                    sftp_unlink(m_sftp, m_uploadTempRemote);
+                }
                 return -3;
+            }
+            if(!m_uploadTempRemote.isEmpty()) {
+                int fin = finalizeStagedUpload();
+                if(fin < 0) {
+                    return fin;
+                }
             }
             emit progress(MT_FTP_UPLOAD, 100, m_userData);
             return 0;
