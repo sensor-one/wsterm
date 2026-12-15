@@ -241,7 +241,13 @@ protected:
             p.save();
             p.setClipRect(textRect, Qt::IntersectClip);
             p.setPen(customClr);
-            p.drawText(textRect, Qt::AlignCenter | Qt::TextHideMnemonic, opt.text);
+            const QString drawTxt = (elideMode() != Qt::ElideNone && textRect.width() > 0)
+                ? p.fontMetrics().elidedText(opt.text, elideMode(), textRect.width(), Qt::TextHideMnemonic)
+                : opt.text;
+            const int alignFlags = (drawTxt != opt.text)
+                ? (Qt::AlignLeft | Qt::AlignVCenter | Qt::TextHideMnemonic)
+                : (Qt::AlignCenter | Qt::TextHideMnemonic);
+            p.drawText(textRect, alignFlags, drawTxt);
             p.restore();
         };
 
@@ -385,6 +391,12 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     tabBarLayout->addStretch(1);
 
     QObject::connect(m_tab, SIGNAL(currentChanged(int)), this, SLOT(onTabCurrentChanged(int)));
+    QObject::connect(m_tab, &QTabBar::tabMoved, this, [this](int, int) {
+        cancelTabHoverSwitch();
+    });
+    QObject::connect(m_tab, &QTabBar::tabCloseRequested, this, [this](int) {
+        cancelTabHoverSwitch();
+    });
     QObject::connect(m_tab, &QTabBar::tabBarClicked, this, [=](int idx) {
         if(idx >= 0) {
             QTimer::singleShot(0, this, [this]() {
