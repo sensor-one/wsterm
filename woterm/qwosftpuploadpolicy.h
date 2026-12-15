@@ -328,8 +328,18 @@ inline QByteArray buildStagingTempPath(const QByteArray &remotePath,
                                        const QByteArray &token = QByteArray())
 {
     const int slash = remotePath.lastIndexOf('/');
-    const QByteArray dir = (slash > 0) ? remotePath.left(slash) : QByteArray("/");
-    const QByteArray base = (slash >= 0) ? remotePath.mid(slash + 1) : remotePath;
+    QByteArray dir;
+    QByteArray base;
+    if(slash < 0) {
+        // Relative path without directory component: stage in current working directory, NEVER in "/".
+        base = remotePath;
+    }else if(slash == 0) {
+        dir = QByteArray("/");
+        base = remotePath.mid(1);
+    }else{
+        dir = remotePath.left(slash);
+        base = remotePath.mid(slash + 1);
+    }
     if(base.isEmpty() || base == "." || base == "..") {
         return QByteArray();
     }
@@ -337,8 +347,11 @@ inline QByteArray buildStagingTempPath(const QByteArray &remotePath,
     if(safeToken.isEmpty()) {
         safeToken = QUuid::createUuid().toString(QUuid::WithoutBraces).remove('-').left(12).toLatin1();
     }
-    return (dir == "/" ? QByteArray("/") : (dir + "/"))
-           + "." + base + ".fosterm-" + safeToken + ".part";
+    const QByteArray tempName = "." + base + ".fosterm-" + safeToken + ".part";
+    if(dir.isEmpty()) {
+        return tempName;
+    }
+    return (dir == "/" ? QByteArray("/") : (dir + "/")) + tempName;
 }
 
 inline SftpUploadOpenResult openUploadTarget(

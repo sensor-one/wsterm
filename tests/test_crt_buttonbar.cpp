@@ -176,37 +176,62 @@ int main(int argc, char **argv)
               "real CRT \\\\003 sends exact Ctrl+C byte");
 
         // 4.4: y\\pconfirm\\r (inline pause WITHOUT preceding CR!) -> [(0, "y"), (1000, "confirm\r")]
-        check(res.buttons[4].command == "y\\pconfirm" && res.buttons[4].appendEnter,
-              "real CRT mid-line \\\\p without CR kept as inline \\p");
-        auto s4 = CrtButtonBarParser::buildCommandSteps(res.buttons[4].command, res.buttons[4].appendEnter, res.buttons[4].parseEscapes);
+        check(res.buttons[4].command == "y\\pconfirm" && res.buttons[4].appendEnter && res.buttons[4].crtEscapes,
+              "real CRT mid-line \\\\p without CR kept as inline \\p with crtEscapes=true");
+        auto s4 = CrtButtonBarParser::buildCommandSteps(res.buttons[4].command, res.buttons[4].appendEnter, res.buttons[4].parseEscapes, res.buttons[4].crtEscapes);
         check(s4.size() == 2
               && s4[0].delayMs == 0 && s4[0].payload == QByteArray("y")
               && s4[1].delayMs == 1000 && s4[1].payload == QByteArray("confirm\r"),
               "inline \\p sends 'y' without spurious CR, waits 1s, then sends 'confirm\\r'");
 
         // 4.5: cmd\\r\\p\\r -> [(0, "cmd\r"), (1000, "\r")]
-        auto s5 = CrtButtonBarParser::buildCommandSteps(res.buttons[5].command, res.buttons[5].appendEnter, res.buttons[5].parseEscapes);
+        auto s5 = CrtButtonBarParser::buildCommandSteps(res.buttons[5].command, res.buttons[5].appendEnter, res.buttons[5].parseEscapes, res.buttons[5].crtEscapes);
         check(s5.size() == 2
               && s5[0].delayMs == 0 && s5[0].payload == QByteArray("cmd\r")
               && s5[1].delayMs == 1000 && s5[1].payload == QByteArray("\r"),
               "real CRT cmd\\\\r\\\\p\\\\r preserves Enter after 1s pause");
 
         // 4.6: cmd\\r\\r -> single step "cmd\r\r"
-        auto s6 = CrtButtonBarParser::buildCommandSteps(res.buttons[6].command, res.buttons[6].appendEnter, res.buttons[6].parseEscapes);
+        auto s6 = CrtButtonBarParser::buildCommandSteps(res.buttons[6].command, res.buttons[6].appendEnter, res.buttons[6].parseEscapes, res.buttons[6].crtEscapes);
         check(s6.size() == 1 && s6[0].delayMs == 0 && s6[0].payload == QByteArray("cmd\r\r"),
               "real CRT cmd\\\\r\\\\r sends two CRs");
 
         // 4.7: \\e[A\\b\\tfoo\\r\\n -> "\x1b[A\x08\tfoo\r"
-        auto s7 = CrtButtonBarParser::buildCommandSteps(res.buttons[7].command, res.buttons[7].appendEnter, res.buttons[7].parseEscapes);
+        auto s7 = CrtButtonBarParser::buildCommandSteps(res.buttons[7].command, res.buttons[7].appendEnter, res.buttons[7].parseEscapes, res.buttons[7].crtEscapes);
         check(s7.size() == 1 && s7[0].delayMs == 0 && s7[0].payload == QByteArray("\x1b[A\x08\tfoo\r"),
               "real CRT \\\\e, \\\\b, \\\\t, \\\\r\\\\n decoded accurately");
 
-        // 4.8: Manual CRT-style typing directly in Quick Command Bar (enable\r\p\ppass\r, appendEnter=false)
-        auto sManual = CrtButtonBarParser::buildCommandSteps(QStringLiteral("enable\\r\\p\\ppass\\r"), false, true);
+        // 4.8: Manual CRT-style typing with crtEscapes=true (enable\r\p\ppass\r, appendEnter=false)
+        auto sManual = CrtButtonBarParser::buildCommandSteps(QStringLiteral("enable\\r\\p\\ppass\\r"), false, true, true);
         check(sManual.size() == 2
               && sManual[0].delayMs == 0 && sManual[0].payload == QByteArray("enable\r")
               && sManual[1].delayMs == 2000 && sManual[1].payload == QByteArray("pass\r"),
-              "manual CRT-style \\r\\p\\p works natively in Quick Command Bar");
+              "manual CRT-style \\r\\p\\p works when crtEscapes=true");
+    }
+
+    // 5. Regression P1-2 & P2-2: Legacy quick command compatibility (no extra CR & no unintended \p/\b/octal)
+    {
+        // P1-2a: "pwd\n" with appendEnter=true must send "pwd\r" (NOT "pwd\r\r")
+        auto sTrailNl = CrtButtonBarParser::buildCommandSteps(QStringLiteral("pwd\n"), true, true, false);
+        check(sTrailNl.size() == 1 && sTrailNl[0].delayMs == 0 && sTrailNl[0].payload == QByteArray("pwd\r"),
+              "P1-2: trailing newline with appendEnter=true does NOT send duplicate CR");
+
+        // P1-2b: "pwd\n@delay 2" with appendEnter=false must send "pwd" WITHOUT CR
+        auto sTrailDelay = CrtButtonBarParser::buildCommandSteps(QStringLiteral("pwd\n@delay 2"), false, true, false);
+        check(sTrailDelay.size() == 1 && sTrailDelay[0].delayMs == 0 && sTrailDelay[0].payload == QByteArray("pwd"),
+              "P1-2: trailing @delay with appendEnter=false does NOT append unexpected CR");
+
+        // P2-2a: legacy command "type C:\projects\bin" (crtEscapes=false) preserves \p and \b literally
+        auto sWinPath = CrtButtonBarParser::buildCommandSteps(QStringLiteral("type C:\\projects\\bin"), true, true, false);
+        check(sWinPath.size() == 1 && sWinPath[0].delayMs == 0
+              && sWinPath[0].payload == QByteArray("type C:\\projects\\bin\r"),
+              "P2-2: legacy Windows path with \\p and \\b is NOT mangled when crtEscapes=false");
+
+        // P2-2b: legacy command "show \123" (crtEscapes=false) preserves \123 literally
+        auto sOctal = CrtButtonBarParser::buildCommandSteps(QStringLiteral("show \\123"), true, true, false);
+        check(sOctal.size() == 1 && sOctal[0].delayMs == 0
+              && sOctal[0].payload == QByteArray("show \\123\r"),
+              "P2-2: legacy \\123 is NOT converted to 'S' when crtEscapes=false");
     }
 
     std::printf("test_crt_buttonbar: %d passed, %d failed\n", g_pass, g_fail);

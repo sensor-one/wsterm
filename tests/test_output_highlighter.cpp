@@ -219,6 +219,28 @@ int main(int argc, char **argv)
               "Preceding CJK characters remain default color");
     }
 
+    // 6. Full 8-group IPv6, unspecified :: / ::/0, and all-letter hyphen MAC address
+    {
+        const QString s1 = QStringLiteral("full 2001:0db8:0000:0000:0000:ff00:0042:8329 any :: route ::/0 cpp std::string");
+        TermLine l1 = makeLine(s1);
+        hl.highlightLine(l1, true);
+        check(spanHasColor(l1, s1, QStringLiteral("2001:0db8:0000:0000:0000:ff00:0042:8329"), QColor("#C792EA")),
+              "Full 8-group IPv6 highlighted purple");
+        check(spanHasColor(l1, s1, QStringLiteral(" :: ").trimmed(), QColor("#C792EA")),
+              "Unspecified IPv6 :: highlighted purple");
+        check(spanHasColor(l1, s1, QStringLiteral("::/0"), QColor("#C792EA")),
+              "IPv6 default route ::/0 highlighted purple");
+        check(spanIsDefault(l1, s1, QStringLiteral("std::string")),
+              "C++ std::string remains default color even with :: rule");
+
+        // All-letter hyphen MAC on a line with NO digits and NO colons (tests precheck fix!)
+        const QString s2 = QStringLiteral("mac aa-bb-cc-dd-ee-ff ok");
+        TermLine l2 = makeLine(s2);
+        hl.highlightLine(l2, true);
+        check(spanHasColor(l2, s2, QStringLiteral("aa-bb-cc-dd-ee-ff"), QColor("#C792EA")),
+              "All-alpha hyphen MAC address highlighted purple without digits or colons");
+    }
+
     std::printf("test_output_highlighter: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

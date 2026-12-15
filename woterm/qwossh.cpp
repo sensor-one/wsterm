@@ -38,6 +38,7 @@
 #include <QMap>
 #include <QSet>
 #include <QTimer>
+#include <QElapsedTimer>
 
 #ifdef Q_OS_WIN
 #include <winsock2.h>
@@ -316,7 +317,7 @@ public:
     }
 
     void handleClose(int code) {
-        if(!m_closed.testAndSetOrdered(0, 1)) {
+        if(!m_closeState.testAndSetOrdered(ChannelRunning, ChannelClosing)) {
             return;
         }
         // qDebug() << "handleClose" << "ssh_channel_get_exit_status" << m_lastCommandExitStatus;
@@ -326,6 +327,7 @@ public:
             ssh_channel_free(m_channel);
             m_channel = nullptr;
         }
+        m_closeState.storeRelease(ChannelClosed);
         emit finishArrived(code);
     }
 
@@ -411,6 +413,7 @@ class QWoPowerSftp : public QWoSshFtp
     QByteArray m_uploadFinalRemote;
     QByteArray m_uploadTempRemote;
     int m_uploadPolicy;
+    uint32_t m_uploadPreserveMode;
     bool m_abort;
     // for list file next.
     QList<QByteArray> m_listFileNext;
@@ -433,6 +436,7 @@ public:
      , m_opAsync(eNone)
      , m_rfile(nullptr)
      , m_uploadPolicy(QWoSshFtp::TP_Override)
+     , m_uploadPreserveMode(0)
      , m_abort(false) {
 
     }
@@ -498,6 +502,10 @@ public:
     }
 
 private:
+    inline bool isAborted() const {
+        return m_abort || m_abortFlag.loadAcquire() != 0 || m_closeState.loadAcquire() != ChannelRunning;
+    }
+
     inline QByteArray canonicalizePath(const QByteArray& _path) {
         QByteArray path = _path;
         if(path.startsWith('~')) {
@@ -508,6 +516,15 @@ private:
             path = path.mid(1);
             path.insert(0, tmp);
             ssh_string_free_char(tmp);
+        }else if(!path.isEmpty() && !path.startsWith('/')) {
+            char *tmp = sftp_canonicalize_path(m_sftp, ".");
+            if(tmp != nullptr) {
+                QByteArray cwd(tmp);
+                ssh_string_free_char(tmp);
+                if(!cwd.isEmpty()) {
+                    path = (cwd == "/") ? ("/" + path) : (cwd + "/" + path);
+                }
+            }
         }
         return path;
     }
@@ -603,6 +620,10 @@ private:
 
     int sftpLastError(QVariantMap& dm) {
         int code = sftp_get_error(m_sftp);
+        if(!dm.value("errorString").toString().isEmpty()) {
+            // Preserve detailed error strings (e.g., rollback backup path or overwrite protection reason).
+            return code;
+        }
         switch (code) {
         case SSH_FX_FILE_ALREADY_EXISTS:
             dm.insert("errorString", tr("The file is already exist"));
@@ -1045,6 +1066,10 @@ private:
         if(m_uploadTempRemote.isEmpty() || m_uploadFinalRemote.isEmpty()) {
             return 0;
         }
+        if(m_uploadPreserveMode != 0 && m_uploadPolicy == QWoSshFtp::TP_Override) {
+            // Best-effort restore original file permissions (e.g. 0755) on the staged temp file before swap.
+            sftp_chmod(m_sftp, m_uploadTempRemote, m_uploadPreserveMode);
+        }
         SftpUploadPolicy::SftpStageOps ops;
         ops.statState = [this](const QByteArray &path) -> SftpUploadPolicy::SftpStatState {
             sftp_attributes attr = sftp_stat(m_sftp, path);
@@ -1101,11 +1126,13 @@ private:
 
     int runUpload(const QByteArray& local, const QByteArray& remote, int policy, const QVariantMap& user) {
         m_abort = false;
+        m_abortFlag.storeRelease(0);
         m_userData = user;
         m_errorString.clear();
         m_uploadFinalRemote.clear();
         m_uploadTempRemote.clear();
         m_uploadPolicy = policy;
+        m_uploadPreserveMode = 0;
         handleCommandStart(MT_FTP_UPLOAD, user);
         emit progress(MT_FTP_UPLOAD, 0, user);
         m_opAsync = eUpload;
@@ -1113,6 +1140,7 @@ private:
         if(code <= 0) {
             m_uploadFinalRemote.clear();
             m_uploadTempRemote.clear();
+            m_uploadPreserveMode = 0;
             m_opAsync = eNone;
             handleCommandFinish(MT_FTP_UPLOAD, reasonResult(code, m_userData));
         }
@@ -1167,8 +1195,15 @@ private:
                 sftp_mkdir(m_sftp, path.left(slashPos).toUtf8(), 0x1FF);
             }
         }else{
+            if(attr->type == SSH_FILEXFER_TYPE_DIRECTORY) {
+                sftp_attributes_free(attr);
+                m_lfile.close();
+                m_userData.insert("errorString", tr("Remote target is a directory; cannot overwrite a directory with a file."));
+                return -1;
+            }
             remoteExists = true;
             fileOffset = attr->size;
+            const uint32_t existingPerms = attr->permissions & 0777;
             sftp_attributes_free(attr);
             if(policy == QWoSshFtp::TP_CreateExclusive) {
                 m_lfile.close();
@@ -1176,6 +1211,7 @@ private:
                 return -1;
             }else if(policy == QWoSshFtp::TP_Override) {
                 fileOffset = 0;
+                m_uploadPreserveMode = existingPerms;
             }
         }
 
@@ -1187,9 +1223,10 @@ private:
                 ? SftpUploadPolicy::SftpUploadOpenMode::StagedCreateExclusive
                 : SftpUploadPolicy::SftpUploadOpenMode::StagedOverwrite);
         const QByteArray token = user.value("uploadToken").toString().toUtf8();
+        const uint32_t openPerms = (m_uploadPreserveMode != 0) ? m_uploadPreserveMode : 0600;
         const SftpUploadPolicy::SftpUploadOpenResult openRes = SftpUploadPolicy::openUploadTarget(
             remote, openMode, remoteExists, token,
-            [this](const QByteArray &path, SftpUploadPolicy::SftpOpenIntent intent) -> void * {
+            [this, openPerms](const QByteArray &path, SftpUploadPolicy::SftpOpenIntent intent) -> void * {
                 int flags = O_WRONLY | O_APPEND;
                 switch(intent) {
                 case SftpUploadPolicy::SftpOpenIntent::CreateTruncateStaging:
@@ -1202,7 +1239,7 @@ private:
                     flags = O_WRONLY | O_CREAT | O_APPEND;
                     break;
                 }
-                return sftp_open(m_sftp, path, flags, 0600);
+                return sftp_open(m_sftp, path, flags, openPerms);
             });
 
         if(openRes.handle == nullptr) {
@@ -1836,12 +1873,15 @@ private:
 
 
     virtual bool handleOpen(void *session){
-        if(m_abort || m_closed.loadAcquire() != 0) {
+        if(isAborted()) {
             return false;
         }
         ssh_session sshSess = ssh_session(session);
-        // Use a bounded short timeout during SFTP subsystem negotiation so network devices
-        // (e.g., Cisco/Huawei switches that reject or silently drop SFTP) cannot block the shared SSH thread.
+        // Cap the entire SFTP handshake (channel open + banner drain + sftp_init) to 4s total,
+        // and check the cross-thread atomic abort flag at every step so cancelling takes effect immediately.
+        static const qint64 kTotalOpenBudgetMs = 4000;
+        QElapsedTimer deadline;
+        deadline.start();
         long sftpInitTimeoutSec = 4;
         long normalTimeoutSec = 15;
         ssh_options_set(sshSess, SSH_OPTIONS_TIMEOUT, &sftpInitTimeoutSec);
@@ -1849,13 +1889,20 @@ private:
         sftp_session sftp = sftp_new(sshSess);
         if (sftp == nullptr) {
             ssh_options_set(sshSess, SSH_OPTIONS_TIMEOUT, &normalTimeoutSec);
-            QVariantMap errMeta;
-            errMeta.insert("sftpInitFailed", true);
-            handleError(tr("Error allocating SFTP session: %1").arg(ssh_get_error(sshSess)), errMeta);
+            if(!isAborted()) {
+                QVariantMap errMeta;
+                errMeta.insert("sftpInitFailed", true);
+                handleError(tr("Error allocating SFTP session: %1").arg(ssh_get_error(sshSess)), errMeta);
+            }
             return false;
         }
-        if(m_abort || m_closed.loadAcquire() != 0) {
+        if(isAborted() || deadline.elapsed() >= kTotalOpenBudgetMs) {
             ssh_options_set(sshSess, SSH_OPTIONS_TIMEOUT, &normalTimeoutSec);
+            if(!isAborted()) {
+                QVariantMap errMeta;
+                errMeta.insert("sftpInitFailed", true);
+                handleError(tr("SFTP initialization timed out."), errMeta);
+            }
             sftp_free(sftp);
             return false;
         }
@@ -1863,14 +1910,29 @@ private:
         do{
             char msg[128];
             n = ssh_channel_read_timeout(sftp->channel, msg, 128, 0, 100);
-        }while(n > 0 && !m_abort);
+        }while(n > 0 && !isAborted() && deadline.elapsed() < kTotalOpenBudgetMs);
         do{
             char msg[128];
             n = ssh_channel_read_timeout(sftp->channel, msg, 128, 1, 100);
-        }while(n > 0 && !m_abort);
-        if(m_abort || sftp_init(sftp) != SSH_OK) {
+        }while(n > 0 && !isAborted() && deadline.elapsed() < kTotalOpenBudgetMs);
+
+        if(isAborted() || deadline.elapsed() >= kTotalOpenBudgetMs) {
             ssh_options_set(sshSess, SSH_OPTIONS_TIMEOUT, &normalTimeoutSec);
-            if(!m_abort) {
+            if(!isAborted()) {
+                QVariantMap errMeta;
+                errMeta.insert("sftpInitFailed", true);
+                handleError(tr("SFTP initialization timed out."), errMeta);
+            }
+            sftp_free(sftp);
+            return false;
+        }
+        const qint64 remMs = kTotalOpenBudgetMs - deadline.elapsed();
+        long remSec = long(qMax<qint64>(1, (remMs + 999) / 1000));
+        ssh_options_set(sshSess, SSH_OPTIONS_TIMEOUT, &remSec);
+
+        if(sftp_init(sftp) != SSH_OK) {
+            ssh_options_set(sshSess, SSH_OPTIONS_TIMEOUT, &normalTimeoutSec);
+            if(!isAborted()) {
                 QVariantMap errMeta;
                 errMeta.insert("sftpInitFailed", true);
                 handleError(tr("Error initializing SFTP session: %1").arg(ssh_get_error(sshSess)), errMeta);
@@ -1885,10 +1947,11 @@ private:
     }
 
     virtual void handleClose(int code){
-        if(!m_closed.testAndSetOrdered(0, 1)) {
+        if(!m_closeState.testAndSetOrdered(ChannelRunning, ChannelClosing)) {
             return;
         }
         m_abort = true;
+        m_abortFlag.storeRelease(1);
         int err = m_sftp ? sftp_get_error(m_sftp) : -1;
         m_lastCommandExitStatus = err == SSH_FX_OK ? 0 : -1;
         m_opAsync = eNone;
@@ -1904,7 +1967,9 @@ private:
         m_channel = nullptr;
         m_uploadFinalRemote.clear();
         m_uploadTempRemote.clear();
+        m_uploadPreserveMode = 0;
         m_lfile.close();
+        m_closeState.storeRelease(ChannelClosed);
         emit finishArrived(code);
     }
 
@@ -1965,6 +2030,7 @@ private:
                 }
                 m_uploadFinalRemote.clear();
                 m_uploadTempRemote.clear();
+                m_uploadPreserveMode = 0;
                 if(n == 0 && m_percent < 100) {
                     m_percent = 100;
                     emit progress(MT_FTP_UPLOAD, 100, m_userData);
@@ -3010,7 +3076,8 @@ bool QWoSSHConnection::connectToProxy(int i, const QString &host, ushort port)
 QWoSshChannel::QWoSshChannel(QObject *parent)
     : QObject(parent)
     , m_lastCommandExitStatus(-1)
-    , m_closed(0)
+    , m_closeState(ChannelRunning)
+    , m_abortFlag(0)
 {
 }
 
@@ -3020,7 +3087,8 @@ QWoSshChannel::~QWoSshChannel()
 
 bool QWoSshChannel::start(const QString &host, int gid)
 {
-    m_closed.storeRelease(0);
+    m_closeState.storeRelease(ChannelRunning);
+    m_abortFlag.storeRelease(0);
     m_host = host;
     QWoSshFactory *factory = QWoSshFactory::instance();
     bool ct = false;
@@ -3045,7 +3113,8 @@ bool QWoSshChannel::start(const QString &host, int gid)
 
 bool QWoSshChannel::start(const HostInfo &hi, int gid)
 {
-    m_closed.storeRelease(0);
+    m_closeState.storeRelease(ChannelRunning);
+    m_abortFlag.storeRelease(0);
     m_host = hi.name;
     QWoSshFactory *factory = QWoSshFactory::instance();
     bool ct = false;
@@ -3086,7 +3155,9 @@ void QWoSshChannel::setInputResult(const QString &pass)
 
 bool QWoSshChannel::hasRunning()
 {
-    if(m_closed.loadAcquire() != 0) {
+    // Only consider the channel stopped once handleClose() has fully finished cleanup (ChannelClosed),
+    // never during ChannelClosing while the SSH worker thread may still be touching libssh handles/members.
+    if(m_closeState.loadAcquire() == ChannelClosed) {
         return false;
     }
     if(m_conn) {
@@ -3328,6 +3399,8 @@ void QWoSshFtp::listFile(const QString &path, const QVariantMap& user)
 
 void QWoSshFtp::abort()
 {
+    // Set atomic flag immediately on caller thread so an in-progress blocking handshake can abort right away.
+    m_abortFlag.storeRelease(1);
     if(m_conn) {
         m_conn->sftpAbort(this);
     }

@@ -918,6 +918,11 @@ bool QKxTermItem::appMode()
     return m_vte->appMode();
 }
 
+bool QKxTermItem::isAltScreen() const
+{
+    return m_vte && m_vte->isAltScreen();
+}
+
 bool QKxTermItem::mouseTrackingEnabled() const
 {
     if(m_vte == nullptr) {
@@ -2520,7 +2525,7 @@ void QKxTermItem::updateImage()
 {
     bool reverse;
     QList<TermLine> image = m_view->viewport(m_scrollValue, m_rows, m_columns, &reverse, m_selectMode);
-    if(m_outputHighlightEnabled && m_vte && !m_vte->appMode()) {
+    if(m_outputHighlightEnabled && m_vte && !m_vte->isAltScreen()) {
         const QColor effectiveBg = reverse
             ? (m_colorSchema ? m_colorSchema->foreground() : m_backgroundColor)
             : (m_colorSchema ? m_colorSchema->background() : m_backgroundColor);

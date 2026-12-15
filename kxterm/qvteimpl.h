@@ -60,6 +60,7 @@ public:
 
     QKxScreen *screen();
     bool appMode();
+    bool isAltScreen() const;
 
     void clearAll();
 

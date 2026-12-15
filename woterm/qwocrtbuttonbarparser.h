@@ -23,8 +23,14 @@ struct CrtParsedButton
     QString label;
     QString command;
     QString color;
-    bool appendEnter = true;
-    bool parseEscapes = true;
+    bool appendEnter;
+    bool parseEscapes;
+    bool crtEscapes;
+
+    CrtParsedButton()
+        : appendEnter(true)
+        , parseEscapes(true)
+        , crtEscapes(true) {}
 };
 
 struct CrtButtonBarParseResult
@@ -182,6 +188,9 @@ inline void convertCrtSendCommand(const QString &rawCmd, QString *outCommand, bo
     struct Token {
         TokType type;
         QString text;
+
+        Token(TokType t = TokText, const QString &s = QString())
+            : type(t), text(s) {}
     };
 
     QList<Token> tokens;
@@ -192,7 +201,7 @@ inline void convertCrtSendCommand(const QString &rawCmd, QString *outCommand, bo
         if(!tokens.isEmpty() && tokens.last().type == TokText) {
             tokens.last().text.append(s);
         }else{
-            tokens.append(Token{TokText, s});
+            tokens.append(Token(TokText, s));
         }
     };
 
@@ -213,16 +222,16 @@ inline void convertCrtSendCommand(const QString &rawCmd, QString *outCommand, bo
                 }else{
                     ++i;
                 }
-                tokens.append(Token{TokNewline, QString()});
+                tokens.append(Token(TokNewline, QString()));
                 continue;
             }
             if(next == QLatin1Char('n')) {
-                tokens.append(Token{TokNewline, QString()});
+                tokens.append(Token(TokNewline, QString()));
                 ++i;
                 continue;
             }
             if(next == QLatin1Char('p')) {
-                tokens.append(Token{TokPause, QString()});
+                tokens.append(Token(TokPause, QString()));
                 ++i;
                 continue;
             }
@@ -254,7 +263,7 @@ inline void convertCrtSendCommand(const QString &rawCmd, QString *outCommand, bo
                 int val = rawCmd.mid(i + 1, len).toInt(&ok, 8);
                 if(ok && val >= 0 && val <= 255) {
                     if(val == 13 || val == 10) {
-                        tokens.append(Token{TokNewline, QString()});
+                        tokens.append(Token(TokNewline, QString()));
                     }else if(val == 9) {
                         pushText(QStringLiteral("\\t"));
                     }else{
@@ -273,9 +282,30 @@ inline void convertCrtSendCommand(const QString &rawCmd, QString *outCommand, bo
     }
 
     bool appendEnter = false;
+    bool trailingEnterAfterPause = false;
+    int trailingConsecutiveEnters = 0;
     if(!tokens.isEmpty() && tokens.last().type == TokNewline) {
-        appendEnter = true;
-        tokens.removeLast();
+        int idx = tokens.size() - 1;
+        while(idx >= 0 && tokens.at(idx).type == TokNewline) {
+            ++trailingConsecutiveEnters;
+            --idx;
+        }
+        if(trailingConsecutiveEnters >= 2) {
+            // Multiple trailing Enters (e.g. cmd\r\r or \r\r): emit explicit \r escapes so exact CR count is preserved.
+            while(!tokens.isEmpty() && tokens.last().type == TokNewline) {
+                tokens.removeLast();
+            }
+            appendEnter = false;
+        }else{
+            tokens.removeLast();
+            if(!tokens.isEmpty() && tokens.last().type == TokPause) {
+                // e.g. cmd\r\p\r: emit explicit \r after @delay so buildCommandSteps sends CR after pause.
+                trailingEnterAfterPause = true;
+                appendEnter = false;
+            }else{
+                appendEnter = true;
+            }
+        }
     }
 
     QStringList lines;
@@ -301,8 +331,7 @@ inline void convertCrtSendCommand(const QString &rawCmd, QString *outCommand, bo
         }else if(tok.type == TokNewline) {
             if(pendingPauseSec > 0) {
                 flushPendingPause();
-                // The newline itself is an empty line after pause
-                lines.append(QString());
+                lines.append(QStringLiteral("\\r"));
             }else{
                 lines.append(currentLine);
                 currentLine.clear();
@@ -315,17 +344,31 @@ inline void convertCrtSendCommand(const QString &rawCmd, QString *outCommand, bo
         }
     }
     if(hasCurrentLine) {
+        if(trailingConsecutiveEnters >= 2) {
+            for(int k = 0; k < trailingConsecutiveEnters; ++k) {
+                currentLine.append(QStringLiteral("\\r"));
+            }
+        }
         lines.append(currentLine);
+    }else if(trailingConsecutiveEnters >= 2) {
+        flushPendingPause();
+        QString enters;
+        for(int k = 0; k < trailingConsecutiveEnters; ++k) {
+            enters.append(QStringLiteral("\\r"));
+        }
+        lines.append(enters);
     }
     if(pendingPauseSec > 0) {
+        if(!lines.isEmpty() && !trailingEnterAfterPause && !appendEnter) {
+            // Command ended with \r\p (newline before trailing pause, no final Enter): make the CR before @delay explicit.
+            if(!lines.last().endsWith(QStringLiteral("\\r"))) {
+                lines.last().append(QStringLiteral("\\r"));
+            }
+        }
         lines.append(QStringLiteral("@delay %1").arg(pendingPauseSec));
     }
-    if(appendEnter && !tokens.isEmpty()
-       && (tokens.last().type == TokNewline || tokens.last().type == TokPause)) {
-        // Preserve trailing Enter that occurs after an earlier newline (\r\r) or after a pause (\r\p\r).
-        if(!hasCurrentLine) {
-            lines.append(QString());
-        }
+    if(trailingEnterAfterPause) {
+        lines.append(QStringLiteral("\\r"));
     }
 
     if(outCommand) {
@@ -470,8 +513,11 @@ inline CrtButtonBarParseResult parseFile(const QString &filePath)
 
 struct ParsedCommandStep
 {
-    int delayMs = 0;
+    int delayMs;
     QByteArray payload;
+
+    ParsedCommandStep(int ms = 0, const QByteArray &data = QByteArray())
+        : delayMs(ms), payload(data) {}
 };
 
 namespace Detail {
@@ -529,16 +575,18 @@ inline bool matchInlineDelayPrefix(const QString &line, int *outMs, QString *out
 struct EscapedLineSegments
 {
     QList<ParsedCommandStep> segments;
-    int trailingDelayMs = 0;
+    int trailingDelayMs;
+
+    EscapedLineSegments() : trailingDelayMs(0) {}
 };
 
-inline EscapedLineSegments parseLineSegments(const QString &line, bool parseEscapes)
+inline EscapedLineSegments parseLineSegments(const QString &line, bool parseEscapes, bool crtEscapes)
 {
     EscapedLineSegments res;
     if(!parseEscapes) {
         QByteArray bytes = line.toUtf8();
         if(!bytes.isEmpty()) {
-            res.segments.append(ParsedCommandStep{0, bytes});
+            res.segments.append(ParsedCommandStep(0, bytes));
         }
         return res;
     }
@@ -558,9 +606,9 @@ inline EscapedLineSegments parseLineSegments(const QString &line, bool parseEsca
                 ++i;
                 continue;
             }
-            if(next == 'p') {
+            if(crtEscapes && next == 'p') {
                 if(!cur.isEmpty()) {
-                    res.segments.append(ParsedCommandStep{pendingDelayMs, cur});
+                    res.segments.append(ParsedCommandStep(pendingDelayMs, cur));
                     cur.clear();
                     pendingDelayMs = 0;
                 }
@@ -592,7 +640,7 @@ inline EscapedLineSegments parseLineSegments(const QString &line, bool parseEsca
                 ++i;
                 continue;
             }
-            if(next == 'b') {
+            if(crtEscapes && next == 'b') {
                 cur.append('\x08');
                 ++i;
                 continue;
@@ -606,7 +654,7 @@ inline EscapedLineSegments parseLineSegments(const QString &line, bool parseEsca
                     continue;
                 }
             }
-            if(next >= '0' && next <= '7') {
+            if(crtEscapes && next >= '0' && next <= '7') {
                 int len = 1;
                 if(i + 2 < n && utf8.at(i + 2) >= '0' && utf8.at(i + 2) <= '7') {
                     len = 2;
@@ -627,7 +675,7 @@ inline EscapedLineSegments parseLineSegments(const QString &line, bool parseEsca
     }
 
     if(!cur.isEmpty()) {
-        res.segments.append(ParsedCommandStep{pendingDelayMs, cur});
+        res.segments.append(ParsedCommandStep(pendingDelayMs, cur));
         pendingDelayMs = 0;
     }
     res.trailingDelayMs = pendingDelayMs;
@@ -638,13 +686,51 @@ inline EscapedLineSegments parseLineSegments(const QString &line, bool parseEsca
 
 inline QList<ParsedCommandStep> buildCommandSteps(const QString &command,
                                                   bool appendEnter,
-                                                  bool parseEscapes)
+                                                  bool parseEscapes,
+                                                  bool crtEscapes = false)
 {
     QList<ParsedCommandStep> steps;
     QString normalized = command;
     normalized.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
     normalized.replace(QLatin1Char('\r'), QLatin1Char('\n'));
     const QStringList lines = normalized.split(QLatin1Char('\n'));
+
+    // Collect actual command lines separately from @delay directives so trailing @delay lines
+    // never cause an earlier command line to send an unwanted Enter when appendEnter is false.
+    struct PendingCmdLine
+    {
+        int delayMs;
+        QString text;
+
+        PendingCmdLine(int ms = 0, const QString &t = QString())
+            : delayMs(ms), text(t) {}
+    };
+    QList<PendingCmdLine> cmdLines;
+    int pendingDelayMs = 0;
+    for(int i = 0; i < lines.size(); ++i) {
+        const QString &rawLine = lines.at(i);
+        int ms = 0;
+        if(Detail::matchStandaloneDelayLine(rawLine, &ms)) {
+            pendingDelayMs += ms;
+            continue;
+        }
+        QString rem;
+        if(Detail::matchInlineDelayPrefix(rawLine, &ms, &rem)) {
+            pendingDelayMs += ms;
+            cmdLines.append(PendingCmdLine(pendingDelayMs, rem));
+            pendingDelayMs = 0;
+            continue;
+        }
+        cmdLines.append(PendingCmdLine(pendingDelayMs, rawLine));
+        pendingDelayMs = 0;
+    }
+
+    // Preserve legacy behavior: when command ends with a trailing newline ("pwd\n") and appendEnter is on,
+    // do not append a second redundant Enter.
+    if(appendEnter && cmdLines.size() > 1
+       && cmdLines.last().text.isEmpty() && cmdLines.last().delayMs == 0) {
+        cmdLines.removeLast();
+    }
 
     auto appendStep = [&](int delayMs, const QByteArray &payload) {
         if(payload.isEmpty()) {
@@ -653,34 +739,23 @@ inline QList<ParsedCommandStep> buildCommandSteps(const QString &command,
         if(delayMs == 0 && !steps.isEmpty()) {
             steps.last().payload.append(payload);
         }else{
-            steps.append(ParsedCommandStep{delayMs, payload});
+            steps.append(ParsedCommandStep(delayMs, payload));
         }
     };
 
-    int pendingDelayMs = 0;
-    for(int i = 0; i < lines.size(); ++i) {
-        const QString &rawLine = lines.at(i);
-        const bool isLastLine = (i == lines.size() - 1);
-        const bool needCr = !isLastLine || appendEnter;
+    int carryDelayMs = 0;
+    for(int i = 0; i < cmdLines.size(); ++i) {
+        const PendingCmdLine &pl = cmdLines.at(i);
+        const bool isLast = (i == cmdLines.size() - 1);
+        const bool needCr = !isLast || appendEnter;
+        carryDelayMs += pl.delayMs;
 
-        int ms = 0;
-        if(Detail::matchStandaloneDelayLine(rawLine, &ms)) {
-            pendingDelayMs += ms;
-            continue;
-        }
-        QString effectiveLine = rawLine;
-        QString rem;
-        if(Detail::matchInlineDelayPrefix(rawLine, &ms, &rem)) {
-            pendingDelayMs += ms;
-            effectiveLine = rem;
-        }
-
-        const Detail::EscapedLineSegments parsed = Detail::parseLineSegments(effectiveLine, parseEscapes);
+        const Detail::EscapedLineSegments parsed = Detail::parseLineSegments(pl.text, parseEscapes, crtEscapes);
         if(parsed.segments.isEmpty()) {
-            pendingDelayMs += parsed.trailingDelayMs;
+            carryDelayMs += parsed.trailingDelayMs;
             if(needCr) {
-                appendStep(pendingDelayMs, QByteArray("\r"));
-                pendingDelayMs = 0;
+                appendStep(carryDelayMs, QByteArray("\r"));
+                carryDelayMs = 0;
             }
             continue;
         }
@@ -688,9 +763,9 @@ inline QList<ParsedCommandStep> buildCommandSteps(const QString &command,
         for(int s = 0; s < parsed.segments.size(); ++s) {
             const ParsedCommandStep &seg = parsed.segments.at(s);
             const bool isLastSeg = (s == parsed.segments.size() - 1);
-            int d = (s == 0) ? (pendingDelayMs + seg.delayMs) : seg.delayMs;
+            int d = (s == 0) ? (carryDelayMs + seg.delayMs) : seg.delayMs;
             if(s == 0) {
-                pendingDelayMs = 0;
+                carryDelayMs = 0;
             }
             QByteArray payload = seg.payload;
             if(isLastSeg && parsed.trailingDelayMs == 0 && needCr && !payload.endsWith('\r')) {
@@ -700,10 +775,10 @@ inline QList<ParsedCommandStep> buildCommandSteps(const QString &command,
         }
 
         if(parsed.trailingDelayMs > 0) {
-            pendingDelayMs += parsed.trailingDelayMs;
+            carryDelayMs += parsed.trailingDelayMs;
             if(needCr) {
-                appendStep(pendingDelayMs, QByteArray("\r"));
-                pendingDelayMs = 0;
+                appendStep(carryDelayMs, QByteArray("\r"));
+                carryDelayMs = 0;
             }
         }
     }

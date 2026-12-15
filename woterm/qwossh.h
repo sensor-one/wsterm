@@ -124,11 +124,19 @@ public:
     virtual void stop();
     void setInputResult(const QString& pass);
     bool hasRunning();
+    enum ChannelState {
+        ChannelRunning = 0,
+        ChannelClosing = 1,
+        ChannelClosed = 2
+    };
     inline QString targetHost() const {
         return m_host;
     }
     inline bool isClosed() const {
-        return m_closed.loadAcquire() != 0;
+        return m_closeState.loadAcquire() == ChannelClosed;
+    }
+    inline ChannelState closeState() const {
+        return static_cast<ChannelState>(m_closeState.loadAcquire());
     }
     // last command exit code.
     // usefull for powshell command mode.
@@ -155,7 +163,8 @@ protected:
     QPointer<QWoSSHConnection> m_conn;
     int m_lastCommandExitStatus;
     QString m_host;
-    QAtomicInt m_closed;
+    QAtomicInt m_closeState;
+    QAtomicInt m_abortFlag;
 };
 
 class QWoSshShell : public QWoSshChannel

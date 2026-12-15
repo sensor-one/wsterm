@@ -66,6 +66,7 @@ QVariantMap QuickCommandItem::toVariantMap() const
     m.insert("appendEnter", appendEnter);
     m.insert("sendToAllPanes", sendToAllPanes);
     m.insert("parseEscapes", parseEscapes);
+    m.insert("crtEscapes", crtEscapes);
     return m;
 }
 
@@ -86,6 +87,7 @@ QuickCommandItem QuickCommandItem::fromVariantMap(const QVariantMap &m)
     it.appendEnter = m.value("appendEnter", true).toBool();
     it.sendToAllPanes = m.value("sendToAllPanes", false).toBool();
     it.parseEscapes = m.value("parseEscapes", true).toBool();
+    it.crtEscapes = m.value("crtEscapes", false).toBool();
     return it;
 }
 
@@ -103,7 +105,7 @@ QList<QuickCommandStep> QWoQuickCommandBar::buildSteps(const QuickCommandItem &i
 {
     QList<QuickCommandStep> steps;
     const QList<CrtButtonBarParser::ParsedCommandStep> parsed =
-        CrtButtonBarParser::buildCommandSteps(item.command, item.appendEnter, item.parseEscapes);
+        CrtButtonBarParser::buildCommandSteps(item.command, item.appendEnter, item.parseEscapes, item.crtEscapes);
     steps.reserve(parsed.size());
     for(const CrtButtonBarParser::ParsedCommandStep &st : parsed) {
         steps.append(QuickCommandStep(st.delayMs, st.payload));
@@ -866,12 +868,17 @@ bool QWoQuickCommandBar::showEditDialog(QuickCommandItem *item, bool isNew)
     chkEnter->setChecked(item->appendEnter);
     QCheckBox *chkAll = new QCheckBox(tr("Send to all split panes in active tab"), &dlg);
     chkAll->setChecked(item->sendToAllPanes);
-    QCheckBox *chkEsc = new QCheckBox(tr("Parse escape sequences (\\r, \\n, \\p, \\t, \\x03)"), &dlg);
+    QCheckBox *chkEsc = new QCheckBox(tr("Parse escape sequences (\\r, \\n, \\t, \\x03)"), &dlg);
     chkEsc->setChecked(item->parseEscapes);
+    QCheckBox *chkCrtEsc = new QCheckBox(tr("SecureCRT escape extensions (\\p 1s pause, \\b, octal \\003)"), &dlg);
+    chkCrtEsc->setChecked(item->crtEscapes);
+    chkCrtEsc->setEnabled(item->parseEscapes);
+    QObject::connect(chkEsc, &QCheckBox::toggled, chkCrtEsc, &QCheckBox::setEnabled);
 
     vlay->addWidget(chkEnter);
     vlay->addWidget(chkAll);
     vlay->addWidget(chkEsc);
+    vlay->addWidget(chkCrtEsc);
 
     QDialogButtonBox *box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     vlay->addWidget(box);
@@ -901,6 +908,7 @@ bool QWoQuickCommandBar::showEditDialog(QuickCommandItem *item, bool isNew)
     item->appendEnter = chkEnter->isChecked();
     item->sendToAllPanes = chkAll->isChecked();
     item->parseEscapes = chkEsc->isChecked();
+    item->crtEscapes = chkCrtEsc->isChecked();
     return true;
 }
 
@@ -1245,6 +1253,7 @@ bool QWoQuickCommandBar::importFromCrtButtonBar(QWidget *parent)
         it.appendEnter = b.appendEnter;
         it.sendToAllPanes = false;
         it.parseEscapes = b.parseEscapes;
+        it.crtEscapes = b.crtEscapes;
 
         const QString key = makeDedupKey(it);
         if(!replaceAll && seenKeys.contains(key)) {

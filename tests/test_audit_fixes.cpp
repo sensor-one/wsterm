@@ -122,6 +122,21 @@ int main(int argc, char **argv)
               "OSC 99 cumulative title+body size strictly capped at 64 KB");
     }
 
+    // 3. Regression P2-4: DECCKM (ESC[?1h) on main screen must NOT disable output highlighting;
+    //    only true alt-screen (ESC[?1049h) disables highlighting.
+    {
+        QKxTermItem term;
+        term.resize(800, 300);
+        term.setOutputHighlightEnabled(true);
+        term.parse("\033[?1hERROR on main screen with DECCKM\r\n");
+        check(term.appMode(), "DECCKM sets appMode()");
+        check(!term.isAltScreen(), "DECCKM does NOT set isAltScreen()");
+        term.parse("\033[?1049h");
+        check(term.isAltScreen(), "ESC[?1049h enters alt-screen");
+        term.parse("\033[?1049l");
+        check(!term.isAltScreen(), "ESC[?1049l leaves alt-screen");
+    }
+
     std::printf("test_audit_fixes: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

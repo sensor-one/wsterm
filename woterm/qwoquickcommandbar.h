@@ -39,12 +39,14 @@ struct QuickCommandItem {
     bool appendEnter;
     bool sendToAllPanes;
     bool parseEscapes;
+    bool crtEscapes;
 
     QuickCommandItem()
         : group(QStringLiteral("Default"))
         , appendEnter(true)
         , sendToAllPanes(false)
         , parseEscapes(true)
+        , crtEscapes(false)
     {}
 
     QVariantMap toVariantMap() const;

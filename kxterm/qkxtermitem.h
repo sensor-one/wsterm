@@ -207,6 +207,7 @@ public:
     void cleanAll();
 
     bool appMode();
+    bool isAltScreen() const;
     bool mouseTrackingEnabled() const;
     QString plainText(const QPoint& start, const QPoint& end);
 

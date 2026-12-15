@@ -951,6 +951,11 @@ bool QVteImpl::appMode()
     return (_states & (TF_DECCKM | TF_SCREEN)) != 0;
 }
 
+bool QVteImpl::isAltScreen() const
+{
+    return (m_screen == m_appScreen);
+}
+
 void QVteImpl::clearAll()
 {
     m_cmdScreen->clearAll();

@@ -6461,6 +6461,14 @@ Click to stop or open log.</source>
         <source>Invalid remote upload path.</source>
         <translation>无效的远程上传路径。</translation>
     </message>
+    <message>
+        <source>Remote target is a directory; cannot overwrite a directory with a file.</source>
+        <translation>远程目标是目录，不能用文件覆盖目录。</translation>
+    </message>
+    <message>
+        <source>SFTP initialization timed out.</source>
+        <translation>SFTP 初始化超时。</translation>
+    </message>
 </context>
 <context>
     <name>QWoPtyTermWidget</name>
@@ -6775,8 +6783,12 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
     </message>
     <message>
         <location filename="../../woterm/qwoquickcommandbar.cpp" line="780"/>
-        <source>Parse escape sequences (\r, \n, \p, \t, \x03)</source>
-        <translation>解析转义字符 (\r, \n, \p, \t, \x03)</translation>
+        <source>Parse escape sequences (\r, \n, \t, \x03)</source>
+        <translation>解析转义字符 (\r, \n, \t, \x03)</translation>
+    </message>
+    <message>
+        <source>SecureCRT escape extensions (\p 1s pause, \b, octal \003)</source>
+        <translation>SecureCRT 扩展转义（\p 延时 1 秒、\b 退格、八进制 \003）</translation>
     </message>
     <message>
         <location filename="../../woterm/qwoquickcommandbar.cpp" line="792"/>

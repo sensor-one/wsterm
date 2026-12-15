@@ -186,7 +186,7 @@ static bool ensureServersSchema(SQLite::Database& db) {
         schemaVer = 0;
     }
     const bool hasLegacyPath = cols.contains(QStringLiteral("path"));
-    if(needMigrate || schemaVer < 1) {
+    if(needMigrate || schemaVer < 2) {
         SQLite::Transaction txn(db);
         bool addedGroupName = false;
         for(size_t i = 0; i < sizeof(required) / sizeof(required[0]); ++i) {
@@ -200,9 +200,9 @@ static bool ensureServersSchema(SQLite::Database& db) {
         bool markMigrated = true;
         if(addedGroupName && hasLegacyPath) {
             db.exec("UPDATE servers SET groupName=CASE WHEN path IS NOT NULL AND path!='' THEN path ELSE 'Default' END");
-        }else if(!addedGroupName && schemaVer < 1 && hasLegacyPath) {
-            // One-time recovery for DBs that passed through an earlier version where ADD COLUMN ... DEFAULT 'Default'
-            // caused legacy path values not to be copied. Exclude soft-deleted rows (delFlag!=0).
+        }else if(!addedGroupName && schemaVer < 2 && hasLegacyPath) {
+            // Recovery for DBs that passed through an earlier version where ADD COLUMN ... DEFAULT 'Default'
+            // (or an earlier user_version=1 migration) left legacy path values uncopied. Exclude delFlag!=0.
             int customGroups = 0;
             int legacyPaths = 0;
             int unrecoveredLegacy = 0;
@@ -220,12 +220,12 @@ static bool ensureServersSchema(SQLite::Database& db) {
                 db.exec("UPDATE servers SET groupName=path WHERE delFlag=0 AND (groupName IS NULL OR groupName='' OR groupName='Default') AND path IS NOT NULL AND path!=''");
             }else if(customGroups > 0 && unrecoveredLegacy > 0) {
                 // Mixed database: do not silently overwrite rows that may have been moved manually,
-                // and leave user_version < 1 so optional user-triggered recovery remains available.
+                // and leave user_version < 2 so optional user-triggered recovery remains available.
                 markMigrated = false;
             }
         }
-        if(schemaVer < 1 && markMigrated) {
-            db.exec("PRAGMA user_version = 1");
+        if(schemaVer < 2 && markMigrated) {
+            db.exec("PRAGMA user_version = 2");
         }
         txn.commit();
     }
@@ -874,7 +874,7 @@ int QWoSshConf::recoverableLegacyGroupCount()
             return 0;
         }
         int schemaVer = db.execAndGet("PRAGMA user_version").getInt();
-        if(schemaVer >= 1) {
+        if(schemaVer >= 2) {
             return 0;
         }
         bool hasPath = false;
@@ -909,7 +909,7 @@ int QWoSshConf::recoverLegacyGroupsFromPath()
         SQLite::Transaction txn(db);
         updated = db.exec(
             "UPDATE servers SET groupName=path WHERE delFlag=0 AND (groupName IS NULL OR groupName='' OR groupName='Default') AND path IS NOT NULL AND path!='' AND path!='Default'");
-        db.exec("PRAGMA user_version = 1");
+        db.exec("PRAGMA user_version = 2");
         txn.commit();
     } catch (std::exception &e) {
         qWarning() << "QWoSshConf::recoverLegacyGroupsFromPath failed:" << e.what();

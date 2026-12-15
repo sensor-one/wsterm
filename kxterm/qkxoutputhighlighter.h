@@ -24,12 +24,13 @@ class QTERM_EXPORT QKxOutputHighlighter
 {
 public:
     enum PrecheckFlag {
-        PF_None         = 0,
-        PF_Digit        = (1 << 0),
-        PF_Slash        = (1 << 1),
-        PF_Colon        = (1 << 2),
-        PF_UrlProto     = (1 << 3),
-        PF_DigitOrColon = (1 << 4)
+        PF_None                = 0,
+        PF_Digit               = (1 << 0),
+        PF_Slash               = (1 << 1),
+        PF_Colon               = (1 << 2),
+        PF_UrlProto            = (1 << 3),
+        PF_DigitOrColon        = (1 << 4),
+        PF_DigitOrColonOrDash  = (1 << 5)
     };
 
     struct Rule {

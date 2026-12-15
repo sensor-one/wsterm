@@ -507,6 +507,12 @@ int main(int argc, char **argv)
         check(finStatErr.code == -3 && finStatErr.status == SftpUploadPolicy::SftpStageFinalizeStatus::StatFailed,
               "TP_CreateExclusive finalize aborts on stat error instead of risking overwrite");
         check(fsExcl.isEmpty(), "TP_CreateExclusive cleans up temp file on stat error");
+
+        // 14e. Relative path staging MUST stay in relative directory, NEVER root "/"
+        check(SftpUploadPolicy::buildStagingTempPath("foo.txt", "abc123") == ".foo.txt.fosterm-abc123.part",
+              "relative filename stages in current dir, not root /");
+        check(SftpUploadPolicy::buildStagingTempPath("sub/dir/foo.txt", "abc123") == "sub/dir/.foo.txt.fosterm-abc123.part",
+              "relative nested path stages in same relative subdir");
     }
 
     std::printf("test_sftp_upload: %d passed, %d failed\n", g_pass, g_fail);

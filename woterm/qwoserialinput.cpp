@@ -419,13 +419,21 @@ void QWoSerialInput::selectPort(const QString &portName)
     if(matchIdx < 0) {
         m_pinnedMissingPort = target;
         items.append(target);
-        model->setStringList(items);
-        matchIdx = items.size() - 1;
+        {
+            // Block QComboBox signals while updating the model so setStringList() does not transiently
+            // emit currentTextChanged("TCPServer") and clear m_pinnedMissingPort.
+            QSignalBlocker blocker(ui->comx);
+            model->setStringList(items);
+            matchIdx = items.size() - 1;
+            ui->comx->setCurrentIndex(matchIdx);
+        }
         QTimer::singleShot(0, this, [this, target]() {
             QKxMessageBox::warning(this, tr("Serial Port"), tr("Serial port %1 is not currently detected.").arg(target));
         });
+    }else{
+        QSignalBlocker blocker(ui->comx);
+        ui->comx->setCurrentIndex(matchIdx);
     }
-    ui->comx->setCurrentIndex(matchIdx);
     onSerialPortCurrentTextChanged(ui->comx->currentText());
 }
 

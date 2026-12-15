@@ -79,17 +79,20 @@ QVector<QKxOutputHighlighter::Rule> QKxOutputHighlighter::buildDefaultRules()
         PF_Digit));
 
     // 3. MAC addresses & IPv4/IPv6 (evaluated before standalone HH:MM:SS and Unix paths)
+    //    Covers: colon/hyphen MAC (incl. all-alpha aa-bb-cc-dd-ee-ff), IPv4 (+CIDR/:port),
+    //    full 8-group IPv6, compressed IPv6 (with ::), and standalone unspecified "::" (with optional CIDR).
     rules.append(Rule(
         makeRe(QStringLiteral(
-            "(?<![:\\da-fA-F])(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}(?![:\\da-fA-F])"
+            "(?<![:\\da-fA-F-])(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}(?![:\\da-fA-F-])"
             "|\\b(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)(?:(?:/\\d{1,2})|(?::\\d{1,5}))?\\b"
+            "|(?<![A-Za-z0-9_:])(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}(?:/\\d{1,3})?(?![A-Za-z0-9_:])"
             "|(?<![A-Za-z0-9_:])(?:[0-9a-fA-F]{1,4}:){1,7}:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?(?:/\\d{1,3})?(?![A-Za-z0-9_:])"
-            "|(?<![A-Za-z0-9_:])::(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)(?:/\\d{1,3})?(?![A-Za-z0-9_:])"),
+            "|(?<![A-Za-z0-9_:])::(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?(?:/\\d{1,3})?(?![A-Za-z0-9_:])"),
             false),
         QColor(QStringLiteral("#C792EA")),
         QColor(QStringLiteral("#8250DF")),
         false,
-        PF_DigitOrColon));
+        PF_DigitOrColonOrDash));
 
     // 4. Standalone timestamps HH:MM:SS(.fractional)
     rules.append(Rule(
@@ -168,6 +171,7 @@ void QKxOutputHighlighter::highlightLine(TermLine &line, bool darkBackground) co
     bool hasDigit = false;
     bool hasSlash = false;
     bool hasColon = false;
+    bool hasDash = false;
     int lastNonSpaceLen = 0;
 
     for(int cellIdx = 0; cellIdx < line.cs.size(); ++cellIdx) {
@@ -198,6 +202,8 @@ void QKxOutputHighlighter::highlightLine(TermLine &line, bool darkBackground) co
                     hasSlash = true;
                 }else if(ch == QLatin1Char(':')) {
                     hasColon = true;
+                }else if(ch == QLatin1Char('-')) {
+                    hasDash = true;
                 }
             }
         }
@@ -228,6 +234,9 @@ void QKxOutputHighlighter::highlightLine(TermLine &line, bool darkBackground) co
             continue;
         }
         if((rule.precheck & PF_DigitOrColon) && !hasDigit && !hasColon) {
+            continue;
+        }
+        if((rule.precheck & PF_DigitOrColonOrDash) && !hasDigit && !hasColon && !hasDash) {
             continue;
         }
 
