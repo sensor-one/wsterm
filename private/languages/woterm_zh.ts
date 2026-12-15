@@ -5624,12 +5624,36 @@ Please input password to activate it.</source>
         <translation>已广播命令到 %1 个终端</translation>
     </message>
     <message>
+        <source>Broadcast command to %1 terminal(s) (%2 disconnected/skipped)</source>
+        <translation>已广播命令到 %1 个终端（%2 个未连接已跳过）</translation>
+    </message>
+    <message>
+        <source>No connected terminal to receive command (%1 disconnected/skipped)</source>
+        <translation>没有已连接的终端可接收命令（%1 个未连接已跳过）</translation>
+    </message>
+    <message>
         <source>No open terminal to receive command</source>
         <translation>当前没有已打开的终端可接收命令</translation>
     </message>
     <message>
         <source>No active terminal to receive command</source>
         <translation>当前标签页没有活动终端可接收命令</translation>
+    </message>
+    <message>
+        <source>Cannot determine active pane in current tab; click a terminal pane first.</source>
+        <translation>无法确定当前标签页的活动分屏，请先点击要发送的目标终端。</translation>
+    </message>
+    <message>
+        <source>No connected pane in current tab (%1 disconnected/skipped)</source>
+        <translation>当前标签页没有已连接的分屏（%1 个未连接已跳过）</translation>
+    </message>
+    <message>
+        <source>Current terminal is not connected; command was not sent</source>
+        <translation>当前终端未连接，命令未发送</translation>
+    </message>
+    <message>
+        <source>Sent command to %1 pane(s) (%2 disconnected/skipped)</source>
+        <translation>已发送命令到 %1 个分屏（%2 个未连接已跳过）</translation>
     </message>
     <message>
         <source>Sent command to %1 panes in current tab</source>

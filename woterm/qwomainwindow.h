@@ -130,7 +130,7 @@ private slots:
     void onRunNextQuickCommandStep(quint64 token);
     void onToggleQuickCommandBar(bool visible);
     void onToggleCommandInput(bool visible);
-    void onSendCommandInput(const QByteArray& payload, int targetMode);
+    void onSendCommandInput(const QString& text, int targetMode, int *outSentCount = nullptr);
 
     void onPlaybookButtonClicked();
     void onPlaybookAssistButtonClicked(QToolButton* btn);

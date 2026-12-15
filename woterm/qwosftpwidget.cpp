@@ -80,6 +80,7 @@ QWoSftpWidget::QWoSftpWidget(const QString &target, int gid, bool assist, QWidge
     , m_bexit(false)
     , m_bAssist(assist)
     , m_initFailed(false)
+    , m_passInputPending(false)
     , m_uploadCheckSeq(0)
 {
     setAttribute(Qt::WA_StyledBackground, true);
@@ -240,6 +241,7 @@ QWoSftpWidget::QWoSftpWidget(const QString &target, int gid, bool assist, QWidge
 QWoSftpWidget::~QWoSftpWidget()
 {
     m_bexit = true;
+    m_passInputPending = false;
     if(m_passInput) {
         m_passInput->hide();
         m_passInput->deleteLater();
@@ -323,6 +325,10 @@ bool QWoSftpWidget::canTransfer()
 void QWoSftpWidget::release()
 {
     m_pendingUploads.clear();
+    m_passInputPending = false;
+    if(m_passInput) {
+        m_passInput->hide();
+    }
     if(m_sftp) {
         m_sftp->abort();
         QWoSshFactory::instance()->release(m_sftp);
@@ -355,19 +361,47 @@ void QWoSftpWidget::onConnectionFinished(bool ok)
 
 void QWoSftpWidget::showPasswordInput(const QString &title, const QString &prompt, bool echo)
 {
+    if(m_bexit) {
+        return;
+    }
     if(m_passInput == nullptr) {
         QWidget *hostParent = (m_bAssist && window() != nullptr) ? window() : this;
         m_passInput = new QWoPasswordInput(hostParent);
         QObject::connect(m_passInput, SIGNAL(result(QString,bool)), this, SLOT(onPasswordInputResult(QString,bool)));
     }
-    if(m_passInput->isVisible()) {
+    if(m_passInputPending && m_passInput->isVisible()) {
         return;
     }
+    m_passInputPending = true;
     m_passInput->reset(title, prompt, echo);
     m_passInput->adjustSize();
-    m_passInput->showNormal();
-    m_passInput->raise();
-    QTimer::singleShot(0, this, SLOT(onAdjustPosition()));
+    // Bind visibility to the owning SFTP panel so background sessions never steal focus
+    // or overlap the active session's UI; showEvent() will restore it when returning to this session.
+    if(isVisible()) {
+        m_passInput->showNormal();
+        m_passInput->raise();
+        QTimer::singleShot(0, this, SLOT(onAdjustPosition()));
+    }else{
+        m_passInput->hide();
+    }
+}
+
+void QWoSftpWidget::showEvent(QShowEvent *ev)
+{
+    QWidget::showEvent(ev);
+    if(m_passInputPending && m_passInput && !m_bexit) {
+        m_passInput->showNormal();
+        m_passInput->raise();
+        QTimer::singleShot(0, this, SLOT(onAdjustPosition()));
+    }
+}
+
+void QWoSftpWidget::hideEvent(QHideEvent *ev)
+{
+    QWidget::hideEvent(ev);
+    if(m_passInput && m_passInput->isVisible()) {
+        m_passInput->hide();
+    }
 }
 
 void QWoSftpWidget::resizeEvent(QResizeEvent *ev)
@@ -635,8 +669,11 @@ void QWoSftpWidget::reconnect()
         return;
     }
     m_initFailed = false;
+    m_passInputPending = false;
     if(m_passInput) {
+        m_passInput->hide();
         m_passInput->deleteLater();
+        m_passInput = nullptr;
     }
     release();
     m_transfer->release();
@@ -1177,6 +1214,7 @@ void QWoSftpWidget::onPasswordArrived(const QString &host, const QByteArray &pas
 
 void QWoSftpWidget::onPasswordInputResult(const QString &pass, bool isSave)
 {
+    m_passInputPending = false;
     m_savePassword = isSave;
     if(m_sftp) {
         m_sftp->setInputResult(pass);
@@ -1818,6 +1856,10 @@ void QWoSftpWidget::onRemoteMenuOpenFile()
 void QWoSftpWidget::onAdjustPosition()
 {
     if(m_passInput) {
+        if(!isVisible()) {
+            m_passInput->hide();
+            return;
+        }
         QSize sz = m_passInput->minimumSize();
         if(sz.width() == 0 || sz.height() == 0) {
             sz = m_passInput->size();

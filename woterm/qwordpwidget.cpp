@@ -583,7 +583,7 @@ void QWoRdpWidget::reconnect()
              *        otherwise the screen will crash when connecting to an XP desktop.*/
     width = (width + 3) & (~3);
 
-    int colorDepth = mdata.value("colorDepth", 16).toInt();
+    int colorDepth = mdata.value("colorDepth", 32).toInt();
     m_rdp->setColorDepth(colorDepth);
 
     int mode = mdata.value("audioMode", 0).toInt();
@@ -610,12 +610,12 @@ void QWoRdpWidget::reconnect()
         flags |= QRdpWidget::eDISABLE_THEMING;
     }
 
-    bool noSmooth = mdata.value("noFontSmooth", true).toBool();
+    bool noSmooth = mdata.value("noFontSmooth", false).toBool();
     if(!noSmooth) {
         flags |= QRdpWidget::eENABLE_FONT_SMOOTHING;
     }
 
-    m_smartResize = !mdata.value("noSmartResize", true).toBool();
+    m_smartResize = !mdata.value("noSmartResize", false).toBool();
     m_autoReconnect = mdata.value("autoReconnect", false).toBool();
 
     m_rdp->setPerformanceFlags(flags);

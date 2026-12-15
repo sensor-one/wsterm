@@ -37,9 +37,10 @@ public:
 
     void focusEditor();
     SendTarget sendTarget() const;
+    static QByteArray encodeForCodec(const QString& text, const QString& codecName);
 
 signals:
-    void sendPayloadRequested(const QByteArray& payload, int targetMode);
+    void sendCommandRequested(const QString& text, int targetMode, int *outSentCount);
     void focusTerminalRequested();
     void closeRequested();
 

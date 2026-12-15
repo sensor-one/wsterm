@@ -21,6 +21,7 @@
 #include "qkxmessagebox.h"
 #include "qwosessionproperty.h"
 #include "qwounioninputitem.h"
+#include "qwocommanddispatch.h"
 #include "qkxver.h"
 
 #include <QCloseEvent>
@@ -386,7 +387,11 @@ void QWoTermWidgetImpl::onUnionInputArrived(const QString &cmd)
         if(term == nullptr) {
             continue;
         }
-        term->sendInput(cmd.toUtf8());
+        const QWoTermWidget::EConnectionState st = term->connectionState();
+        if(st == QWoTermWidget::ECS_Disconnected || st == QWoTermWidget::ECS_Connecting) {
+            continue;
+        }
+        term->sendInput(WoCommandDispatch::encodeForCodec(cmd, term->currentTextCodec()));
     }
 }
 

@@ -99,17 +99,16 @@ void QWoPasswordInput::onClose()
 void QWoPasswordInput::showEvent(QShowEvent *e)
 {
     QWoWidget::showEvent(e);
-    if(m_timer == nullptr) {
-        m_timer = new QTimer(this);
-        QObject::connect(m_timer, SIGNAL(timeout()), this, SLOT(raise()));
-    }
-    m_timer->start(100);
+    // Raise once on show instead of polling raise() every 100ms so background or sibling dialogs do not fight over Z-order.
+    QTimer::singleShot(0, this, SLOT(raise()));
 }
 
 void QWoPasswordInput::hideEvent(QHideEvent *event)
 {
     QWoWidget::hideEvent(event);
-    m_timer->stop();
+    if(m_timer) {
+        m_timer->stop();
+    }
 }
 
 void QWoPasswordInput::mouseMoveEvent(QMouseEvent *event)

@@ -10,6 +10,7 @@
 *******************************************************************************************/
 
 #include "qwosetting.h"
+#include "qwocommanddispatch.h"
 #include "qkxmessagebox.h"
 
 #include <QSettings>
@@ -638,9 +639,15 @@ void QWoSetting::setSerialPort(const QVariantMap &dm)
 
 QVariantMap QWoSetting::rdpDefault()
 {
+    // Single source of truth for RDP default parameters shared by Settings UI, Windows native RDP, and fallback RDP.
+    QVariantMap defaults = WoCommandDispatch::defaultRdpSettings();
+
     QString val = QWoSetting::value("property/rdpDefault").toString();
-    QVariantMap mdata = QWoUtils::qBase64ToVariant(val).toMap();
-    return mdata;
+    QVariantMap saved = QWoUtils::qBase64ToVariant(val).toMap();
+    for(auto it = saved.constBegin(); it != saved.constEnd(); ++it) {
+        defaults.insert(it.key(), it.value());
+    }
+    return defaults;
 }
 
 void QWoSetting::setRdpDefault(const QVariantMap &dm)

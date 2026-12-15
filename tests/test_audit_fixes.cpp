@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "qkxtermitem.h"
+#include "qwocommanddispatch.h"
 
 static int g_pass = 0;
 static int g_fail = 0;
@@ -135,6 +136,49 @@ int main(int argc, char **argv)
         check(term.isAltScreen(), "ESC[?1049h enters alt-screen");
         term.parse("\033[?1049l");
         check(!term.isAltScreen(), "ESC[?1049l leaves alt-screen");
+    }
+
+    // 4. Regression P1-1: Multi-pane tab routing prefers tab's own lastFocusWidget over floating global focus
+    //    and refuses to guess terms.first() when multi-pane focus is ambiguous.
+    {
+        int paneA = 1, paneB = 2, floatingC = 3;
+        QList<int*> tabPanes;
+        tabPanes << &paneA << &paneB;
+
+        // Tab remembers B, global remembers floating C -> MUST route to B (NOT A!)
+        int *picked1 = WoCommandDispatch::resolveSinglePaneTarget(tabPanes, &paneB, &floatingC);
+        check(picked1 == &paneB, "P1-1: split tab remembers B even when global focus moved to floating C");
+
+        // Tab has no recorded focus and global is floating C -> MUST return nullptr (never blindly pick A!)
+        int *picked2 = WoCommandDispatch::resolveSinglePaneTarget(tabPanes, static_cast<int*>(nullptr), &floatingC);
+        check(picked2 == nullptr, "P1-1: ambiguous multi-pane tab returns nullptr instead of guessing pane A");
+
+        // Single-pane tab is always unambiguous
+        QList<int*> singleTab;
+        singleTab << &paneA;
+        int *picked3 = WoCommandDispatch::resolveSinglePaneTarget(singleTab, static_cast<int*>(nullptr), &floatingC);
+        check(picked3 == &paneA, "P1-1: single-pane tab resolves unambiguously to its only pane");
+    }
+
+    // 5. Regression P2-2: Command input encoding honors each terminal's textCodec (UTF-8 vs GBK)
+    {
+        const QString zh = QString::fromUtf8("\xE4\xB8\xAD\xE6\x96\x87\r"); // "中文\r"
+        const QByteArray utf8Bytes = WoCommandDispatch::encodeForCodec(zh, QStringLiteral("UTF-8"));
+        check(utf8Bytes == QByteArray("\xE4\xB8\xAD\xE6\x96\x87\r", 7),
+              "P2-2: UTF-8 terminal receives UTF-8 bytes");
+        if(QTextCodec::codecForName("GBK") != nullptr) {
+            const QByteArray gbkBytes = WoCommandDispatch::encodeForCodec(zh, QStringLiteral("GBK"));
+            check(gbkBytes == QByteArray("\xD6\xD0\xCE\xC4\r", 5),
+                  "P2-2: GBK terminal receives GBK bytes (D6 D0 CE C4 0D)");
+        }
+    }
+
+    // 6. Regression P2-3: Unified RDP defaults match between settings UI and native/fallback RDP
+    {
+        const QVariantMap rdp = WoCommandDispatch::defaultRdpSettings();
+        check(rdp.value("colorDepth").toInt() == 32, "P2-3: unified RDP colorDepth default is 32-bit");
+        check(rdp.value("noSmartResize").toBool() == false, "P2-3: unified RDP smart resize default is enabled");
+        check(rdp.value("noFontSmooth").toBool() == false, "P2-3: unified RDP font smooth default is enabled");
     }
 
     std::printf("test_audit_fixes: %d passed, %d failed\n", g_pass, g_fail);

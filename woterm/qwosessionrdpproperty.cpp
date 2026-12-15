@@ -149,7 +149,7 @@ void QWoSessionRDPProperty::resetProperty(const QVariantMap& mdata, bool force)
         ui->fixHeight->setText(height);
     }
 
-    int depth = mdata.value("colorDepth", 16).toInt();
+    int depth = mdata.value("colorDepth", 32).toInt();
     if(depth == 16) {
         ui->rad16Bit->setChecked(true);
     }else{
@@ -171,9 +171,9 @@ void QWoSessionRDPProperty::resetProperty(const QVariantMap& mdata, bool force)
     ui->chkWallpaper->setChecked(noWallpaper);
     bool noTheme = mdata.value("noTheme", false).toBool();
     ui->chkTheme->setChecked(noTheme);
-    bool noSmooth = mdata.value("noFontSmooth", true).toBool();
+    bool noSmooth = mdata.value("noFontSmooth", false).toBool();
     ui->chkFontSmooth->setChecked(noSmooth);
-    bool noResize = mdata.value("noSmartResize", true).toBool();
+    bool noResize = mdata.value("noSmartResize", false).toBool();
     ui->chkSmartResize->setChecked(noResize);
     bool autoReconnect = mdata.value("autoReconnect", false).toBool();
     ui->chkAutoReconnect->setChecked(autoReconnect);

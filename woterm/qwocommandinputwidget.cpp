@@ -10,6 +10,7 @@
 *******************************************************************************************/
 
 #include "qwocommandinputwidget.h"
+#include "qwocommanddispatch.h"
 #include "qwosetting.h"
 
 #include <QVBoxLayout>
@@ -25,6 +26,7 @@
 #include <QFontDatabase>
 #include <QIcon>
 #include <QTextCursor>
+#include <QTextCodec>
 #include <QStyle>
 
 namespace {
@@ -248,6 +250,11 @@ bool QWoCommandInputWidget::eventFilter(QObject *obj, QEvent *ev)
     return QWidget::eventFilter(obj, ev);
 }
 
+QByteArray QWoCommandInputWidget::encodeForCodec(const QString &text, const QString &codecName)
+{
+    return WoCommandDispatch::encodeForCodec(text, codecName);
+}
+
 void QWoCommandInputWidget::onSendClicked()
 {
     if(m_editor == nullptr) {
@@ -259,8 +266,6 @@ void QWoCommandInputWidget::onSendClicked()
         return;
     }
 
-    recordHistory(raw);
-
     QString normalized = raw;
     normalized.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
     normalized.replace(QLatin1Char('\r'), QLatin1Char('\n'));
@@ -270,16 +275,19 @@ void QWoCommandInputWidget::onSendClicked()
         normalized.append(QLatin1Char('\r'));
     }
 
-    const QByteArray payload = normalized.toUtf8();
     const int targetMode = static_cast<int>(sendTarget());
+    int sentCount = 0;
+    emit sendCommandRequested(normalized, targetMode, &sentCount);
 
-    if(m_chkClearAfterSend && m_chkClearAfterSend->isChecked()) {
-        m_editor->clear();
+    // Only clear editor and record history when at least one live terminal actually accepted the command.
+    if(sentCount > 0) {
+        recordHistory(raw);
+        if(m_chkClearAfterSend && m_chkClearAfterSend->isChecked()) {
+            m_editor->clear();
+        }
+        m_historyIndex = -1;
+        m_draftBackup.clear();
     }
-    m_historyIndex = -1;
-    m_draftBackup.clear();
-
-    emit sendPayloadRequested(payload, targetMode);
     m_editor->setFocus();
 }
 

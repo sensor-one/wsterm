@@ -160,6 +160,8 @@ protected slots:
 protected:
     void showPasswordInput(const QString&title, const QString& prompt, bool echo);
     void resizeEvent(QResizeEvent *ev);
+    void showEvent(QShowEvent *ev);
+    void hideEvent(QHideEvent *ev);
     bool eventFilter(QObject *obj, QEvent *ev);
     void handleLocalDragEnterEvent(QDropEvent *de);
     void handleLocalDropEvent(QDropEvent *de);
@@ -232,6 +234,7 @@ private:
     bool m_bexit;
     bool m_bAssist;
     bool m_initFailed;
+    bool m_passInputPending;
 };
 
 #endif // QWOSFTPWIDGET_H

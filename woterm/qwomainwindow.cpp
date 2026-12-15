@@ -18,6 +18,7 @@
 #include "qwotermwidget.h"
 #include "qwosessionlist.h"
 #include "qwosftpsidepanel.h"
+#include "qwocommanddispatch.h"
 #include "qwosidedockcontainer.h"
 #include "ui_qwomainwindow.h"
 #include "qwosessionmanage.h"
@@ -592,7 +593,7 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     m_centralSplitter->addWidget(m_cmdInputWidget);
     m_centralSplitter->setStretchFactor(0, 1);
     m_centralSplitter->setStretchFactor(1, 0);
-    QObject::connect(m_cmdInputWidget, &QWoCommandInputWidget::sendPayloadRequested,
+    QObject::connect(m_cmdInputWidget, &QWoCommandInputWidget::sendCommandRequested,
                      this, &QWoMainWindow::onSendCommandInput);
     QObject::connect(m_cmdInputWidget, &QWoCommandInputWidget::focusTerminalRequested,
                      this, &QWoMainWindow::focusActiveTabContent);
@@ -1652,20 +1653,15 @@ void QWoMainWindow::onSendQuickCommand(const QByteArray &payload, bool sendToAll
                 focusTarget->setFocus();
             }
         }else{
-            QWoTermWidget *target = nullptr;
-            QWoTermWidget *lastFocus = QWoTermWidget::lastFocusTermWidget();
-            for(int i = 0; i < terms.size(); ++i) {
-                if(terms.at(i) == lastFocus && lastFocus != nullptr) {
-                    target = lastFocus;
-                    break;
-                }
-            }
-            if(target == nullptr) {
-                target = terms.first();
-            }
+            QWoTermWidget *target = WoCommandDispatch::resolveSinglePaneTarget(
+                terms,
+                qobject_cast<QWoTermWidget*>(impl->lastFocusWidget()),
+                QWoTermWidget::lastFocusTermWidget());
             if(target != nullptr) {
                 target->sendInput(payload);
                 target->setFocus();
+            }else{
+                showTemporaryStatus(tr("Cannot determine active pane in current tab; click a terminal pane first."), 2500);
             }
         }
         return;
@@ -1698,19 +1694,15 @@ void QWoMainWindow::onSendQuickCommandSequence(const QString &label, const QList
         if(sendToAllPanes) {
             targets = terms;
         }else{
-            QWoTermWidget *target = nullptr;
-            QWoTermWidget *lastFocus = QWoTermWidget::lastFocusTermWidget();
-            for(int i = 0; i < terms.size(); ++i) {
-                if(terms.at(i) == lastFocus && lastFocus != nullptr) {
-                    target = lastFocus;
-                    break;
-                }
-            }
-            if(target == nullptr) {
-                target = terms.first();
-            }
+            QWoTermWidget *target = WoCommandDispatch::resolveSinglePaneTarget(
+                terms,
+                qobject_cast<QWoTermWidget*>(impl->lastFocusWidget()),
+                QWoTermWidget::lastFocusTermWidget());
             if(target != nullptr) {
                 targets.append(target);
+            }else{
+                showTemporaryStatus(tr("Cannot determine active pane in current tab; click a terminal pane first."), 2500);
+                return;
             }
         }
     }else{
@@ -1884,13 +1876,51 @@ void QWoMainWindow::onToggleCommandInput(bool visible)
     }
 }
 
-void QWoMainWindow::onSendCommandInput(const QByteArray &payload, int targetMode)
+void QWoMainWindow::onSendCommandInput(const QString &text, int targetMode, int *outSentCount)
 {
-    if(payload.isEmpty()) {
+    if(outSentCount) {
+        *outSentCount = 0;
+    }
+    if(text.isEmpty()) {
         return;
     }
 
     int sentCount = 0;
+    int skippedCount = 0;
+    bool ambiguousPane = false;
+
+    auto isTerminalReady = [](QWoTermWidget *t) -> bool {
+        if(t == nullptr) {
+            return false;
+        }
+        const QWoTermWidget::EConnectionState st = t->connectionState();
+        // Skip disconnected / connecting terminals so we never count dropped writes or trigger reconnect popups.
+        if(st == QWoTermWidget::ECS_Disconnected || st == QWoTermWidget::ECS_Connecting) {
+            return false;
+        }
+        if(t->termItem() && t->termItem()->readOnly()) {
+            return false;
+        }
+        return true;
+    };
+
+    auto dispatchToTerm = [&](QWoTermWidget *t) {
+        if(t == nullptr) {
+            return;
+        }
+        if(!isTerminalReady(t)) {
+            ++skippedCount;
+            return;
+        }
+        const QByteArray encoded = QWoCommandInputWidget::encodeForCodec(text, t->currentTextCodec());
+        if(encoded.isEmpty()) {
+            ++skippedCount;
+            return;
+        }
+        t->sendInput(encoded);
+        ++sentCount;
+    };
+
     auto sendToWidget = [&](QWidget *w, bool allPanes) {
         if(w == nullptr) {
             return;
@@ -1903,32 +1933,24 @@ void QWoMainWindow::onSendCommandInput(const QByteArray &payload, int targetMode
             if(allPanes) {
                 for(int i = 0; i < terms.size(); ++i) {
                     if(QWoTermWidget *t = terms.at(i)) {
-                        t->sendInput(payload);
-                        ++sentCount;
+                        dispatchToTerm(t);
                     }
                 }
             }else{
-                QWoTermWidget *target = nullptr;
-                QWoTermWidget *lastFocus = QWoTermWidget::lastFocusTermWidget();
-                for(int i = 0; i < terms.size(); ++i) {
-                    if(terms.at(i) == lastFocus && lastFocus != nullptr) {
-                        target = lastFocus;
-                        break;
-                    }
-                }
-                if(target == nullptr) {
-                    target = terms.first();
-                }
+                QWoTermWidget *target = WoCommandDispatch::resolveSinglePaneTarget(
+                    terms,
+                    qobject_cast<QWoTermWidget*>(impl->lastFocusWidget()),
+                    QWoTermWidget::lastFocusTermWidget());
                 if(target != nullptr) {
-                    target->sendInput(payload);
-                    ++sentCount;
+                    dispatchToTerm(target);
+                }else{
+                    ambiguousPane = true;
                 }
             }
             return;
         }
         if(QWoTermWidget *tw = w->findChild<QWoTermWidget*>()) {
-            tw->sendInput(payload);
-            ++sentCount;
+            dispatchToTerm(tw);
         }
     };
 
@@ -1938,8 +1960,19 @@ void QWoMainWindow::onSendCommandInput(const QByteArray &payload, int targetMode
                 sendToWidget(m_shower->widget(i), true);
             }
         }
-        if(sentCount > 0) {
+        if(outSentCount) {
+            *outSentCount = sentCount;
+        }
+        if(sentCount > 0 && skippedCount > 0) {
+            showTemporaryStatus(
+                tr("Broadcast command to %1 terminal(s) (%2 disconnected/skipped)").arg(sentCount).arg(skippedCount),
+                2600);
+        }else if(sentCount > 0) {
             showTemporaryStatus(tr("Broadcast command to %1 terminal(s)").arg(sentCount), 2200);
+        }else if(skippedCount > 0) {
+            showTemporaryStatus(
+                tr("No connected terminal to receive command (%1 disconnected/skipped)").arg(skippedCount),
+                2600);
         }else{
             showTemporaryStatus(tr("No open terminal to receive command"), 2200);
         }
@@ -1949,8 +1982,25 @@ void QWoMainWindow::onSendCommandInput(const QByteArray &payload, int targetMode
     QWoShowerWidget *activeW = activeShowerWidget();
     bool allPanes = (targetMode == static_cast<int>(QWoCommandInputWidget::TargetCurrentTabPanes));
     sendToWidget(activeW, allPanes);
-    if(sentCount == 0) {
+    if(outSentCount) {
+        *outSentCount = sentCount;
+    }
+    if(ambiguousPane) {
+        showTemporaryStatus(tr("Cannot determine active pane in current tab; click a terminal pane first."), 2600);
+    }else if(sentCount == 0 && skippedCount > 0) {
+        if(allPanes) {
+            showTemporaryStatus(
+                tr("No connected pane in current tab (%1 disconnected/skipped)").arg(skippedCount),
+                2600);
+        }else{
+            showTemporaryStatus(tr("Current terminal is not connected; command was not sent"), 2600);
+        }
+    }else if(sentCount == 0) {
         showTemporaryStatus(tr("No active terminal to receive command"), 2200);
+    }else if(allPanes && skippedCount > 0) {
+        showTemporaryStatus(
+            tr("Sent command to %1 pane(s) (%2 disconnected/skipped)").arg(sentCount).arg(skippedCount),
+            2600);
     }else if(allPanes && sentCount > 1) {
         showTemporaryStatus(tr("Sent command to %1 panes in current tab").arg(sentCount), 2200);
     }
