@@ -411,7 +411,26 @@ void QWoSftpTransferWidget::onFinishArrived(int code)
     }
     QWoSshFactory::instance()->release(m_sftp);
     m_sftp = nullptr;
-    if(m_taskRun.isValid() && m_abortExpected == EAbortNone) {
+    if(m_abortExpected == EAbortIt) {
+        m_abortExpected = EAbortNone;
+        m_taskRun.clear();
+        if(!runNexTask()) {
+            hide();
+        }
+        return;
+    }else if(m_abortExpected == EAbortAll) {
+        m_abortExpected = EAbortNone;
+        m_taskRun.clear();
+        if(m_taskModel) {
+            m_taskModel->removeAll();
+        }
+        hide();
+        return;
+    }else if(m_abortExpected != EAbortNone) {
+        m_abortExpected = EAbortNone;
+        return;
+    }
+    if(m_taskRun.isValid()) {
         onTransferStop();
         QString err = m_lastError;
         if(err.isEmpty()) {

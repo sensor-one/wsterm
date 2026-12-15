@@ -150,6 +150,8 @@ signals:
     void inputArrived(const QString& host, const QString& prompt, bool visble);
     void connectionStart();
     void connectionFinished(bool ok);
+protected slots:
+    void onWorkerCloseCompleted(int code);
 protected:
     virtual bool handleOpen(void *session) = 0;
     virtual void handleClose(int code) = 0;
@@ -164,7 +166,9 @@ protected:
     int m_lastCommandExitStatus;
     QString m_host;
     QAtomicInt m_closeState;
+    QAtomicInt m_channelStopping;
     QAtomicInt m_abortFlag;
+    QAtomicInt m_abortGen;
 };
 
 class QWoSshShell : public QWoSshChannel

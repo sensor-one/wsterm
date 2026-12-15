@@ -386,6 +386,10 @@ int main(int argc, char **argv)
         fsRbOk.insert("/dst/app.bin", "OLD_BIN");
         fsRbOk.insert("/dst/.app.bin.fosterm-t3.part", "NEW_BIN");
         SftpUploadPolicy::SftpStageOps opsRbOk;
+        opsRbOk.statState = [&](const QByteArray &p) {
+            return fsRbOk.contains(p) ? SftpUploadPolicy::SftpStatState::Exists
+                                      : SftpUploadPolicy::SftpStatState::NotFound;
+        };
         opsRbOk.renameFile = [&](const QByteArray &from, const QByteArray &to) {
             if(from == "/dst/.app.bin.fosterm-t3.part" && to == "/dst/app.bin") {
                 return false; // fail moving temp -> target
@@ -412,6 +416,10 @@ int main(int argc, char **argv)
         fsRbFail.insert("/dst/.app.bin.fosterm-t4.part", "NEW_BIN");
         int renameCalls = 0;
         SftpUploadPolicy::SftpStageOps opsRbFail;
+        opsRbFail.statState = [&](const QByteArray &p) {
+            return fsRbFail.contains(p) ? SftpUploadPolicy::SftpStatState::Exists
+                                        : SftpUploadPolicy::SftpStatState::NotFound;
+        };
         opsRbFail.renameFile = [&](const QByteArray &from, const QByteArray &to) {
             renameCalls++;
             if(renameCalls == 2 && from == "/dst/app.bin" && to == "/dst/.app.bin.fosterm-t4.part.bak") {
@@ -513,6 +521,47 @@ int main(int argc, char **argv)
               "relative filename stages in current dir, not root /");
         check(SftpUploadPolicy::buildStagingTempPath("sub/dir/foo.txt", "abc123") == "sub/dir/.foo.txt.fosterm-abc123.part",
               "relative nested path stages in same relative subdir");
+
+        // 14f. Regression P1-2: Target becoming a directory mid-upload or stat error in TP_Override MUST NOT rename/replace!
+        {
+            int dirRenameCalls = 0;
+            bool tempUnlinked = false;
+            SftpUploadPolicy::SftpStageOps opsDir;
+            opsDir.statState = [](const QByteArray &) { return SftpUploadPolicy::SftpStatState::ExistsDirectory; };
+            opsDir.renameFile = [&](const QByteArray &, const QByteArray &) {
+                dirRenameCalls++;
+                return true;
+            };
+            opsDir.unlinkFile = [&](const QByteArray &p) {
+                if(p == "/dst/.target.fosterm-t6.part") tempUnlinked = true;
+                return true;
+            };
+            const SftpUploadPolicy::SftpStageFinalizeResult finDir = SftpUploadPolicy::finalizeStagedUpload(
+                "/dst/.target.fosterm-t6.part", "/dst/target", false, opsDir);
+            check(finDir.code == -1 && finDir.status == SftpUploadPolicy::SftpStageFinalizeStatus::TargetIsDirectory,
+                  "P1-2: TP_Override finalize rejects target that became a directory");
+            check(dirRenameCalls == 0, "P1-2: directory target is NEVER renamed to .bak or overwritten");
+            check(tempUnlinked, "P1-2: temp file is cleaned up when target is a directory");
+        }
+        {
+            int errRenameCalls = 0;
+            bool tempUnlinked = false;
+            SftpUploadPolicy::SftpStageOps opsErrOver;
+            opsErrOver.statState = [](const QByteArray &) { return SftpUploadPolicy::SftpStatState::Error; };
+            opsErrOver.renameFile = [&](const QByteArray &, const QByteArray &) {
+                errRenameCalls++;
+                return true;
+            };
+            opsErrOver.unlinkFile = [&](const QByteArray &p) {
+                if(p == "/dst/.target.fosterm-t7.part") tempUnlinked = true;
+                return true;
+            };
+            const SftpUploadPolicy::SftpStageFinalizeResult finErr = SftpUploadPolicy::finalizeStagedUpload(
+                "/dst/.target.fosterm-t7.part", "/dst/target", false, opsErrOver);
+            check(finErr.code == -3 && finErr.status == SftpUploadPolicy::SftpStageFinalizeStatus::StatFailed,
+                  "P1-2: TP_Override finalize aborts on stat error instead of risking directory overwrite");
+            check(errRenameCalls == 0 && tempUnlinked, "P1-2: no rename occurs on stat error and temp is cleaned up");
+        }
     }
 
     std::printf("test_sftp_upload: %d passed, %d failed\n", g_pass, g_fail);

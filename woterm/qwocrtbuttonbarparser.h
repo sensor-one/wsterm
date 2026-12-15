@@ -368,7 +368,13 @@ inline void convertCrtSendCommand(const QString &rawCmd, QString *outCommand, bo
         lines.append(QStringLiteral("@delay %1").arg(pendingPauseSec));
     }
     if(trailingEnterAfterPause) {
-        lines.append(QStringLiteral("\\r"));
+        if(hasCurrentLine) {
+            // Inline pause at end of currentLine (e.g. y\p\r, y\p\p\r):
+            // set appendEnter=true so buildCommandSteps emits exactly ONE CR after the inline \p delay.
+            appendEnter = true;
+        }else{
+            lines.append(QStringLiteral("\\r"));
+        }
     }
 
     if(outCommand) {

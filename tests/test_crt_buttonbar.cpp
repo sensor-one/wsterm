@@ -232,6 +232,27 @@ int main(int argc, char **argv)
         check(sOctal.size() == 1 && sOctal[0].delayMs == 0
               && sOctal[0].payload == QByteArray("show \\123\r"),
               "P2-2: legacy \\123 is NOT converted to 'S' when crtEscapes=false");
+
+        // P1-3: SecureCRT y\p\r and y\p\p\r MUST send exactly ONE CR after the pause (NOT 0D 0D!)
+        const QString p13Ini = QString::fromUtf8(
+            "Z:\"P13\"=00000002\r\n"
+            " SEND,y\\\\p\\\\r,OnePauseCr,,,\r\n"
+            " SEND,y\\\\p\\\\p\\\\r,TwoPauseCr,,,\r\n"
+        );
+        CrtButtonBarParseResult r13 = CrtButtonBarParser::parseText(p13Ini);
+        check(r13.ok && r13.buttons.size() == 2, "P1-3: parsed y\\p\\r and y\\p\\p\\r");
+        auto sYpr = CrtButtonBarParser::buildCommandSteps(
+            r13.buttons[0].command, r13.buttons[0].appendEnter, r13.buttons[0].parseEscapes, r13.buttons[0].crtEscapes);
+        check(sYpr.size() == 2
+              && sYpr[0].delayMs == 0 && sYpr[0].payload == QByteArray("y")
+              && sYpr[1].delayMs == 1000 && sYpr[1].payload == QByteArray("\r"),
+              "P1-3: y\\p\\r sends 'y', waits 1000ms, then sends exactly ONE CR (0x0D)");
+        auto sYppr = CrtButtonBarParser::buildCommandSteps(
+            r13.buttons[1].command, r13.buttons[1].appendEnter, r13.buttons[1].parseEscapes, r13.buttons[1].crtEscapes);
+        check(sYppr.size() == 2
+              && sYppr[0].delayMs == 0 && sYppr[0].payload == QByteArray("y")
+              && sYppr[1].delayMs == 2000 && sYppr[1].payload == QByteArray("\r"),
+              "P1-3: y\\p\\p\\r sends 'y', waits 2000ms, then sends exactly ONE CR (0x0D)");
     }
 
     std::printf("test_crt_buttonbar: %d passed, %d failed\n", g_pass, g_fail);

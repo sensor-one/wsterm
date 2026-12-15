@@ -263,7 +263,8 @@ enum class SftpStatState
 {
     NotFound = 0,
     Exists = 1,
-    Error = 2
+    ExistsDirectory = 2,
+    Error = 3
 };
 
 enum class SftpOpenIntent
@@ -294,7 +295,8 @@ enum class SftpStageFinalizeStatus
     AlreadyExists = 1,
     StatFailed = 2,
     RenameFailedOriginalPreserved = 3,
-    RollbackFailed = 4
+    RollbackFailed = 4,
+    TargetIsDirectory = 5
 };
 
 struct SftpStageFinalizeResult
@@ -401,18 +403,28 @@ inline SftpStageFinalizeResult finalizeStagedUpload(const QByteArray &tempPath,
         return res;
     }
 
+    // ALWAYS verify target state & type right before final rename/backup swap in BOTH modes so:
+    //  - a target that became a directory mid-upload is NEVER renamed to .bak or replaced by a file;
+    //  - a stat error never proceeds blindly into overwriting an unknown remote entry.
+    const SftpStatState st = ops.statState ? ops.statState(finalPath) : SftpStatState::Error;
+    if(st == SftpStatState::ExistsDirectory) {
+        if(ops.unlinkFile) ops.unlinkFile(tempPath);
+        res.status = SftpStageFinalizeStatus::TargetIsDirectory;
+        res.code = -1;
+        return res;
+    }
+    if(st == SftpStatState::Error) {
+        if(ops.unlinkFile) ops.unlinkFile(tempPath);
+        res.status = SftpStageFinalizeStatus::StatFailed;
+        res.code = -3;
+        return res;
+    }
+
     if(createExclusive) {
-        const SftpStatState st = ops.statState ? ops.statState(finalPath) : SftpStatState::Error;
         if(st == SftpStatState::Exists) {
             if(ops.unlinkFile) ops.unlinkFile(tempPath);
             res.status = SftpStageFinalizeStatus::AlreadyExists;
             res.code = -1;
-            return res;
-        }
-        if(st != SftpStatState::NotFound) {
-            if(ops.unlinkFile) ops.unlinkFile(tempPath);
-            res.status = SftpStageFinalizeStatus::StatFailed;
-            res.code = -3;
             return res;
         }
         if(!ops.renameFile || !ops.renameFile(tempPath, finalPath)) {
@@ -425,12 +437,20 @@ inline SftpStageFinalizeResult finalizeStagedUpload(const QByteArray &tempPath,
     }
 
     // Confirmed overwrite:
-    // 1. Try direct rename first (works if target does not exist or server supports POSIX rename).
+    // 1. Try direct rename first (works when target does not exist or server supports POSIX rename).
     if(ops.renameFile && ops.renameFile(tempPath, finalPath)) {
         return res;
     }
 
-    // 2. Standard SFTP v3 rejects rename when destination exists: swap via temporary backup for rollback safety.
+    if(st == SftpStatState::NotFound) {
+        // Target does not exist yet, so backup swap is not applicable.
+        if(ops.unlinkFile) ops.unlinkFile(tempPath);
+        res.status = SftpStageFinalizeStatus::RenameFailedOriginalPreserved;
+        res.code = -3;
+        return res;
+    }
+
+    // 2. Standard SFTP v3 rejects rename when destination file exists: swap via temporary backup for rollback safety.
     const QByteArray backupPath = tempPath + ".bak";
     if(ops.renameFile && ops.renameFile(finalPath, backupPath)) {
         if(ops.renameFile(tempPath, finalPath)) {
