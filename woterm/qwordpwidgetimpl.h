@@ -28,6 +28,7 @@ class QWoRdpWidgetImpl : public QWoShowerWidget
 public:
     explicit QWoRdpWidgetImpl(const QString& target, QTabBar *tab, QWidget *parent=nullptr);
     ~QWoRdpWidgetImpl();
+    virtual ETabConnectionState tabConnectionState() const override;
 protected:
     virtual bool handleTabMouseEvent(QMouseEvent *ev);
     virtual void handleTabContextMenu(QMenu *menu);
@@ -38,6 +39,7 @@ protected:
 private slots:
     void onRootDestroy();
     void onSmartResize();
+    void onConnectionStateChanged();
 private:
     QPointer<QWoRdpWidget> m_rdp;
 };

@@ -14,6 +14,7 @@
 #include "qwoshower.h"
 #include "qwordpwidget.h"
 #include "qwosshconf.h"
+#include "qwomainwindow.h"
 
 #include <QVBoxLayout>
 #include <QMenu>
@@ -27,6 +28,7 @@ QWoRdpWidgetImpl::QWoRdpWidgetImpl(const QString& target, QTabBar *tab, QWidget 
     layout->setSpacing(0);
     m_rdp = new QWoRdpWidget(target, this);
     QObject::connect(m_rdp, SIGNAL(destroyed()), this, SLOT(onRootDestroy()));
+    QObject::connect(m_rdp, SIGNAL(connectionStateChanged()), this, SLOT(onConnectionStateChanged()));
     layout->addWidget(m_rdp);
     setAutoFillBackground(true);
     QPalette pal;
@@ -63,6 +65,29 @@ QWoShowerWidget::ESessionState QWoRdpWidgetImpl::sessionState()
         return eDisconnected;
     }
     return m_rdp->isConnected() ? eAllConnected : eDisconnected;
+}
+
+QWoShowerWidget::ETabConnectionState QWoRdpWidgetImpl::tabConnectionState() const
+{
+    if(m_rdp == nullptr) {
+        return eTabStateDisconnected;
+    }
+    switch(m_rdp->connectionState()) {
+    case QWoRdpWidget::ECS_Connected:
+        return eTabStateConnected;
+    case QWoRdpWidget::ECS_Connecting:
+        return eTabStateConnecting;
+    case QWoRdpWidget::ECS_Disconnected:
+    default:
+        return eTabStateDisconnected;
+    }
+}
+
+void QWoRdpWidgetImpl::onConnectionStateChanged()
+{
+    if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+        mw->refreshTabVisualState(this);
+    }
 }
 
 void QWoRdpWidgetImpl::stopSession()

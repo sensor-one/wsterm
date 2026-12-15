@@ -303,10 +303,10 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
         tabBarVBox->addLayout(tabBarLay);
 
         m_chkTabOutputActivity = new QCheckBox(
-            tr("Highlight background tab title in cyan when new terminal output arrives"),
+            tr("Highlight background tab when new terminal output arrives"),
             grpTabBar);
         m_chkTabOutputActivity->setToolTip(
-            tr("Changes an inactive tab's title to bright cyan when new output arrives, and restores it once you switch to that tab."));
+            tr("Highlights an inactive tab in bright green when new output arrives, and restores it once you switch to that tab."));
         m_chkTabOutputActivity->setChecked(QWoSetting::tabOutputActivityHighlight());
         tabBarVBox->addWidget(m_chkTabOutputActivity);
 

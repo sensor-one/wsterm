@@ -103,6 +103,7 @@
 #include <QMouseEvent>
 #include <QCursor>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPen>
 #include <QPixmap>
 #include <QPaintEvent>
@@ -211,6 +212,48 @@ protected:
 
             p.drawControl(QStyle::CE_TabBarTabShape, opt);
 
+            const QWoShowerWidget *sw = tabData(idx).value<QWoShowerWidget*>();
+            const bool isOutputActive = (sw != nullptr
+                                         && sw->property("tabOutputActivityVisual").toBool()
+                                         && !(opt.state & QStyle::State_Selected));
+            if(isOutputActive) {
+                const bool isLightSkin = (QWoTheme::instance()->skinUniqueName() == QLatin1String("light"));
+                const bool isHovered = (opt.state & QStyle::State_MouseOver);
+                QRect cardRect = opt.rect.adjusted(0, 3, -5, 0);
+                if(cardRect.width() < 12 || cardRect.height() < 12) {
+                    cardRect = opt.rect;
+                }
+                const qreal r = 4.5;
+                QPainterPath cardPath;
+                cardPath.moveTo(cardRect.left(), cardRect.bottom() + 1);
+                cardPath.lineTo(cardRect.left(), cardRect.top() + r);
+                cardPath.quadTo(cardRect.left(), cardRect.top(), cardRect.left() + r, cardRect.top());
+                cardPath.lineTo(cardRect.right() - r + 1, cardRect.top());
+                cardPath.quadTo(cardRect.right() + 1, cardRect.top(), cardRect.right() + 1, cardRect.top() + r);
+                cardPath.lineTo(cardRect.right() + 1, cardRect.bottom() + 1);
+                cardPath.closeSubpath();
+
+                const QColor fillClr = isLightSkin
+                    ? (isHovered ? QColor(QStringLiteral("#C8F7D2")) : QColor(QStringLiteral("#DAFBE1")))
+                    : (isHovered ? QColor(QStringLiteral("#224030")) : QColor(QStringLiteral("#1B3426")));
+                const QColor borderClr = isLightSkin
+                    ? QColor(QStringLiteral("#2DA44E"))
+                    : QColor(QStringLiteral("#2F8252"));
+                const QColor topBarClr = isLightSkin
+                    ? QColor(QStringLiteral("#2DA44E"))
+                    : QColor(QStringLiteral("#2EE676"));
+
+                p.save();
+                p.setRenderHint(QPainter::Antialiasing, true);
+                p.fillPath(cardPath, fillClr);
+                p.setClipPath(cardPath, Qt::IntersectClip);
+                p.fillRect(QRect(cardRect.left(), cardRect.top(), cardRect.width() + 1, 2), topBarClr);
+                p.setPen(QPen(borderClr, 1.0));
+                p.drawLine(cardRect.left(), cardRect.top() + 2, cardRect.left(), cardRect.bottom());
+                p.drawLine(cardRect.right(), cardRect.top() + 2, cardRect.right(), cardRect.bottom());
+                p.restore();
+            }
+
             const QRect textRect = style()->subElementRect(QStyle::SE_TabBarTabText, &opt, this);
             if(!opt.icon.isNull()) {
                 QSize icSz = opt.iconSize;
@@ -240,6 +283,11 @@ protected:
 
             p.save();
             p.setClipRect(textRect, Qt::IntersectClip);
+            if(isOutputActive) {
+                QFont boldFt = p.font();
+                boldFt.setBold(true);
+                p.setFont(boldFt);
+            }
             p.setPen(customClr);
             const QString drawTxt = (elideMode() != Qt::ElideNone && textRect.width() > 0)
                 ? p.fontMetrics().elidedText(opt.text, elideMode(), textRect.width(), Qt::TextHideMnemonic)
@@ -1059,15 +1107,22 @@ void QWoMainWindow::refreshTabVisualState(int idx)
         }
     }
 
+    const bool showOutputActivity =
+        (connState != QWoShowerWidget::eTabStateDisconnected
+         && connState != QWoShowerWidget::eTabStatePartialDisconnected
+         && !isTabNotified(sw)
+         && isTabOutputActive(sw));
+    sw->setProperty("tabOutputActivityVisual", showOutputActivity);
+
     if(connState == QWoShowerWidget::eTabStateDisconnected) {
         m_tab->setTabTextColor(idx, QColor(QStringLiteral("#EE534F")));
     }else if(connState == QWoShowerWidget::eTabStatePartialDisconnected) {
         m_tab->setTabTextColor(idx, QColor(QStringLiteral("#F0883E")));
     }else if(isTabNotified(sw)) {
         m_tab->setTabTextColor(idx, QColor(QStringLiteral("#F38BA8")));
-    }else if(isTabOutputActive(sw)) {
+    }else if(showOutputActivity) {
         const bool isLightSkin = (QWoTheme::instance()->skinUniqueName() == QLatin1String("light"));
-        m_tab->setTabTextColor(idx, QColor(isLightSkin ? QStringLiteral("#00838F") : QStringLiteral("#56D4DD")));
+        m_tab->setTabTextColor(idx, QColor(isLightSkin ? QStringLiteral("#116329") : QStringLiteral("#4CFF8F")));
     }else{
         m_tab->setTabTextColor(idx, QColor());
     }

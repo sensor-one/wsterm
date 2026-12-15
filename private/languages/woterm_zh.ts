@@ -7464,6 +7464,37 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
     </message>
 </context>
 <context>
+    <name>QWoRdpWidget</name>
+    <message>
+        <source>RDP session disconnected</source>
+        <translation>RDP 会话已断开</translation>
+    </message>
+    <message>
+        <source>RDP error: DNS lookup failed</source>
+        <translation>RDP 错误：域名解析失败</translation>
+    </message>
+    <message>
+        <source>RDP error: connection timed out</source>
+        <translation>RDP 错误：连接超时</translation>
+    </message>
+    <message>
+        <source>RDP error: unable to establish connection (check host/port 3389)</source>
+        <translation>RDP 错误：无法建立连接（请检查主机地址与 3389 端口）</translation>
+    </message>
+    <message>
+        <source>RDP error: login failed (check username/password)</source>
+        <translation>RDP 错误：登录失败（请检查用户名或密码）</translation>
+    </message>
+    <message>
+        <source>RDP error: remote computer requires Network Level Authentication (NLA)</source>
+        <translation>RDP 错误：远程主机需要网络级别身份验证（NLA）</translation>
+    </message>
+    <message>
+        <source>RDP disconnected (code %1)</source>
+        <translation>RDP 已断开（错误码 %1）</translation>
+    </message>
+</context>
+<context>
     <name>QWoRdpWidgetImpl</name>
     <message>
         <location filename="../../woterm/qwordpwidgetimpl.cpp" line="50"/>
@@ -12253,12 +12284,12 @@ Make sure the corresponding SSH session is open and at a shell prompt.</source>
         <translation>鼠标光标悬停在标签页上达到指定时间后自动切换过去，设为 0 表示关闭。</translation>
     </message>
     <message>
-        <source>Highlight background tab title in cyan when new terminal output arrives</source>
-        <translation>后台标签页有新终端输出时以亮青色高亮标签名称</translation>
+        <source>Highlight background tab when new terminal output arrives</source>
+        <translation>后台标签页有新终端输出时亮绿高亮标签</translation>
     </message>
     <message>
-        <source>Changes an inactive tab's title to bright cyan when new output arrives, and restores it once you switch to that tab.</source>
-        <translation>非当前标签页收到新终端输出时将标签名称变为亮青色，切回该标签页查看后自动恢复。</translation>
+        <source>Highlights an inactive tab in bright green when new output arrives, and restores it once you switch to that tab.</source>
+        <translation>非当前标签页收到新终端输出时以亮绿底色、亮绿顶条与加粗绿字高亮提示，切回该标签页查看后自动恢复。</translation>
     </message>
     <message>
         <source>Terminal Display</source>
