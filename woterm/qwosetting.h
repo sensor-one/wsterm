@@ -181,15 +181,14 @@ public:
     static void setTuiMouseRightClickMode(const QString& mode);
     static int tabHoverSwitchDelayMs();
     static void setTabHoverSwitchDelayMs(int ms);
-    static QString operationMode();
-    static void setOperationMode(const QString& mode);
+    static bool outputHighlightEnabled();
+    static void setOutputHighlightEnabled(bool on);
     static QStringList windTermSidePanels(bool rightSide);
     static void setWindTermSidePanels(bool rightSide, const QStringList& panels);
     static QString windTermActiveSidePanel(bool rightSide);
     static void setWindTermActiveSidePanel(bool rightSide, const QString& panelId);
 
     static QString defaultShortcut(const QString& actionId);
-    static QString presetShortcut(const QString& mode, const QString& actionId);
     static QKeySequence customShortcut(const QString& actionId);
     static void setCustomShortcut(const QString& actionId, const QKeySequence& seq);
     static void resetCustomShortcuts();

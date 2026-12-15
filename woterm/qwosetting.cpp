@@ -856,14 +856,14 @@ void QWoSetting::setTabHoverSwitchDelayMs(int ms)
     QWoSetting::setValue("input/tabHoverSwitchDelayMs", qBound(0, ms, 5000));
 }
 
-QString QWoSetting::operationMode()
+bool QWoSetting::outputHighlightEnabled()
 {
-    return QWoSetting::value("app/operationMode", QStringLiteral("default")).toString();
+    return QWoSetting::value("terminal/outputHighlight", true).toBool();
 }
 
-void QWoSetting::setOperationMode(const QString &mode)
+void QWoSetting::setOutputHighlightEnabled(bool on)
 {
-    QWoSetting::setValue("app/operationMode", mode);
+    QWoSetting::setValue("terminal/outputHighlight", on);
 }
 
 QStringList QWoSetting::windTermSidePanels(bool rightSide)
@@ -917,16 +917,6 @@ QString QWoSetting::defaultShortcut(const QString &actionId)
         {"fullScreen",     "F11"}
     };
     return kDefaults.value(actionId);
-}
-
-QString QWoSetting::presetShortcut(const QString &mode, const QString &actionId)
-{
-    if(mode == QLatin1String("windterm")) {
-        if(actionId == QLatin1String("termPaste")) {
-            return QStringLiteral("Ctrl+Shift+V");
-        }
-    }
-    return defaultShortcut(actionId);
 }
 
 QKeySequence QWoSetting::customShortcut(const QString &actionId)

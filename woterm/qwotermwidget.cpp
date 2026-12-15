@@ -212,6 +212,7 @@ void QWoTermWidget::applyGlobalInputPreferences()
         m_term->setPasteShortcut(QWoSetting::customShortcut("termPaste"));
         m_term->setCopyShortcut(QWoSetting::customShortcut("termCopy"));
         m_term->setTuiMouseRightClickMode(parseTuiRightClickMode(QWoSetting::tuiMouseRightClickMode()));
+        m_term->setOutputHighlightEnabled(QWoSetting::outputHighlightEnabled());
     }
 }
 
@@ -685,6 +686,7 @@ void QWoTermWidget::resetProperty(QVariantMap mdata, bool force)
     m_term->setPasteShortcut(QWoSetting::customShortcut("termPaste"));
     m_term->setCopyShortcut(QWoSetting::customShortcut("termCopy"));
     m_term->setTuiMouseRightClickMode(parseTuiRightClickMode(QWoSetting::tuiMouseRightClickMode()));
+    m_term->setOutputHighlightEnabled(QWoSetting::outputHighlightEnabled());
 
 
     QString path = QWoSetting::terminalBackgroundImage();

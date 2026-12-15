@@ -102,11 +102,7 @@ protected:
 
 QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
     QDialog(parent),
-    ui(new Ui::QWoSystemOptionDialog),
-    m_modeChangedByUser(false),
-    m_initRightClickDirectPaste(false),
-    m_initAutoCopyOnSelect(true),
-    m_initTabHoverDelayMs(0)
+    ui(new Ui::QWoSystemOptionDialog)
 {
     Qt::WindowFlags flags = windowFlags();
     setWindowFlags(flags &~Qt::WindowContextHelpButtonHint);
@@ -134,47 +130,12 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
     // Reorganize dialog into 3 clean tabs: General, Mouse & Copy/Paste, Shortcuts
     QTabWidget *tabs = new QTabWidget(this);
 
-    // Tab 1: General (Operation Mode, Language & Skin)
+    // Tab 1: General (Language, Skin, Terminal Display & Tools)
     {
         QWidget *tabGeneral = new QWidget(tabs);
         QVBoxLayout *lay = new QVBoxLayout(tabGeneral);
         lay->setContentsMargins(12, 12, 12, 12);
         lay->setSpacing(10);
-
-        QGroupBox *grpMode = new QGroupBox(tr("Operation Mode"), tabGeneral);
-        QVBoxLayout *modeLay = new QVBoxLayout(grpMode);
-        modeLay->setSpacing(6);
-
-        QHBoxLayout *modeRow = new QHBoxLayout();
-        modeRow->setSpacing(14);
-        m_radModeDefault = new QRadioButton(tr("FOSTerm Default"), grpMode);
-        m_radModeWindTerm = new QRadioButton(tr("WindTerm Mode"), grpMode);
-        m_radModeSecureCrt = new QRadioButton(tr("SecureCRT Mode"), grpMode);
-        modeRow->addWidget(m_radModeDefault);
-        modeRow->addWidget(m_radModeWindTerm);
-        modeRow->addWidget(m_radModeSecureCrt);
-        modeRow->addStretch(1);
-        modeLay->addLayout(modeRow);
-
-        m_lblModeDesc = new QLabel(grpMode);
-        m_lblModeDesc->setWordWrap(true);
-        modeLay->addWidget(m_lblModeDesc);
-
-        QString curMode = QWoSetting::operationMode();
-        if(curMode == QLatin1String("windterm")) {
-            m_radModeWindTerm->setChecked(true);
-        }else if(curMode == QLatin1String("securecrt")) {
-            m_radModeSecureCrt->setChecked(true);
-        }else{
-            m_radModeDefault->setChecked(true);
-            curMode = QStringLiteral("default");
-        }
-        m_initialOperationMode = curMode;
-        updateOperationModeDescription(curMode);
-
-        QObject::connect(m_radModeDefault, SIGNAL(clicked()), this, SLOT(onOperationModeClicked()));
-        QObject::connect(m_radModeWindTerm, SIGNAL(clicked()), this, SLOT(onOperationModeClicked()));
-        QObject::connect(m_radModeSecureCrt, SIGNAL(clicked()), this, SLOT(onOperationModeClicked()));
 
         ui->verticalLayout->removeWidget(ui->groupBox_4);
         ui->verticalLayout->removeWidget(ui->groupBox_5);
@@ -183,10 +144,21 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
         ui->groupBox_5->setParent(tabGeneral);
         ui->label_4->setParent(tabGeneral);
 
-        lay->addWidget(grpMode);
         lay->addWidget(ui->groupBox_4);
         lay->addWidget(ui->groupBox_5);
         lay->addWidget(ui->label_4);
+
+        QGroupBox *grpTermDisplay = new QGroupBox(tr("Terminal Display"), tabGeneral);
+        QVBoxLayout *tdLay = new QVBoxLayout(grpTermDisplay);
+        tdLay->setSpacing(6);
+        m_chkOutputHighlight = new QCheckBox(
+            tr("Enable terminal output syntax highlighting (timestamps, IPs, URLs, paths, log levels)"),
+            grpTermDisplay);
+        m_chkOutputHighlight->setToolTip(
+            tr("Automatically colorizes plain uncolored terminal output (dates, times, IP/MAC addresses, URLs, paths, ERROR/WARN/OK keywords) while leaving server ANSI colors and full-screen TUI apps untouched. Takes effect immediately."));
+        m_chkOutputHighlight->setChecked(QWoSetting::outputHighlightEnabled());
+        tdLay->addWidget(m_chkOutputHighlight);
+        lay->addWidget(grpTermDisplay);
 
         QGroupBox *grpQuickImport = new QGroupBox(tr("Quick Commands Import"), tabGeneral);
         QVBoxLayout *qiLay = new QVBoxLayout(grpQuickImport);
@@ -248,7 +220,6 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
             tr("Right-click pastes clipboard directly (Shift+Right-click opens context menu)"), grpRightClick);
 
         bool directPaste = QWoSetting::rightClickDirectPaste();
-        m_initRightClickDirectPaste = directPaste;
         m_radRightClickPaste->setChecked(directPaste);
         m_radRightClickMenu->setChecked(!directPaste);
 
@@ -268,7 +239,6 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
             tr("Single right-click pastes (~220ms); Double right-click opens app menu"), grpTuiMouse);
 
         QString tuiMode = QWoSetting::tuiMouseRightClickMode();
-        m_initTuiMouseMode = tuiMode;
         if(tuiMode == QLatin1String("app_passthrough")) {
             m_radTuiAppPassthrough->setChecked(true);
         }else if(tuiMode == QLatin1String("single_paste_double_app")) {
@@ -288,8 +258,7 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
 
         m_chkAutoCopyOnSelect = new QCheckBox(
             tr("Auto-copy selected text to clipboard on mouse release"), grpSelect);
-        m_initAutoCopyOnSelect = QWoSetting::autoCopyOnSelect();
-        m_chkAutoCopyOnSelect->setChecked(m_initAutoCopyOnSelect);
+        m_chkAutoCopyOnSelect->setChecked(QWoSetting::autoCopyOnSelect());
         selLay->addWidget(m_chkAutoCopyOnSelect);
         lay->addWidget(grpSelect);
 
@@ -307,8 +276,7 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
         m_spinTabHoverSec->setMinimumWidth(120);
         m_spinTabHoverSec->setToolTip(
             tr("Automatically switch to a tab after hovering the mouse cursor over it for the specified duration. Set to 0 to disable."));
-        m_initTabHoverDelayMs = QWoSetting::tabHoverSwitchDelayMs();
-        m_spinTabHoverSec->setValue(m_initTabHoverDelayMs / 1000.0);
+        m_spinTabHoverSec->setValue(QWoSetting::tabHoverSwitchDelayMs() / 1000.0);
 
         QLabel *lblHoverHint = new QLabel(tr("(0 = Off)"), grpTabBar);
         tabBarLay->addWidget(lblHover);
@@ -386,7 +354,6 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
             QKeySequence curSeq = QWoSetting::customShortcut(QString::fromLatin1(e.id));
             edit->setKeySequence(curSeq);
             edit->setMinimumWidth(190);
-            m_initShortcuts.insert(QString::fromLatin1(e.id), curSeq);
 
             QToolButton *btnClear = new QToolButton(container);
             btnClear->setText(QStringLiteral("×"));
@@ -453,105 +420,11 @@ QString QWoSystemOptionDialog::skin() const
     return path;
 }
 
-QString QWoSystemOptionDialog::appliedOperationMode() const
-{
-    return m_appliedOperationMode;
-}
-
-QString QWoSystemOptionDialog::selectedOperationMode() const
-{
-    if(m_radModeWindTerm && m_radModeWindTerm->isChecked()) {
-        return QStringLiteral("windterm");
-    }
-    if(m_radModeSecureCrt && m_radModeSecureCrt->isChecked()) {
-        return QStringLiteral("securecrt");
-    }
-    return QStringLiteral("default");
-}
-
-void QWoSystemOptionDialog::updateOperationModeDescription(const QString &mode)
-{
-    if(m_lblModeDesc == nullptr) {
-        return;
-    }
-    if(mode == QLatin1String("windterm")) {
-        m_lblModeDesc->setText(
-            tr("WindTerm Mode: Right-click pastes directly (TUI: right-paste / middle-menu), "
-               "Ctrl+Shift+V paste (frees Ctrl+V for terminal/vim), Linux Backspace/Delete (0x7F / VT220), "
-               "and unlocks flexible Left & Right sidebars (freely place Sessions / SFTP / Quick Connect on either side)."));
-    }else if(mode == QLatin1String("securecrt")) {
-        m_lblModeDesc->setText(
-            tr("SecureCRT Mode: Right-click opens context menu (TUI: right-click app menu / middle-paste), "
-               "Ctrl+V paste, Cisco/Legacy Backspace/Delete (^H / 0x7F), and auto-copy on select."));
-    }else{
-        m_lblModeDesc->setText(
-            tr("FOSTerm Default: Right-click opens context menu (TUI: right-paste / middle-menu), "
-               "Ctrl+V paste, Cisco/Legacy Backspace/Delete (^H / 0x7F), and auto-copy on select."));
-    }
-}
-
-void QWoSystemOptionDialog::applyModePresetToUi(const QString &mode)
-{
-    updateOperationModeDescription(mode);
-    if(mode == QLatin1String("windterm")) {
-        if(m_radRightClickPaste) m_radRightClickPaste->setChecked(true);
-        if(m_radTuiPasteMiddleMenu) m_radTuiPasteMiddleMenu->setChecked(true);
-        if(m_chkAutoCopyOnSelect) m_chkAutoCopyOnSelect->setChecked(true);
-    }else if(mode == QLatin1String("securecrt")) {
-        if(m_radRightClickMenu) m_radRightClickMenu->setChecked(true);
-        if(m_radTuiAppPassthrough) m_radTuiAppPassthrough->setChecked(true);
-        if(m_chkAutoCopyOnSelect) m_chkAutoCopyOnSelect->setChecked(true);
-    }else{
-        if(m_radRightClickMenu) m_radRightClickMenu->setChecked(true);
-        if(m_radTuiPasteMiddleMenu) m_radTuiPasteMiddleMenu->setChecked(true);
-        if(m_chkAutoCopyOnSelect) m_chkAutoCopyOnSelect->setChecked(true);
-    }
-    for(auto it = m_shortcutEdits.constBegin(); it != m_shortcutEdits.constEnd(); ++it) {
-        if(it.value()) {
-            QString seq = QWoSetting::presetShortcut(mode, it.key());
-            it.value()->setKeySequence(QKeySequence::fromString(seq, QKeySequence::PortableText));
-        }
-    }
-}
-
-void QWoSystemOptionDialog::restoreInitialUiSnapshot()
-{
-    updateOperationModeDescription(m_initialOperationMode);
-    if(m_radRightClickPaste) m_radRightClickPaste->setChecked(m_initRightClickDirectPaste);
-    if(m_radRightClickMenu) m_radRightClickMenu->setChecked(!m_initRightClickDirectPaste);
-    if(m_initTuiMouseMode == QLatin1String("app_passthrough")) {
-        if(m_radTuiAppPassthrough) m_radTuiAppPassthrough->setChecked(true);
-    }else if(m_initTuiMouseMode == QLatin1String("single_paste_double_app")) {
-        if(m_radTuiSinglePasteDoubleApp) m_radTuiSinglePasteDoubleApp->setChecked(true);
-    }else{
-        if(m_radTuiPasteMiddleMenu) m_radTuiPasteMiddleMenu->setChecked(true);
-    }
-    if(m_chkAutoCopyOnSelect) m_chkAutoCopyOnSelect->setChecked(m_initAutoCopyOnSelect);
-    if(m_spinTabHoverSec) m_spinTabHoverSec->setValue(m_initTabHoverDelayMs / 1000.0);
-    for(auto it = m_shortcutEdits.constBegin(); it != m_shortcutEdits.constEnd(); ++it) {
-        if(it.value()) {
-            it.value()->setKeySequence(m_initShortcuts.value(it.key()));
-        }
-    }
-}
-
-void QWoSystemOptionDialog::onOperationModeClicked()
-{
-    const QString mode = selectedOperationMode();
-    if(mode == m_initialOperationMode) {
-        m_modeChangedByUser = false;
-        restoreInitialUiSnapshot();
-    }else{
-        m_modeChangedByUser = true;
-        applyModePresetToUi(mode);
-    }
-}
-
 void QWoSystemOptionDialog::onButtonSaveClicked()
 {
-    QString mode = selectedOperationMode();
-    QWoSetting::setOperationMode(mode);
-
+    if(m_chkOutputHighlight) {
+        QWoSetting::setOutputHighlightEnabled(m_chkOutputHighlight->isChecked());
+    }
     if(m_radRightClickPaste) {
         QWoSetting::setRightClickDirectPaste(m_radRightClickPaste->isChecked());
     }
@@ -573,18 +446,6 @@ void QWoSystemOptionDialog::onButtonSaveClicked()
             QWoSetting::setCustomShortcut(it.key(), it.value()->keySequence());
         }
     }
-    if(m_modeChangedByUser) {
-        QVariantMap ttyDef = QWoSetting::ttyDefault();
-        if(mode == QLatin1String("windterm")) {
-            ttyDef.insert(QStringLiteral("backspaceMode"), QStringLiteral("del"));
-            ttyDef.insert(QStringLiteral("deleteMode"), QStringLiteral("vt220"));
-        }else{
-            ttyDef.insert(QStringLiteral("backspaceMode"), QStringLiteral("bs"));
-            ttyDef.insert(QStringLiteral("deleteMode"), QStringLiteral("del"));
-        }
-        QWoSetting::setTtyDefault(ttyDef);
-        m_appliedOperationMode = mode;
-    }
     done(QDialog::Accepted);
 }
 
@@ -599,10 +460,9 @@ void QWoSystemOptionDialog::onSkinCurrentIndexChanged(const QString &name)
 
 void QWoSystemOptionDialog::onRestoreDefaultShortcuts()
 {
-    QString mode = selectedOperationMode();
     for(auto it = m_shortcutEdits.constBegin(); it != m_shortcutEdits.constEnd(); ++it) {
         if(it.value()) {
-            QString def = QWoSetting::presetShortcut(mode, it.key());
+            QString def = QWoSetting::defaultShortcut(it.key());
             it.value()->setKeySequence(QKeySequence::fromString(def, QKeySequence::PortableText));
         }
     }

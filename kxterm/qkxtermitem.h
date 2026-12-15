@@ -89,6 +89,7 @@ public:
     Q_PROPERTY(int scrollValue READ scrollValue)
     Q_PROPERTY(int scrollMaxValue READ scrollMaxValue)
     Q_PROPERTY(bool highContrast READ highContrast WRITE setHighContrast)
+    Q_PROPERTY(bool outputHighlightEnabled READ outputHighlightEnabled WRITE setOutputHighlightEnabled)
     Q_PROPERTY(CursorType cursorType READ cursorType WRITE setCursorType)
     Q_PROPERTY(SelectionMode selectionMode READ selectionMode WRITE setSelectionMode)
     Q_PROPERTY(QColor background READ backgroundColor)
@@ -139,6 +140,9 @@ public:
 
     bool highContrast() const;
     void setHighContrast(bool on);
+
+    bool outputHighlightEnabled() const;
+    void setOutputHighlightEnabled(bool on);
 
     void setBackgroundColor(const QColor& clr);
     QColor backgroundColor() const;
@@ -368,6 +372,7 @@ private:
     int m_scrollMaxValue;
     bool m_autoScrollToEnd;
     bool m_highContrast;
+    bool m_outputHighlightEnabled;
 
     //cursor
     bool m_cursorReverse;

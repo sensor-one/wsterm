@@ -35,6 +35,7 @@ set(SOURCE_FILES
     qkxview.cpp    
     qkxtermwidget.cpp
     qkxcolorschema.cpp
+    qkxoutputhighlighter.cpp
     qkxsearch.cpp
     qvteimpl.cpp
     qkxechoinput.cpp
@@ -53,6 +54,7 @@ set(HAEDER_FILES
     qkxview.h
     qkxtermwidget.h
     qkxcolorschema.h
+    qkxoutputhighlighter.h
     qkxsearch.h
     qvtedef.h
     qvteimpl.h

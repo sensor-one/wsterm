@@ -18,6 +18,7 @@
 #include "qkxhistory.h"
 #include "qkxkeytranslator.h"
 #include "qkxcolorschema.h"
+#include "qkxoutputhighlighter.h"
 #include "qkxechoinput.h"
 #include "qkxbackgroundimagerender.h"
 
@@ -80,6 +81,7 @@ QKxTermItem::QKxTermItem(QWidget* parent)
     , m_scrollMaxValue(-1)
     , m_autoScrollToEnd(true)    
     , m_highContrast(false)
+    , m_outputHighlightEnabled(true)
     , m_focus(false)    
     , m_tripleClick(false)
     , m_blinkAlway(false)
@@ -445,6 +447,19 @@ bool QKxTermItem::highContrast() const
 void QKxTermItem::setHighContrast(bool on)
 {
     m_highContrast = on;
+}
+
+bool QKxTermItem::outputHighlightEnabled() const
+{
+    return m_outputHighlightEnabled;
+}
+
+void QKxTermItem::setOutputHighlightEnabled(bool on)
+{
+    if(m_outputHighlightEnabled != on) {
+        m_outputHighlightEnabled = on;
+        updateView(PF_FullScreen);
+    }
 }
 
 void QKxTermItem::setBackgroundColor(const QColor &clr)
@@ -2505,6 +2520,13 @@ void QKxTermItem::updateImage()
 {
     bool reverse;
     QList<TermLine> image = m_view->viewport(m_scrollValue, m_rows, m_columns, &reverse, m_selectMode);
+    if(m_outputHighlightEnabled && m_vte && !m_vte->appMode()) {
+        const QColor effectiveBg = reverse
+            ? (m_colorSchema ? m_colorSchema->foreground() : m_backgroundColor)
+            : (m_colorSchema ? m_colorSchema->background() : m_backgroundColor);
+        const bool darkBg = effectiveBg.lightness() < 128;
+        QKxOutputHighlighter::sharedInstance().highlightImage(image, darkBg);
+    }
     if(m_screenReverse != reverse) {
         m_screenReverse = reverse;
         update(QRect(0, 0, int(width()), int(height())));

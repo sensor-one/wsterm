@@ -12197,32 +12197,16 @@ Make sure the corresponding SSH session is open and at a shell prompt.</source>
         <translation>鼠标光标悬停在标签页上达到指定时间后自动切换过去，设为 0 表示关闭。</translation>
     </message>
     <message>
-        <source>Operation Mode</source>
-        <translation>操作模式</translation>
+        <source>Terminal Display</source>
+        <translation>终端显示</translation>
     </message>
     <message>
-        <source>FOSTerm Default</source>
-        <translation>FOSTerm 默认</translation>
+        <source>Enable terminal output syntax highlighting (timestamps, IPs, URLs, paths, log levels)</source>
+        <translation>启用终端输出语法高亮（时间日期、IP、URL、路径、日志级别）</translation>
     </message>
     <message>
-        <source>WindTerm Mode</source>
-        <translation>WindTerm 模式</translation>
-    </message>
-    <message>
-        <source>SecureCRT Mode</source>
-        <translation>SecureCRT 模式</translation>
-    </message>
-    <message>
-        <source>WindTerm Mode: Right-click pastes directly (TUI: right-paste / middle-menu), Ctrl+Shift+V paste (frees Ctrl+V for terminal/vim), Linux Backspace/Delete (0x7F / VT220), and unlocks flexible Left &amp; Right sidebars (freely place Sessions / SFTP / Quick Connect on either side).</source>
-        <translation>WindTerm 模式：普通终端右键直接粘贴（TUI 下右键粘贴 / 中键菜单）、Ctrl+Shift+V 粘贴（释放 Ctrl+V 给终端/vim）、Linux 风格退格/删除键（0x7F / VT220），并开启灵活左右侧边栏（可在左/右侧边栏自由放置会话管理、SFTP 和快速连接面板）。</translation>
-    </message>
-    <message>
-        <source>SecureCRT Mode: Right-click opens context menu (TUI: right-click app menu / middle-paste), Ctrl+V paste, Cisco/Legacy Backspace/Delete (^H / 0x7F), and auto-copy on select.</source>
-        <translation>SecureCRT 模式：普通终端右键弹出菜单（TUI 下右键应用菜单 / 中键粘贴）、Ctrl+V 粘贴、Cisco/传统退格/删除键（^H / 0x7F），并开启选中自动复制。</translation>
-    </message>
-    <message>
-        <source>FOSTerm Default: Right-click opens context menu (TUI: right-paste / middle-menu), Ctrl+V paste, Cisco/Legacy Backspace/Delete (^H / 0x7F), and auto-copy on select.</source>
-        <translation>FOSTerm 默认模式：普通终端右键弹出菜单（TUI 下右键粘贴 / 中键菜单）、Ctrl+V 粘贴、Cisco/传统退格/删除键（^H / 0x7F），并开启选中自动复制。</translation>
+        <source>Automatically colorizes plain uncolored terminal output (dates, times, IP/MAC addresses, URLs, paths, ERROR/WARN/OK keywords) while leaving server ANSI colors and full-screen TUI apps untouched. Takes effect immediately.</source>
+        <translation>自动为无色的纯文本终端输出着色（日期时间、IP/MAC 地址、URL、路径、ERROR/WARN/OK 关键词），保留服务器原有 ANSI 颜色，并在全屏 TUI 应用中自动跳过，立即生效。</translation>
     </message>
     <message>
         <location filename="../../woterm/qwosystemoptiondialog.ui" line="14"/>

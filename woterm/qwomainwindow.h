@@ -214,11 +214,10 @@ private:
     void initTabShortcuts();
     void applyCustomShortcuts();
     void applyGlobalInputPreferences();
-    void applyOperationMode(const QString& mode);
-    void setWindTermSidebarsEnabled(bool enabled);
+    void initFlexibleSidebars();
     void updateSidebarChromeLabels();
     void updateSftpPanelActiveState();
-    void saveWindTermSidebarLayout();
+    void saveSidebarLayout();
     void syncOtherSidePanelHints();
     bool sidePanelMeta(const QString& id, QString& title, QString& iconPath) const;
     QWidget *sidePanelWidget(const QString& id);
@@ -269,7 +268,6 @@ private:
     QPointer<QWoSideDockContainer> m_rightSideContainer;
     QPointer<QScrollArea> m_quickConnectSideHost;
     QPointer<QWoQuickConnectWidget> m_quickConnectSide;
-    bool m_windTermSidebarsActive;
     QPointer<QWoShower> m_shower;
     QPointer<QWoRecentHistory> m_recent;
     QPointer<QPushButton> m_btnTabMerge;

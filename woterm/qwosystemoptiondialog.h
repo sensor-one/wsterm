@@ -37,7 +37,6 @@ public:
     ~QWoSystemOptionDialog();
     QString language() const;
     QString skin() const;
-    QString appliedOperationMode() const;
 private slots:
     void onButtonSaveClicked();
     void onSkinCurrentIndexChanged(const QString& name);
@@ -45,32 +44,14 @@ private slots:
     void onOpenTerminalKeyMapping();
     void onImportCrtButtonBar();
     void onRecoverLegacyGroups();
-    void onOperationModeClicked();
-private:
-    QString selectedOperationMode() const;
-    void updateOperationModeDescription(const QString& mode);
-    void applyModePresetToUi(const QString& mode);
-    void restoreInitialUiSnapshot();
 private:
     Ui::QWoSystemOptionDialog *ui;
     QMap<QString, QString> m_langs;
     QMap<QString, QString> m_skins;
     QString m_lang;
     QString m_result;
-    QString m_appliedOperationMode;
-    QString m_initialOperationMode;
-    bool m_modeChangedByUser;
-    bool m_initRightClickDirectPaste;
-    QString m_initTuiMouseMode;
-    bool m_initAutoCopyOnSelect;
-    int m_initTabHoverDelayMs;
-    QMap<QString, QKeySequence> m_initShortcuts;
 
-    QPointer<QRadioButton> m_radModeDefault;
-    QPointer<QRadioButton> m_radModeWindTerm;
-    QPointer<QRadioButton> m_radModeSecureCrt;
-    QPointer<QLabel> m_lblModeDesc;
-
+    QPointer<QCheckBox> m_chkOutputHighlight;
     QPointer<QRadioButton> m_radRightClickMenu;
     QPointer<QRadioButton> m_radRightClickPaste;
     QPointer<QRadioButton> m_radTuiPasteMiddleMenu;
