@@ -79,6 +79,20 @@ bool QWoSshTermWidget::isConnected()
     return m_ssh != nullptr && m_stateConnected != ESC_Disconnected;
 }
 
+QWoTermWidget::EConnectionState QWoSshTermWidget::connectionState() const
+{
+    switch(m_stateConnected) {
+    case ESC_Connected:
+        return ECS_Connected;
+    case ESC_Disconnected:
+        return ECS_Disconnected;
+    case ESC_Ready:
+    case ESC_Connecting:
+    default:
+        return ECS_Connecting;
+    }
+}
+
 void QWoSshTermWidget::stop()
 {
     if(m_ssh) {
@@ -90,6 +104,9 @@ void QWoSshTermWidget::onConnectionFinished(bool ok)
 {
     if(!ok) {
         onFinishArrived(-1);
+    }else if(m_stateConnected != ESC_Connected) {
+        m_stateConnected = ESC_Connected;
+        notifyConnectionStateChanged();
     }
 }
 
@@ -101,6 +118,7 @@ void QWoSshTermWidget::onFinishArrived(int code)
         m_stateConnected = ESC_Disconnected;
         m_term->parseError("\r\nthe session is closed");
         m_term->parseError("\r\npress any key to popup selection dialog.");
+        notifyConnectionStateChanged();
     }
 }
 
@@ -111,7 +129,10 @@ void QWoSshTermWidget::onDataArrived(const QByteArray &buf)
     if(bOut) {
         qDebug() << "record:" << buf;
     }
-    m_stateConnected = ESC_Connected;
+    if(m_stateConnected != ESC_Connected) {
+        m_stateConnected = ESC_Connected;
+        notifyConnectionStateChanged();
+    }
     if(m_modem->isRunning()) {
         m_modem->onReceive(buf);
     }else{
@@ -497,6 +518,10 @@ bool QWoSshTermWidget::validProxyJumper()
 void QWoSshTermWidget::reconnect(bool restore)
 {
     if(!validProxyJumper()) {
+        if(m_stateConnected != ESC_Disconnected) {
+            m_stateConnected = ESC_Disconnected;
+            notifyConnectionStateChanged();
+        }
         return;
     }
     if(m_passInput) {
@@ -532,6 +557,7 @@ void QWoSshTermWidget::reconnect(bool restore)
     }
 
     m_stateConnected = ESC_Connecting;
+    notifyConnectionStateChanged();
 }
 
 void QWoSshTermWidget::executeCommand(const QByteArray &cmd)

@@ -11907,6 +11907,30 @@ Do you want to overwrite it?</source>
 <context>
     <name>QWoSystemOptionDialog</name>
     <message>
+        <source>Tab Bar</source>
+        <translation>标签栏</translation>
+    </message>
+    <message>
+        <source>Switch tab after hovering:</source>
+        <translation>鼠标悬停切换标签延迟：</translation>
+    </message>
+    <message>
+        <source> s</source>
+        <translation> 秒</translation>
+    </message>
+    <message>
+        <source>Off (0 s)</source>
+        <translation>关闭 (0 秒)</translation>
+    </message>
+    <message>
+        <source>(0 = Off)</source>
+        <translation>（0 = 关闭）</translation>
+    </message>
+    <message>
+        <source>Automatically switch to a tab after hovering the mouse cursor over it for the specified duration. Set to 0 to disable.</source>
+        <translation>鼠标光标悬停在标签页上达到指定时间后自动切换过去，设为 0 表示关闭。</translation>
+    </message>
+    <message>
         <source>Operation Mode</source>
         <translation>操作模式</translation>
     </message>

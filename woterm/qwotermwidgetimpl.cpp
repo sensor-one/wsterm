@@ -164,6 +164,66 @@ void QWoTermWidgetImpl::closeInput()
     }
 }
 
+QWoShowerWidget::ETabConnectionState QWoTermWidgetImpl::tabConnectionState() const
+{
+    auto mapTermState = [](QWoTermWidget *tw) -> ETabConnectionState {
+        if(tw == nullptr) {
+            return eTabStateConnecting;
+        }
+        switch(tw->connectionState()) {
+        case QWoTermWidget::ECS_Connected:
+            return eTabStateConnected;
+        case QWoTermWidget::ECS_Disconnected:
+            return eTabStateDisconnected;
+        case QWoTermWidget::ECS_Connecting:
+            return eTabStateConnecting;
+        case QWoTermWidget::ECS_None:
+        default:
+            return eTabStateNone;
+        }
+    };
+
+    if(m_terms.isEmpty()) {
+        if(m_inject != nullptr) {
+            return mapTermState(m_inject);
+        }
+        return eTabStateConnecting;
+    }
+
+    int total = 0;
+    int connecting = 0;
+    int disconnected = 0;
+    for(int i = 0; i < m_terms.size(); ++i) {
+        QWoTermWidget *tw = m_terms.at(i);
+        if(tw == nullptr) {
+            continue;
+        }
+        QWoTermWidget::EConnectionState st = tw->connectionState();
+        if(st == QWoTermWidget::ECS_None) {
+            continue;
+        }
+        total++;
+        if(st == QWoTermWidget::ECS_Disconnected) {
+            disconnected++;
+        }else if(st == QWoTermWidget::ECS_Connecting) {
+            connecting++;
+        }
+    }
+    if(total == 0) {
+        return eTabStateConnecting;
+    }
+    if(disconnected == total) {
+        return eTabStateDisconnected;
+    }
+    if(disconnected > 0) {
+        return eTabStatePartialDisconnected;
+    }
+    if(connecting > 0) {
+        return eTabStateConnecting;
+    }
+    return eTabStateConnected;
+}
+
 void QWoTermWidgetImpl::closeEvent(QCloseEvent *event)
 {
     emit aboutToClose(event);
@@ -389,6 +449,9 @@ void QWoTermWidgetImpl::addToList(QWoTermWidget *w)
     m_terms.append(w);
     onTermAttached(w);
     resetTabText();
+    if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+        mw->refreshTabVisualState(this);
+    }
 }
 
 void QWoTermWidgetImpl::removeFromList(QWoTermWidget *w)
@@ -398,6 +461,9 @@ void QWoTermWidgetImpl::removeFromList(QWoTermWidget *w)
 
     if(m_terms.length() <= 1 && m_input) {
         m_input->deleteLater();
+    }
+    if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+        mw->refreshTabVisualState(this);
     }
 }
 

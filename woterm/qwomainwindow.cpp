@@ -100,10 +100,170 @@
 #include <QSignalBlocker>
 #include <QSystemTrayIcon>
 #include <QDateTime>
+#include <QMouseEvent>
+#include <QCursor>
+#include <QPainter>
+#include <QPen>
+#include <QPixmap>
+#include <QPaintEvent>
+#include <QStylePainter>
+#include <QStyleOptionTab>
+
+namespace {
+
+QIcon makeTabStatusDotIcon(const QColor &fillColor, const QColor &ringColor)
+{
+    QIcon icon;
+    const int scales[2] = {1, 2};
+    for(int s = 0; s < 2; ++s) {
+        const int scale = scales[s];
+        const int sz = 16 * scale;
+        QPixmap pm(sz, sz);
+        pm.fill(Qt::transparent);
+        pm.setDevicePixelRatio(scale);
+
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setPen(QPen(ringColor, 1.0));
+        p.setBrush(fillColor);
+        p.drawEllipse(QPointF(8.0, 8.0), 4.25, 4.25);
+        p.end();
+
+        icon.addPixmap(pm);
+    }
+    return icon;
+}
+
+// QStyleSheetStyle ignores QTabBar::setTabTextColor() when QTabBar::tab defines
+// a stylesheet color. This lightweight subclass preserves full QSS tab shapes
+// while honoring per-tab custom text colors (e.g. red on disconnect).
+class QWoMainTabBar : public QTabBar
+{
+public:
+    explicit QWoMainTabBar(QWidget *parent = nullptr)
+        : QTabBar(parent)
+    {
+    }
+
+protected:
+    void paintEvent(QPaintEvent *ev) override
+    {
+        bool hasCustomColor = false;
+        const int n = count();
+        for(int i = 0; i < n; ++i) {
+            if(tabTextColor(i).isValid()) {
+                hasCustomColor = true;
+                break;
+            }
+        }
+        if(!hasCustomColor) {
+            QTabBar::paintEvent(ev);
+            return;
+        }
+
+        const QObjectList &kids = children();
+        for(int k = 0; k < kids.size(); ++k) {
+            QWidget *cw = qobject_cast<QWidget*>(kids.at(k));
+            if(cw != nullptr && cw->isVisible()
+               && qstrcmp(cw->metaObject()->className(), "QMovableTabWidget") == 0) {
+                QTabBar::paintEvent(ev);
+                return;
+            }
+        }
+
+        QStylePainter p(this);
+        QRect clipRect = rect();
+        for(int k = 0; k < kids.size(); ++k) {
+            QToolButton *tb = qobject_cast<QToolButton*>(kids.at(k));
+            if(tb != nullptr && tb->isVisible()) {
+                bool isTabBtn = false;
+                for(int i = 0; i < n; ++i) {
+                    if(tabButton(i, QTabBar::LeftSide) == tb || tabButton(i, QTabBar::RightSide) == tb) {
+                        isTabBtn = true;
+                        break;
+                    }
+                }
+                if(!isTabBtn) {
+                    const QRect g = tb->geometry();
+                    if(g.left() > clipRect.center().x()) {
+                        clipRect.setRight(qMin(clipRect.right(), g.left() - 1));
+                    }else if(g.right() < clipRect.center().x()) {
+                        clipRect.setLeft(qMax(clipRect.left(), g.right() + 1));
+                    }
+                }
+            }
+        }
+        if(clipRect.isValid()) {
+            p.setClipRect(clipRect);
+        }
+
+        auto drawOneTab = [&](int idx) {
+            QStyleOptionTab opt;
+            initStyleOption(&opt, idx);
+            if(ev != nullptr && !ev->rect().intersects(opt.rect)) {
+                return;
+            }
+            const QColor customClr = tabTextColor(idx);
+            if(!customClr.isValid()) {
+                p.drawControl(QStyle::CE_TabBarTab, opt);
+                return;
+            }
+
+            p.drawControl(QStyle::CE_TabBarTabShape, opt);
+
+            const QRect textRect = style()->subElementRect(QStyle::SE_TabBarTabText, &opt, this);
+            if(!opt.icon.isNull()) {
+                QSize icSz = opt.iconSize;
+                if(!icSz.isValid()) {
+                    const int extent = style()->pixelMetric(QStyle::PM_TabBarIconSize, &opt, this);
+                    icSz = QSize(extent, extent);
+                }
+                QIcon::Mode mode = (opt.state & QStyle::State_Enabled) ? QIcon::Normal : QIcon::Disabled;
+                if(mode == QIcon::Normal && (opt.state & QStyle::State_HasFocus)) {
+                    mode = QIcon::Active;
+                }
+                QIcon::State state = (opt.state & QStyle::State_Selected) ? QIcon::On : QIcon::Off;
+                QRect iconRect(textRect.left() - icSz.width() - 4,
+                               textRect.y() + (textRect.height() - icSz.height()) / 2,
+                               icSz.width(),
+                               icSz.height());
+                if(layoutDirection() == Qt::RightToLeft) {
+                    iconRect.moveLeft(textRect.right() + 4);
+                    if(iconRect.right() > opt.rect.right() - 4) {
+                        iconRect.moveRight(opt.rect.right() - 4);
+                    }
+                }else if(iconRect.left() < opt.rect.left() + 4) {
+                    iconRect.moveLeft(opt.rect.left() + 4);
+                }
+                opt.icon.paint(&p, iconRect, Qt::AlignCenter, mode, state);
+            }
+
+            p.save();
+            p.setClipRect(textRect, Qt::IntersectClip);
+            p.setPen(customClr);
+            p.drawText(textRect, Qt::AlignCenter | Qt::TextHideMnemonic, opt.text);
+            p.restore();
+        };
+
+        const int sel = currentIndex();
+        for(int i = 0; i < n; ++i) {
+            if(i != sel) {
+                drawOneTab(i);
+            }
+        }
+        if(sel >= 0 && sel < n) {
+            drawOneTab(sel);
+        }
+    }
+};
+
+} // namespace
 
 QWoMainWindow::QWoMainWindow(QWidget *parent)
     : QMainWindow(parent)
     , ui(new Ui::QWoMainWindow)
+    , m_tabHoverPendingIdx(-1)
+    , m_tabHoverSwitchDelayMs(0)
     , m_windTermSidebarsActive(false)
     , m_lastTrayNotifyMs(0)
     , m_quickSeqToken(0)
@@ -173,7 +333,7 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     tabBarLayout->setContentsMargins(4, 2, 6, 0);
     tabBarLayout->setSpacing(4);
 
-    m_tab = new QTabBar(tabBarStrip);
+    m_tab = new QWoMainTabBar(tabBarStrip);
     m_tab->setObjectName("mainTabBar");
     m_tab->setMovable(true);
     m_tab->setTabsClosable(true);
@@ -183,6 +343,29 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     m_tab->setUsesScrollButtons(true);
     m_tab->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
     m_tab->setFocusPolicy(Qt::NoFocus);
+    m_tab->setMouseTracking(true);
+
+    m_tabHoverSwitchDelayMs = QWoSetting::tabHoverSwitchDelayMs();
+    m_tabHoverTimer = new QTimer(this);
+    m_tabHoverTimer->setSingleShot(true);
+    QObject::connect(m_tabHoverTimer, &QTimer::timeout, this, [this]() {
+        int targetIdx = m_tabHoverPendingIdx;
+        m_tabHoverPendingIdx = -1;
+        if(m_tabHoverSwitchDelayMs <= 0 || m_tab == nullptr || targetIdx < 0 || targetIdx >= m_tab->count()) {
+            return;
+        }
+        if(QApplication::mouseButtons() != Qt::NoButton
+           || QApplication::activeModalWidget() != nullptr
+           || QApplication::activePopupWidget() != nullptr) {
+            return;
+        }
+        QPoint localPos = m_tab->mapFromGlobal(QCursor::pos());
+        if(m_tab->tabAt(localPos) == targetIdx && !isPointOnTabCloseButton(targetIdx, localPos)) {
+            if(m_tab->currentIndex() != targetIdx) {
+                m_tab->setCurrentIndex(targetIdx);
+            }
+        }
+    });
 
     m_btnNewTab = new QToolButton(tabBarStrip);
     m_btnNewTab->setFocusPolicy(Qt::NoFocus);
@@ -711,6 +894,7 @@ void QWoMainWindow::onTabSeperateButtonClicked()
 
 void QWoMainWindow::onTabCurrentChanged(int idx)
 {
+    cancelTabHoverSwitch();
     clearTabNotificationBadge(idx);
     syncSidebarSftpSession();
     updateStatusBarInfo();
@@ -735,9 +919,81 @@ void QWoMainWindow::clearTabNotificationBadge(int idx)
             if(txt.startsWith(prefix)) {
                 m_tab->setTabText(idx, txt.mid(prefix.length()));
             }
-            m_tab->setTabTextColor(idx, QColor());
+            refreshTabVisualState(idx);
         }
     }
+}
+
+void QWoMainWindow::ensureTabStatusIcons()
+{
+    if(!m_icoTabConnected.isNull()) {
+        return;
+    }
+    m_icoTabConnecting = makeTabStatusDotIcon(QColor(QStringLiteral("#E5A93C")),
+                                              QColor(QStringLiteral("#B8801C")));
+    m_icoTabConnected = makeTabStatusDotIcon(QColor(QStringLiteral("#3FB950")),
+                                             QColor(QStringLiteral("#238636")));
+    m_icoTabPartialDisconnected = makeTabStatusDotIcon(QColor(QStringLiteral("#F0883E")),
+                                                       QColor(QStringLiteral("#BD5E1C")));
+    m_icoTabDisconnected = makeTabStatusDotIcon(QColor(QStringLiteral("#E5534B")),
+                                                QColor(QStringLiteral("#B6322B")));
+}
+
+void QWoMainWindow::refreshTabVisualState(QWoShowerWidget *tabOwner)
+{
+    if(m_tab == nullptr || tabOwner == nullptr) {
+        return;
+    }
+    for(int i = 0; i < m_tab->count(); ++i) {
+        if(m_tab->tabData(i).value<QWoShowerWidget*>() == tabOwner) {
+            refreshTabVisualState(i);
+            return;
+        }
+    }
+}
+
+void QWoMainWindow::refreshTabVisualState(int idx)
+{
+    if(m_tab == nullptr || idx < 0 || idx >= m_tab->count()) {
+        return;
+    }
+    QWoShowerWidget *sw = m_tab->tabData(idx).value<QWoShowerWidget*>();
+    if(sw == nullptr) {
+        return;
+    }
+
+    const QWoShowerWidget::ETabConnectionState connState = sw->tabConnectionState();
+    if(connState != QWoShowerWidget::eTabStateNone) {
+        ensureTabStatusIcons();
+        switch(connState) {
+        case QWoShowerWidget::eTabStateConnecting:
+            m_tab->setTabIcon(idx, m_icoTabConnecting);
+            break;
+        case QWoShowerWidget::eTabStateConnected:
+            m_tab->setTabIcon(idx, m_icoTabConnected);
+            break;
+        case QWoShowerWidget::eTabStatePartialDisconnected:
+            m_tab->setTabIcon(idx, m_icoTabPartialDisconnected);
+            break;
+        case QWoShowerWidget::eTabStateDisconnected:
+            m_tab->setTabIcon(idx, m_icoTabDisconnected);
+            break;
+        case QWoShowerWidget::eTabStateNone:
+        default:
+            break;
+        }
+    }
+
+    if(connState == QWoShowerWidget::eTabStateDisconnected) {
+        m_tab->setTabTextColor(idx, QColor(QStringLiteral("#EE534F")));
+    }else if(connState == QWoShowerWidget::eTabStatePartialDisconnected) {
+        m_tab->setTabTextColor(idx, QColor(QStringLiteral("#F0883E")));
+    }else if(isTabNotified(sw)) {
+        m_tab->setTabTextColor(idx, QColor(QStringLiteral("#F38BA8")));
+    }else{
+        m_tab->setTabTextColor(idx, QColor());
+    }
+    m_tab->update();
 }
 
 bool QWoMainWindow::isTabNotified(QWoShowerWidget *tabOwner) const
@@ -780,7 +1036,7 @@ void QWoMainWindow::handleTerminalNotification(QWoShowerWidget *tabOwner, const 
         if(!curText.startsWith(badgePrefix)) {
             m_tab->setTabText(tabIdx, badgePrefix + curText);
         }
-        m_tab->setTabTextColor(tabIdx, QColor(QStringLiteral("#F38BA8")));
+        refreshTabVisualState(tabIdx);
     }
 
     const QString notifTitle = !title.isEmpty() ? title : (!tabLabel.isEmpty() ? tabLabel : tr("FOSTerm"));
@@ -1311,12 +1567,23 @@ void QWoMainWindow::onActionExitTriggered()
 
 void QWoMainWindow::onActionToolbarTriggered()
 {
-    ui->mainToolBar->setVisible(!ui->mainToolBar->isVisible());
+    if(ui->mainToolBar == nullptr) {
+        return;
+    }
+    bool show = !ui->mainToolBar->isVisible();
+    ui->mainToolBar->setVisible(show);
+    QWoSetting::setValue("toolbar/visible", show);
+    if(ui->actionToolBar) {
+        ui->actionToolBar->setChecked(show);
+    }
 }
 
 void QWoMainWindow::onActionSessionListTriggered()
 {
     onLayout();
+    if(ui->actionSessionList && m_sessionDock) {
+        ui->actionSessionList->setChecked(m_sessionDock->isVisible());
+    }
 }
 
 void QWoMainWindow::onActionTTYOptionsTriggered()
@@ -1949,6 +2216,12 @@ void QWoMainWindow::onMenuEditAboutToShow()
 void QWoMainWindow::onMenuViewAboutToShow()
 {
     bool hasTerm = (activeTermWidget() != nullptr);
+    if(ui->actionToolBar && ui->mainToolBar) {
+        ui->actionToolBar->setChecked(ui->mainToolBar->isVisible());
+    }
+    if(ui->actionSessionList && m_sessionDock) {
+        ui->actionSessionList->setChecked(m_sessionDock->isVisible());
+    }
     if(m_actSftpDock && m_sftpDock) {
         m_actSftpDock->setChecked(m_sftpDock->isVisible());
     }
@@ -2092,7 +2365,11 @@ void QWoMainWindow::initMenuBar()
     QObject::connect(ui->actionRestore, SIGNAL(triggered()), this, SLOT(onActionRestoreTriggered()));
     QObject::connect(ui->actionMigrate, SIGNAL(triggered()), this, SLOT(onActionMigrateTriggered()));
     QObject::connect(ui->actionExit, SIGNAL(triggered()), this, SLOT(onActionExitTriggered()));
+    ui->actionToolBar->setCheckable(true);
+    ui->actionToolBar->setChecked(ui->mainToolBar ? ui->mainToolBar->isVisible() : true);
     QObject::connect(ui->actionToolBar, SIGNAL(triggered()), this, SLOT(onActionToolbarTriggered()));
+    ui->actionSessionList->setCheckable(true);
+    ui->actionSessionList->setChecked(m_sessionDock ? m_sessionDock->isVisible() : true);
     QObject::connect(ui->actionSessionList, SIGNAL(triggered()), this, SLOT(onActionSessionListTriggered()));
     QObject::connect(ui->actionTTYOptions, SIGNAL(triggered()), this, SLOT(onActionTTYOptionsTriggered()));
     QObject::connect(ui->actionVNCOptions, SIGNAL(triggered()), this, SLOT(onActionVNCOptionsTriggered()));
@@ -2209,6 +2486,14 @@ void QWoMainWindow::initToolBar()
     tool->setWindowTitle(tr("Toolbar"));
     tool->setMovable(false);
     tool->setIconSize(QSize(15, 15));
+    if(QAction *actToggle = tool->toggleViewAction()) {
+        QObject::connect(actToggle, &QAction::triggered, this, [this](bool checked) {
+            QWoSetting::setValue("toolbar/visible", checked);
+            if(ui->actionToolBar) {
+                ui->actionToolBar->setChecked(checked);
+            }
+        });
+    }
 
     // Group 1: Sessions & Quick Connect
     QPushButton *btn = new QPushButton(QIcon("../private/skins/black/nodes.png"), tr("Sessions"), tool);
@@ -2328,6 +2613,10 @@ void QWoMainWindow::initTabShortcuts()
 
 void QWoMainWindow::applyGlobalInputPreferences()
 {
+    m_tabHoverSwitchDelayMs = QWoSetting::tabHoverSwitchDelayMs();
+    if(m_tabHoverSwitchDelayMs <= 0) {
+        cancelTabHoverSwitch();
+    }
     QList<QPointer<QWoTermWidget>> all = QWoTermWidget::termsAll();
     for(int i = 0; i < all.size(); ++i) {
         QWoTermWidget *t = all.at(i);
@@ -2858,9 +3147,59 @@ void QWoMainWindow::applyCustomShortcuts()
     }
 }
 
+bool QWoMainWindow::isPointOnTabCloseButton(int idx, const QPoint &pos) const
+{
+    if(m_tab == nullptr || idx < 0 || idx >= m_tab->count()) {
+        return false;
+    }
+    if(QWidget *btnR = m_tab->tabButton(idx, QTabBar::RightSide)) {
+        if(btnR->isVisible() && btnR->geometry().contains(pos)) {
+            return true;
+        }
+    }
+    if(QWidget *btnL = m_tab->tabButton(idx, QTabBar::LeftSide)) {
+        if(btnL->isVisible() && btnL->geometry().contains(pos)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void QWoMainWindow::cancelTabHoverSwitch()
+{
+    if(m_tabHoverTimer && m_tabHoverTimer->isActive()) {
+        m_tabHoverTimer->stop();
+    }
+    m_tabHoverPendingIdx = -1;
+}
+
 bool QWoMainWindow::eventFilter(QObject *obj, QEvent *ev)
 {
     QEvent::Type type = ev->type();
+    if(obj == m_tab && m_tab != nullptr) {
+        if(type == QEvent::MouseMove) {
+            if(m_tabHoverSwitchDelayMs <= 0
+               || QApplication::mouseButtons() != Qt::NoButton
+               || QApplication::activeModalWidget() != nullptr
+               || QApplication::activePopupWidget() != nullptr) {
+                cancelTabHoverSwitch();
+            }else{
+                QMouseEvent *me = static_cast<QMouseEvent*>(ev);
+                QPoint pos = me->pos();
+                int idx = m_tab->tabAt(pos);
+                if(idx < 0 || idx == m_tab->currentIndex() || isPointOnTabCloseButton(idx, pos)) {
+                    cancelTabHoverSwitch();
+                }else if(idx != m_tabHoverPendingIdx) {
+                    m_tabHoverPendingIdx = idx;
+                    if(m_tabHoverTimer) {
+                        m_tabHoverTimer->start(m_tabHoverSwitchDelayMs);
+                    }
+                }
+            }
+        }else if(type == QEvent::Leave || type == QEvent::MouseButtonPress || type == QEvent::Wheel) {
+            cancelTabHoverSwitch();
+        }
+    }
     if((type == QEvent::ShortcutOverride || type == QEvent::KeyPress) && obj && obj->isWidgetType()) {
         if(QApplication::activeWindow() == this
            && QApplication::activeModalWidget() == nullptr
@@ -3498,6 +3837,18 @@ void QWoMainWindow::restoreLastState()
         if(m_btnStatusSftpDock) {
             m_btnStatusSftpDock->setChecked(m_sftpDock->isVisible());
         }
+    }
+    if(ui->mainToolBar) {
+        QVariant tbVis = QWoSetting::value("toolbar/visible");
+        if(tbVis.isValid()) {
+            ui->mainToolBar->setVisible(tbVis.toBool());
+        }
+        if(ui->actionToolBar) {
+            ui->actionToolBar->setChecked(ui->mainToolBar->isVisible());
+        }
+    }
+    if(ui->actionSessionList && m_sessionDock) {
+        ui->actionSessionList->setChecked(m_sessionDock->isVisible());
     }
     setWindTermSidebarsEnabled(QWoSetting::operationMode() == QLatin1String("windterm"));
     updateStatusBarInfo();

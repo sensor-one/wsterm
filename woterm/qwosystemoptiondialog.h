@@ -26,6 +26,7 @@ class QRadioButton;
 class QCheckBox;
 class QLabel;
 class QKeySequenceEdit;
+class QDoubleSpinBox;
 
 class QWoSystemOptionDialog : public QDialog
 {
@@ -60,6 +61,7 @@ private:
     bool m_initRightClickDirectPaste;
     QString m_initTuiMouseMode;
     bool m_initAutoCopyOnSelect;
+    int m_initTabHoverDelayMs;
     QMap<QString, QKeySequence> m_initShortcuts;
 
     QPointer<QRadioButton> m_radModeDefault;
@@ -73,6 +75,7 @@ private:
     QPointer<QRadioButton> m_radTuiAppPassthrough;
     QPointer<QRadioButton> m_radTuiSinglePasteDoubleApp;
     QPointer<QCheckBox> m_chkAutoCopyOnSelect;
+    QPointer<QDoubleSpinBox> m_spinTabHoverSec;
     QMap<QString, QPointer<QKeySequenceEdit>> m_shortcutEdits;
 };
 

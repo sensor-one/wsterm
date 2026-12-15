@@ -34,6 +34,7 @@ public:
     virtual ~QWoTelnetTermWidget();
 
     bool isConnected();
+    virtual EConnectionState connectionState() const override;
     void stop();
     Q_INVOKABLE void reconnect();
 private slots:

@@ -67,6 +67,20 @@ bool QWoTelnetTermWidget::isConnected()
     return m_telnet != nullptr && m_stateConnected != ESC_Disconnected;
 }
 
+QWoTermWidget::EConnectionState QWoTelnetTermWidget::connectionState() const
+{
+    switch(m_stateConnected) {
+    case ESC_Connected:
+        return ECS_Connected;
+    case ESC_Disconnected:
+        return ECS_Disconnected;
+    case ESC_Ready:
+    case ESC_Connecting:
+    default:
+        return ECS_Connecting;
+    }
+}
+
 void QWoTelnetTermWidget::stop()
 {
     m_telnet->stop();
@@ -75,10 +89,14 @@ void QWoTelnetTermWidget::stop()
 void QWoTelnetTermWidget::onFinishArrived(int code)
 {
     //qDebug() << "exitcode" << code;
+    bool changed = (m_stateConnected != ESC_Disconnected);
     m_stateConnected = ESC_Disconnected;
     showLoading(false);
     m_term->parseError("\r\nthe session is closed");
     m_term->parseError("\r\npress any key to popup selection dialog.");
+    if(changed) {
+        notifyConnectionStateChanged();
+    }
 }
 
 void QWoTelnetTermWidget::onDataArrived(const QByteArray &buf)
@@ -86,7 +104,10 @@ void QWoTelnetTermWidget::onDataArrived(const QByteArray &buf)
     static QRegExp rgxUser(".* login: $");
     static QRegExp rgxPwd(".*Password: $");
 
-    m_stateConnected = ESC_Connected;
+    if(m_stateConnected != ESC_Connected) {
+        m_stateConnected = ESC_Connected;
+        notifyConnectionStateChanged();
+    }
 
     showLoading(false);
     if(m_modem->isRunning()) {
@@ -389,6 +410,7 @@ void QWoTelnetTermWidget::reconnect()
     QSize sz = m_term->termSize();
     m_telnet->updateSize(sz.width(), sz.height());
     m_stateConnected = ESC_Connecting;
+    notifyConnectionStateChanged();
 }
 
 void QWoTelnetTermWidget::resizeEvent(QResizeEvent *ev)

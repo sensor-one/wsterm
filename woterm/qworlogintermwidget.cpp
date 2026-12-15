@@ -70,6 +70,20 @@ bool QWoRLoginTermWidget::isConnected()
     return m_rlogin != nullptr && m_stateConnected != ESC_Disconnected;
 }
 
+QWoTermWidget::EConnectionState QWoRLoginTermWidget::connectionState() const
+{
+    switch(m_stateConnected) {
+    case ESC_Connected:
+        return ECS_Connected;
+    case ESC_Disconnected:
+        return ECS_Disconnected;
+    case ESC_Ready:
+    case ESC_Connecting:
+    default:
+        return ECS_Connecting;
+    }
+}
+
 void QWoRLoginTermWidget::stop()
 {
     if(m_rlogin) {
@@ -85,6 +99,7 @@ void QWoRLoginTermWidget::onFinishArrived(int code)
         m_stateConnected = ESC_Disconnected;
         m_term->parseError("\r\nthe session is closed");
         m_term->parseError("\r\npress any key to popup selection dialog.");
+        notifyConnectionStateChanged();
     }
 }
 
@@ -94,7 +109,10 @@ void QWoRLoginTermWidget::onDataArrived(const QByteArray &buf)
     static QRegExp rgxPwd(".*Password: $");
 
     showLoading(false);
-    m_stateConnected = ESC_Connected;
+    if(m_stateConnected != ESC_Connected) {
+        m_stateConnected = ESC_Connected;
+        notifyConnectionStateChanged();
+    }
     if(m_modem->isRunning()) {
         if(!m_modem->onReceive(buf)) {
             //qDebug() << "onDataArrived" << buf;
@@ -487,6 +505,7 @@ void QWoRLoginTermWidget::reconnect(bool restore)
     */
     m_restoreLastActivePath = false;
     m_stateConnected = ESC_Connecting;
+    notifyConnectionStateChanged();
 }
 
 void QWoRLoginTermWidget::resizeEvent(QResizeEvent *ev)

@@ -33,6 +33,7 @@
 #include <QScrollArea>
 #include <QKeySequenceEdit>
 #include <QKeyEvent>
+#include <QDoubleSpinBox>
 
 namespace {
 
@@ -98,7 +99,8 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
     ui(new Ui::QWoSystemOptionDialog),
     m_modeChangedByUser(false),
     m_initRightClickDirectPaste(false),
-    m_initAutoCopyOnSelect(true)
+    m_initAutoCopyOnSelect(true),
+    m_initTabHoverDelayMs(0)
 {
     Qt::WindowFlags flags = windowFlags();
     setWindowFlags(flags &~Qt::WindowContextHelpButtonHint);
@@ -246,6 +248,30 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
         selLay->addWidget(m_chkAutoCopyOnSelect);
         lay->addWidget(grpSelect);
 
+        QGroupBox *grpTabBar = new QGroupBox(tr("Tab Bar"), tabMouse);
+        QHBoxLayout *tabBarLay = new QHBoxLayout(grpTabBar);
+        tabBarLay->setSpacing(8);
+
+        QLabel *lblHover = new QLabel(tr("Switch tab after hovering:"), grpTabBar);
+        m_spinTabHoverSec = new QDoubleSpinBox(grpTabBar);
+        m_spinTabHoverSec->setRange(0.0, 5.0);
+        m_spinTabHoverSec->setDecimals(2);
+        m_spinTabHoverSec->setSingleStep(0.10);
+        m_spinTabHoverSec->setSuffix(tr(" s"));
+        m_spinTabHoverSec->setSpecialValueText(tr("Off (0 s)"));
+        m_spinTabHoverSec->setMinimumWidth(120);
+        m_spinTabHoverSec->setToolTip(
+            tr("Automatically switch to a tab after hovering the mouse cursor over it for the specified duration. Set to 0 to disable."));
+        m_initTabHoverDelayMs = QWoSetting::tabHoverSwitchDelayMs();
+        m_spinTabHoverSec->setValue(m_initTabHoverDelayMs / 1000.0);
+
+        QLabel *lblHoverHint = new QLabel(tr("(0 = Off)"), grpTabBar);
+        tabBarLay->addWidget(lblHover);
+        tabBarLay->addWidget(m_spinTabHoverSec);
+        tabBarLay->addWidget(lblHoverHint);
+        tabBarLay->addStretch(1);
+        lay->addWidget(grpTabBar);
+
         QLabel *lblTip = new QLabel(
             tr("These mouse and copy/paste settings take effect immediately on all open terminals without restarting.\n"
                "In TUI mouse mode, hold Shift+Right-Click to open FOSTerm's menu or Shift+Drag to select text locally."),
@@ -354,7 +380,7 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
     QObject::connect(ui->btnCancel, SIGNAL(clicked()), this, SLOT(close()));
     QObject::connect(ui->skinChooser, SIGNAL(currentIndexChanged(QString)), this, SLOT(onSkinCurrentIndexChanged(QString)));
 
-    resize(600, 520);
+    resize(600, 560);
 }
 
 QWoSystemOptionDialog::~QWoSystemOptionDialog()
@@ -456,6 +482,7 @@ void QWoSystemOptionDialog::restoreInitialUiSnapshot()
         if(m_radTuiPasteMiddleMenu) m_radTuiPasteMiddleMenu->setChecked(true);
     }
     if(m_chkAutoCopyOnSelect) m_chkAutoCopyOnSelect->setChecked(m_initAutoCopyOnSelect);
+    if(m_spinTabHoverSec) m_spinTabHoverSec->setValue(m_initTabHoverDelayMs / 1000.0);
     for(auto it = m_shortcutEdits.constBegin(); it != m_shortcutEdits.constEnd(); ++it) {
         if(it.value()) {
             it.value()->setKeySequence(m_initShortcuts.value(it.key()));
@@ -492,6 +519,9 @@ void QWoSystemOptionDialog::onButtonSaveClicked()
     }
     if(m_chkAutoCopyOnSelect) {
         QWoSetting::setAutoCopyOnSelect(m_chkAutoCopyOnSelect->isChecked());
+    }
+    if(m_spinTabHoverSec) {
+        QWoSetting::setTabHoverSwitchDelayMs(qRound(m_spinTabHoverSec->value() * 1000.0));
     }
     for(auto it = m_shortcutEdits.constBegin(); it != m_shortcutEdits.constEnd(); ++it) {
         if(it.value()) {

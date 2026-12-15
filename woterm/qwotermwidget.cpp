@@ -125,6 +125,19 @@ QWoShowerWidget *QWoTermWidget::implementWidget()
     return m_implementWidget;
 }
 
+void QWoTermWidget::notifyConnectionStateChanged()
+{
+    if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+        QWoShowerWidget *owner = findTermImpl();
+        if(owner == nullptr) {
+            owner = m_implementWidget;
+        }
+        if(owner != nullptr) {
+            mw->refreshTabVisualState(owner);
+        }
+    }
+}
+
 void QWoTermWidget::closeAndDelete()
 {
     m_bexit = true;

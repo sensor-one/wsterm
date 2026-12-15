@@ -46,6 +46,7 @@ public:
 
     Q_INVOKABLE void openInput();
     void closeInput();
+    virtual ETabConnectionState tabConnectionState() const override;
 signals:
     void aboutToClose(QCloseEvent* event);
 

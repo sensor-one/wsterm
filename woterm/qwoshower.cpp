@@ -963,6 +963,9 @@ void QWoShower::createTab(QWoShowerWidget *impl, const QIcon&icon, const QString
     int idx = m_tab->insertTab(pos, icon, tabName);
     m_tab->setCurrentIndex(idx);
     m_tab->setTabData(idx, QVariant::fromValue(impl));
+    if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+        mw->refreshTabVisualState(impl);
+    }
     QObject::connect(impl, SIGNAL(destroyed(QObject*)), this, SLOT(onTabWidgetDestroy(QObject*)), Qt::UniqueConnection);
     setCurrentWidget(impl);
     notifyActiveTargetsChanged();

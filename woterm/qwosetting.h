@@ -179,6 +179,8 @@ public:
     static void setAutoCopyOnSelect(bool on);
     static QString tuiMouseRightClickMode();
     static void setTuiMouseRightClickMode(const QString& mode);
+    static int tabHoverSwitchDelayMs();
+    static void setTabHoverSwitchDelayMs(int ms);
     static QString operationMode();
     static void setOperationMode(const QString& mode);
     static QStringList windTermSidePanels(bool rightSide);

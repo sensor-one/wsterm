@@ -39,6 +39,14 @@ public:
         eAllConnected
     };
 
+    enum ETabConnectionState {
+        eTabStateNone = 0,
+        eTabStateConnecting,
+        eTabStateConnected,
+        eTabStatePartialDisconnected,
+        eTabStateDisconnected
+    };
+
     enum EHistoryFileState {
         eNever,
         eNoFile,
@@ -62,6 +70,9 @@ public:
     virtual ESessionState sessionState(){
         return eUnknow;
     };
+    virtual ETabConnectionState tabConnectionState() const {
+        return eTabStateNone;
+    }
     virtual void stopSession(){
 
     };

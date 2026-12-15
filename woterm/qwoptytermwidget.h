@@ -39,6 +39,7 @@ public:
     bool isConnected() {
         return true;
     }
+    virtual EConnectionState connectionState() const override;
 private slots:
     void onFinishArrived(int code);
     void onConnectionFinished(bool ok);

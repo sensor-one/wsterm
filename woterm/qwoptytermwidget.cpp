@@ -61,6 +61,20 @@ QWoPtyTermWidget::~QWoPtyTermWidget()
     QWoPtyFactory::instance()->release(m_pty);
 }
 
+QWoTermWidget::EConnectionState QWoPtyTermWidget::connectionState() const
+{
+    switch(m_stateConnected) {
+    case ESC_Connected:
+        return ECS_Connected;
+    case ESC_Disconnected:
+        return ECS_Disconnected;
+    case ESC_Ready:
+    case ESC_Connecting:
+    default:
+        return ECS_Connecting;
+    }
+}
+
 void QWoPtyTermWidget::onFinishArrived(int code)
 {
     //qDebug() << "exitcode" << code;
@@ -69,17 +83,27 @@ void QWoPtyTermWidget::onFinishArrived(int code)
         m_stateConnected = ESC_Disconnected;
         m_term->parseError("\r\nthe session is closed");
         m_term->parseError("\r\npress any key to popup selection dialog.");
+        notifyConnectionStateChanged();
     }
 }
 
 void QWoPtyTermWidget::onConnectionFinished(bool ok)
 {
     showLoading(false);
+    EStateConnect nextState = ok ? ESC_Connected : ESC_Disconnected;
+    if(m_stateConnected != nextState) {
+        m_stateConnected = nextState;
+        notifyConnectionStateChanged();
+    }
 }
 
 void QWoPtyTermWidget::onDataArrived(const QByteArray &buf)
 {
     //qDebug() << buf;
+    if(m_stateConnected != ESC_Connected) {
+        m_stateConnected = ESC_Connected;
+        notifyConnectionStateChanged();
+    }
     m_term->parse(buf);
 }
 
@@ -214,6 +238,7 @@ void QWoPtyTermWidget::reconnect()
         QWoPtyFactory::instance()->release(m_pty);
     }
     m_stateConnected = ESC_Connecting;
+    notifyConnectionStateChanged();
     m_pty = QWoPtyFactory::instance()->create();
     QObject::connect(m_pty, SIGNAL(finishArrived(int)), this, SLOT(onFinishArrived(int)));
     QObject::connect(m_pty, SIGNAL(dataArrived(const QByteArray&)), this, SLOT(onDataArrived(const QByteArray&)));

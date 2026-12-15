@@ -34,6 +34,7 @@ public:
     explicit QWoRLoginTermWidget(const QString& target, int gid, QWidget *parent=nullptr);
     virtual ~QWoRLoginTermWidget();
     bool isConnected();
+    virtual EConnectionState connectionState() const override;
     void stop();
     Q_INVOKABLE void reconnect(bool restore = false);
 private slots:

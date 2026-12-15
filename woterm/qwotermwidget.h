@@ -61,6 +61,13 @@ public:
         ERKM_DirectPaste
     };
 
+    enum EConnectionState {
+        ECS_None = 0,
+        ECS_Connecting,
+        ECS_Connected,
+        ECS_Disconnected
+    };
+
 public:
     explicit QWoTermWidget(const QString& target, int gid, ETermType ttype, QWidget *parent=nullptr);
     virtual ~QWoTermWidget();
@@ -84,6 +91,9 @@ public:
     QString target() const;
     int gid() const;
     bool isLocalShell();
+    virtual EConnectionState connectionState() const {
+        return ECS_None;
+    }
 
     void showLoading(bool on);
     void reloadProperty();
@@ -119,6 +129,7 @@ protected:
     void initDefault();
     Q_INVOKABLE void initCustom();
     bool handleRightClickAction(QContextMenuEvent *ev);
+    void notifyConnectionStateChanged();
 protected slots:
     void onResetTermSize();
     void onCleanHistory();

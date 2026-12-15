@@ -18,6 +18,7 @@
 #include <QPointer>
 #include <QDockWidget>
 #include <QSet>
+#include <QIcon>
 
 class QMenuBar;
 class QMenu;
@@ -62,6 +63,8 @@ public:
     void showTemporaryStatus(const QString& msg, int durationMs = 3000);
     void handleTerminalNotification(QWoShowerWidget *tabOwner, const QString& title, const QString& body);
     bool isTabNotified(QWoShowerWidget *tabOwner) const;
+    void refreshTabVisualState(QWoShowerWidget *tabOwner);
+    void refreshTabVisualState(int idx);
 
 protected:
     void closeEvent(QCloseEvent *event);
@@ -222,6 +225,9 @@ private:
     void onSwapSidebarsRequested();
     void onSidePanelCurrentChanged(bool isRight, const QString& id);
     void clearTabNotificationBadge(int idx);
+    void ensureTabStatusIcons();
+    bool isPointOnTabCloseButton(int idx, const QPoint& pos) const;
+    void cancelTabHoverSwitch();
     void focusActiveTabContent();
     void populateBottomQuickMenu(QMenu *menu);
     void populateLocalShellMenu(QMenu *menu);
@@ -244,6 +250,13 @@ private:
 private:
     Ui::QWoMainWindow *ui;
     QPointer<QTabBar> m_tab;
+    QIcon m_icoTabConnecting;
+    QIcon m_icoTabConnected;
+    QIcon m_icoTabPartialDisconnected;
+    QIcon m_icoTabDisconnected;
+    QPointer<QTimer> m_tabHoverTimer;
+    int m_tabHoverPendingIdx;
+    int m_tabHoverSwitchDelayMs;
     QPointer<QToolButton> m_btnNewTab;
     QPointer<QMenu> m_newTabMenu;
     QPointer<QWoSessionList> m_sessions;

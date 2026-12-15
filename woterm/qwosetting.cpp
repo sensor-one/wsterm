@@ -845,6 +845,17 @@ void QWoSetting::setTuiMouseRightClickMode(const QString &mode)
     QWoSetting::setValue("input/tuiMouseRightClickMode", mode);
 }
 
+int QWoSetting::tabHoverSwitchDelayMs()
+{
+    int ms = QWoSetting::value("input/tabHoverSwitchDelayMs", 0).toInt();
+    return qBound(0, ms, 5000);
+}
+
+void QWoSetting::setTabHoverSwitchDelayMs(int ms)
+{
+    QWoSetting::setValue("input/tabHoverSwitchDelayMs", qBound(0, ms, 5000));
+}
+
 QString QWoSetting::operationMode()
 {
     return QWoSetting::value("app/operationMode", QStringLiteral("default")).toString();

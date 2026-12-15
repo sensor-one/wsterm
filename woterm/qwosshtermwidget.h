@@ -36,6 +36,7 @@ public:
     virtual ~QWoSshTermWidget();
 
     bool isConnected();
+    virtual EConnectionState connectionState() const override;
     void stop();
     Q_INVOKABLE void reconnect(bool restore=false);
     Q_INVOKABLE void executeCommand(const QByteArray& cmd);
