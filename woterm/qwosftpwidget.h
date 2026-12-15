@@ -57,7 +57,9 @@ public:
     explicit QWoSftpWidget(const QString& target, int gid, bool assist, QWidget *parent = 0);
     ~QWoSftpWidget();
 
-    void tryToSyncPath(const QString& path);    
+    void tryToSyncPath(const QString& path);
+signals:
+    void sftpInitFailed(const QString& reason);
 private:
     void openHome();
     void openDir(const QStringList& paths);
@@ -229,6 +231,7 @@ private:
     bool m_savePassword;
     bool m_bexit;
     bool m_bAssist;
+    bool m_initFailed;
 };
 
 #endif // QWOSFTPWIDGET_H

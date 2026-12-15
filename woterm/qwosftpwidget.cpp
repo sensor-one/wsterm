@@ -79,6 +79,7 @@ QWoSftpWidget::QWoSftpWidget(const QString &target, int gid, bool assist, QWidge
     , m_savePassword(false)
     , m_bexit(false)
     , m_bAssist(assist)
+    , m_initFailed(false)
     , m_uploadCheckSeq(0)
 {
     setAttribute(Qt::WA_StyledBackground, true);
@@ -238,6 +239,7 @@ QWoSftpWidget::QWoSftpWidget(const QString &target, int gid, bool assist, QWidge
 
 QWoSftpWidget::~QWoSftpWidget()
 {
+    m_bexit = true;
     delete ui;
 
     cleanupEditorsOrFilesWatch();
@@ -317,7 +319,7 @@ void QWoSftpWidget::release()
 {
     m_pendingUploads.clear();
     if(m_sftp) {
-        m_sftp->stop();
+        m_sftp->abort();
         QWoSshFactory::instance()->release(m_sftp);
     }
     m_sftp = nullptr;
@@ -623,6 +625,10 @@ void QWoSftpWidget::cleanupEditorsOrFilesWatch()
 
 void QWoSftpWidget::reconnect()
 {
+    if(m_bexit) {
+        return;
+    }
+    m_initFailed = false;
     if(m_passInput) {
         m_passInput->deleteLater();
     }
@@ -1107,8 +1113,17 @@ void QWoSftpWidget::onRemoteMenuDeselectAll()
 
 void QWoSftpWidget::onFinishArrived(int code)
 {
-    //qDebug() << "exitcode" << code;      
+    //qDebug() << "exitcode" << code;
     m_pendingUploads.clear();
+    if(m_bexit) {
+        return;
+    }
+    if(m_bAssist && m_initFailed) {
+        if(m_loading) {
+            m_loading->hide();
+        }
+        return;
+    }
     if(m_mask && m_mask->isVisible()) {
         return;
     }
@@ -1128,6 +1143,17 @@ void QWoSftpWidget::onFinishArrived(int code)
 
 void QWoSftpWidget::onErrorArrived(const QString &err, const QVariantMap& userData)
 {
+    if(m_bexit) {
+        return;
+    }
+    if(m_bAssist && userData.value("sftpInitFailed").toBool()) {
+        m_initFailed = true;
+        if(m_loading) {
+            m_loading->hide();
+        }
+        emit sftpInitFailed(err);
+        return;
+    }
     QKxMessageBox::warning(this, tr("Error"), err);
 }
 

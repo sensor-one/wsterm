@@ -7,6 +7,7 @@
 
 #include "qwosftpsidepanel.h"
 #include "qwosftpwidget.h"
+#include "qwosetting.h"
 
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -157,8 +158,18 @@ void QWoSftpSidePanel::updateHeaderAndEmptyState()
     }
     if(m_emptyLabel && m_btnEmptyAction) {
         if(hasSession) {
-            m_emptyLabel->setText(tr("SFTP is disconnected for %1.").arg(m_activeTarget));
-            m_btnEmptyAction->setText(tr("Connect SFTP"));
+            const QString failReason = m_failedReasons.value(key);
+            if(!failReason.isEmpty()) {
+                m_emptyLabel->setText(
+                    tr("SFTP is unavailable for %1.\n%2\n\n(Network devices such as Cisco/Huawei often allow SSH shell only.)")
+                        .arg(m_activeTarget, failReason));
+                m_btnEmptyAction->setText(tr("Retry SFTP"));
+            }else{
+                m_emptyLabel->setText(
+                    tr("SFTP is not connected for %1.\nClick below to connect on demand.")
+                        .arg(m_activeTarget));
+                m_btnEmptyAction->setText(tr("Connect SFTP"));
+            }
             m_btnEmptyAction->setVisible(true);
         }else{
             m_emptyLabel->setText(tr("Open or switch to an SSH tab to browse remote files via SFTP."));
@@ -181,16 +192,36 @@ void QWoSftpSidePanel::ensureCurrentPanel(bool forceCreate)
     QString key = panelKey(m_activeTarget, m_activeGid);
     if(forceCreate) {
         m_closedManually.remove(key);
+        m_failedReasons.remove(key);
     }
     QPointer<QWoSftpWidget> panel = m_panels.value(key);
     if(panel == nullptr) {
-        if(!forceCreate && m_closedManually.contains(key)) {
+        const bool allowAuto = QWoSetting::autoConnectSftpPanel()
+                               && !m_closedManually.contains(key)
+                               && !m_failedReasons.contains(key);
+        if(!forceCreate && !allowAuto) {
             m_stack->setCurrentWidget(m_emptyWidget);
             updateHeaderAndEmptyState();
             return;
         }
         panel = new QWoSftpWidget(m_activeTarget, m_activeGid, true, m_stack);
         panel->setMinimumWidth(30);
+        QObject::connect(panel, &QWoSftpWidget::sftpInitFailed, this, [this, key](const QString &reason) {
+            m_failedReasons.insert(key, reason);
+            QPointer<QWoSftpWidget> failedPanel = m_panels.take(key);
+            if(failedPanel) {
+                if(m_stack) {
+                    m_stack->removeWidget(failedPanel);
+                }
+                failedPanel->deleteLater();
+            }
+            if(!m_activeTarget.isEmpty() && key == panelKey(m_activeTarget, m_activeGid)) {
+                if(m_stack) {
+                    m_stack->setCurrentWidget(m_emptyWidget);
+                }
+            }
+            updateHeaderAndEmptyState();
+        });
         m_panels.insert(key, panel);
         m_stack->addWidget(panel);
     }
@@ -205,6 +236,7 @@ void QWoSftpSidePanel::removePanel(const QString &key)
     }
     m_owners.remove(key);
     m_closedManually.remove(key);
+    m_failedReasons.remove(key);
     QPointer<QWoSftpWidget> panel = m_panels.take(key);
     if(panel) {
         if(m_stack) {

@@ -156,6 +156,8 @@ public:
 
     static bool allowSftpToOpenFile();
     static void setAllowSftpToOpenFile(bool on);
+    static bool autoConnectSftpPanel();
+    static void setAutoConnectSftpPanel(bool on);
 
     // WindTerm-aligned session favorites & quick connect settings
     static QStringList favoriteSessions();

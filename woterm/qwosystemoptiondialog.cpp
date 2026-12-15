@@ -160,6 +160,20 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
         tdLay->addWidget(m_chkOutputHighlight);
         lay->addWidget(grpTermDisplay);
 
+        QGroupBox *grpSftpOpt = new QGroupBox(tr("SFTP Side Panel"), tabGeneral);
+        QVBoxLayout *sftpOptLay = new QVBoxLayout(grpSftpOpt);
+        sftpOptLay->setSpacing(4);
+        m_chkAutoConnectSftp = new QCheckBox(
+            tr("Auto-connect right SFTP panel when opening SSH sessions"), grpSftpOpt);
+        m_chkAutoConnectSftp->setChecked(QWoSetting::autoConnectSftpPanel());
+        QLabel *lblSftpOptHint = new QLabel(
+            tr("Leave unchecked for Cisco/Huawei and other network devices that only allow SSH shell; you can still click \"Connect SFTP\" in the panel whenever needed."),
+            grpSftpOpt);
+        lblSftpOptHint->setWordWrap(true);
+        sftpOptLay->addWidget(m_chkAutoConnectSftp);
+        sftpOptLay->addWidget(lblSftpOptHint);
+        lay->addWidget(grpSftpOpt);
+
         QGroupBox *grpQuickImport = new QGroupBox(tr("Quick Commands Import"), tabGeneral);
         QVBoxLayout *qiLay = new QVBoxLayout(grpQuickImport);
         qiLay->setSpacing(6);
@@ -437,6 +451,9 @@ void QWoSystemOptionDialog::onButtonSaveClicked()
     }
     if(m_chkAutoCopyOnSelect) {
         QWoSetting::setAutoCopyOnSelect(m_chkAutoCopyOnSelect->isChecked());
+    }
+    if(m_chkAutoConnectSftp) {
+        QWoSetting::setAutoConnectSftpPanel(m_chkAutoConnectSftp->isChecked());
     }
     if(m_spinTabHoverSec) {
         QWoSetting::setTabHoverSwitchDelayMs(qRound(m_spinTabHoverSec->value() * 1000.0));

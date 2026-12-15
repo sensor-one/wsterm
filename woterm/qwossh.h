@@ -127,6 +127,9 @@ public:
     inline QString targetHost() const {
         return m_host;
     }
+    inline bool isClosed() const {
+        return m_closed.loadAcquire() != 0;
+    }
     // last command exit code.
     // usefull for powshell command mode.
     // shell command exit code normal is bigger than zero.
@@ -152,6 +155,7 @@ protected:
     QPointer<QWoSSHConnection> m_conn;
     int m_lastCommandExitStatus;
     QString m_host;
+    QAtomicInt m_closed;
 };
 
 class QWoSshShell : public QWoSshChannel
@@ -242,10 +246,13 @@ public:
 private slots:
     void onChannelFinishArrived(int);
     void onConnectionFinishArrived(int);
+    void onRetryDeleteConnections();
     void onAboutToQuit();
 private:
+    void scheduleConnectionDelete(QWoSSHConnection *conn);
     void cleanup();
 private:
     QList<QPointer<QWoSshChannel>> m_dels;
+    QList<QPointer<QWoSSHConnection>> m_pendingDeleteConns;
     QMap<int, QPointer<QWoSSHConnection>> m_objs;
 };

@@ -37,6 +37,7 @@
 #include <QUrl>
 #include <QMap>
 #include <QSet>
+#include <QTimer>
 
 #ifdef Q_OS_WIN
 #include <winsock2.h>
@@ -315,7 +316,10 @@ public:
     }
 
     void handleClose(int code) {
-       // qDebug() << "handleClose" << "ssh_channel_get_exit_status" << m_lastCommandExitStatus;
+        if(!m_closed.testAndSetOrdered(0, 1)) {
+            return;
+        }
+        // qDebug() << "handleClose" << "ssh_channel_get_exit_status" << m_lastCommandExitStatus;
         if(m_channel) {
             ssh_channel_close(m_channel);
             m_lastCommandExitStatus = ssh_channel_get_exit_status(m_channel);
@@ -1832,31 +1836,59 @@ private:
 
 
     virtual bool handleOpen(void *session){
-        sftp_session sftp = sftp_new(ssh_session(session));
+        if(m_abort || m_closed.loadAcquire() != 0) {
+            return false;
+        }
+        ssh_session sshSess = ssh_session(session);
+        // Use a bounded short timeout during SFTP subsystem negotiation so network devices
+        // (e.g., Cisco/Huawei switches that reject or silently drop SFTP) cannot block the shared SSH thread.
+        long sftpInitTimeoutSec = 4;
+        long normalTimeoutSec = 15;
+        ssh_options_set(sshSess, SSH_OPTIONS_TIMEOUT, &sftpInitTimeoutSec);
+
+        sftp_session sftp = sftp_new(sshSess);
         if (sftp == nullptr) {
-            handleError(tr("Error allocating SFTP session: %1").arg(ssh_get_error(ssh_session(session))), QVariantMap());
+            ssh_options_set(sshSess, SSH_OPTIONS_TIMEOUT, &normalTimeoutSec);
+            QVariantMap errMeta;
+            errMeta.insert("sftpInitFailed", true);
+            handleError(tr("Error allocating SFTP session: %1").arg(ssh_get_error(sshSess)), errMeta);
+            return false;
+        }
+        if(m_abort || m_closed.loadAcquire() != 0) {
+            ssh_options_set(sshSess, SSH_OPTIONS_TIMEOUT, &normalTimeoutSec);
+            sftp_free(sftp);
             return false;
         }
         int n = 0;
         do{
             char msg[128];
             n = ssh_channel_read_timeout(sftp->channel, msg, 128, 0, 100);
-        }while(n > 0);
+        }while(n > 0 && !m_abort);
         do{
             char msg[128];
             n = ssh_channel_read_timeout(sftp->channel, msg, 128, 1, 100);
-        }while(n > 0);
-        if(sftp_init(sftp) != SSH_OK) {
-            handleError(tr("Error initializing SFTP session: %1").arg(ssh_get_error(ssh_session(session))), QVariantMap());
+        }while(n > 0 && !m_abort);
+        if(m_abort || sftp_init(sftp) != SSH_OK) {
+            ssh_options_set(sshSess, SSH_OPTIONS_TIMEOUT, &normalTimeoutSec);
+            if(!m_abort) {
+                QVariantMap errMeta;
+                errMeta.insert("sftpInitFailed", true);
+                handleError(tr("Error initializing SFTP session: %1").arg(ssh_get_error(sshSess)), errMeta);
+            }
             sftp_free(sftp);
             return false;
         }
+        ssh_options_set(sshSess, SSH_OPTIONS_TIMEOUT, &normalTimeoutSec);
         m_sftp = sftp;
         m_channel = m_sftp->channel;
         return true;
     }
 
     virtual void handleClose(int code){
+        if(!m_closed.testAndSetOrdered(0, 1)) {
+            return;
+        }
+        m_abort = true;
         int err = m_sftp ? sftp_get_error(m_sftp) : -1;
         m_lastCommandExitStatus = err == SSH_FX_OK ? 0 : -1;
         m_opAsync = eNone;
@@ -2109,13 +2141,27 @@ class QSshMultClient : public QSshInteractiveClient
 private:
     QMap<ssh_channel, QPointer<QWoSshChannel>> m_all;
     QList<QPointer<QWoSshChannel>> tmp;
+    QAtomicInt m_sshFd;
 public:
     explicit QSshMultClient(const TargetInfo& ti, QObject *parent)
-        : QSshInteractiveClient(ti, parent) {
+        : QSshInteractiveClient(ti, parent)
+        , m_sshFd(-1) {
 
     }
 
     virtual ~QSshMultClient() {
+    }
+
+    void stop() override {
+        QSshInteractiveClient::stop();
+        int fd = m_sshFd.loadAcquire();
+        if(fd >= 0) {
+#ifdef Q_OS_WIN
+            ::shutdown(static_cast<SOCKET>(fd), SD_BOTH);
+#else
+            ::shutdown(fd, SHUT_RDWR);
+#endif
+        }
     }
 
     bool open() {
@@ -2334,13 +2380,19 @@ private:
 
     int channelRemove(QWoSshChannel *chn) {
         QMutexLocker locker(m_mtx);
-        m_all.remove(ssh_channel(chn->channel()));
+        if(chn) {
+            void *rawChn = chn->channel();
+            if(rawChn != nullptr) {
+                m_all.remove(ssh_channel(rawChn));
+            }
+            tmp.removeAll(chn);
+        }
         return m_all.count();
     }
 
     bool channelValid(QWoSshChannel *chn) {
         ssh_channel rchn = ssh_channel(chn->channel());
-        return !(ssh_channel_is_eof(rchn) || ssh_channel_is_closed(rchn));
+        return rchn != nullptr && !(ssh_channel_is_eof(rchn) || ssh_channel_is_closed(rchn));
     }
 
     int channelCount() {
@@ -2348,8 +2400,17 @@ private:
         return m_all.count();
     }
 
+    int pendingChannelCount() {
+        QMutexLocker locker(m_mtx);
+        return m_all.count() + tmp.count();
+    }
+
     void run() {
+        if(m_session != nullptr) {
+            m_sshFd.storeRelease(int(ssh_get_fd(m_session)));
+        }
         int ret = running();
+        m_sshFd.storeRelease(-1);
         removeAllChannel();
         qDebug() << "ret" << ret;
     }
@@ -2367,7 +2428,7 @@ private:
 #endif
         push(MT_WAITUP);
         bool hasMorePending = false;
-        while(1) {
+        while(!m_stopFlag) {
             timeval tm = hasMorePending ? timeval{0, 0} : timeval{3, 0};
             ssh_channel in[MAX_CHANNEL]={0};
             ssh_channel out[MAX_CHANNEL]={0};
@@ -2446,6 +2507,9 @@ private:
                         }
                     }
                 }
+                if(!hasMorePending && pendingChannelCount() == 0) {
+                    return 0;
+                }
             }
             for(int i = 0; i < MAX_CHANNEL && out[i] != 0; i++) {
                 done = true;
@@ -2462,10 +2526,10 @@ private:
                     }
                 }
             }
+            if(pendingChannelCount() == 0) {
+                return 0;
+            }
             if(!done) {
-                if(channelCount() == 0) {
-                    return 0;
-                }
                 ssh_send_keepalive(m_session);
             }
         }
@@ -2484,7 +2548,19 @@ QWoSSHConnection::QWoSSHConnection(QObject *parent)
 
 QWoSSHConnection::~QWoSSHConnection()
 {
+    stop();
     wait();
+    if(m_conn && m_conn->isRunning()) {
+        m_conn->stop();
+        m_conn->wait();
+    }
+    for(int i = 0; i < m_proxys.length(); i++) {
+        QSshProxyClient *cli = m_proxys.at(i);
+        if(cli && cli->isRunning()) {
+            cli->stop();
+            cli->wait();
+        }
+    }
 }
 
 QString QWoSSHConnection::hostName() const
@@ -2934,6 +3010,7 @@ bool QWoSSHConnection::connectToProxy(int i, const QString &host, ushort port)
 QWoSshChannel::QWoSshChannel(QObject *parent)
     : QObject(parent)
     , m_lastCommandExitStatus(-1)
+    , m_closed(0)
 {
 }
 
@@ -2943,6 +3020,7 @@ QWoSshChannel::~QWoSshChannel()
 
 bool QWoSshChannel::start(const QString &host, int gid)
 {
+    m_closed.storeRelease(0);
     m_host = host;
     QWoSshFactory *factory = QWoSshFactory::instance();
     bool ct = false;
@@ -2967,6 +3045,7 @@ bool QWoSshChannel::start(const QString &host, int gid)
 
 bool QWoSshChannel::start(const HostInfo &hi, int gid)
 {
+    m_closed.storeRelease(0);
     m_host = hi.name;
     QWoSshFactory *factory = QWoSshFactory::instance();
     bool ct = false;
@@ -3007,6 +3086,9 @@ void QWoSshChannel::setInputResult(const QString &pass)
 
 bool QWoSshChannel::hasRunning()
 {
+    if(m_closed.loadAcquire() != 0) {
+        return false;
+    }
     if(m_conn) {
         return m_conn->hasRunning();
     }
@@ -3389,14 +3471,50 @@ void QWoSshFactory::onChannelFinishArrived(int)
     }
 }
 
+void QWoSshFactory::scheduleConnectionDelete(QWoSSHConnection *conn)
+{
+    if(conn == nullptr) {
+        return;
+    }
+    conn->stop();
+    if(!conn->hasRunning()) {
+        conn->deleteLater();
+        return;
+    }
+    if(!m_pendingDeleteConns.contains(conn)) {
+        m_pendingDeleteConns.append(conn);
+    }
+    QTimer::singleShot(150, this, SLOT(onRetryDeleteConnections()));
+}
+
+void QWoSshFactory::onRetryDeleteConnections()
+{
+    for(int i = m_pendingDeleteConns.size() - 1; i >= 0; --i) {
+        QWoSSHConnection *conn = m_pendingDeleteConns.at(i);
+        if(conn == nullptr) {
+            m_pendingDeleteConns.removeAt(i);
+            continue;
+        }
+        if(!conn->hasRunning()) {
+            m_pendingDeleteConns.removeAt(i);
+            conn->deleteLater();
+        }
+    }
+    if(!m_pendingDeleteConns.isEmpty()) {
+        QTimer::singleShot(150, this, SLOT(onRetryDeleteConnections()));
+    }
+}
+
 void QWoSshFactory::onConnectionFinishArrived(int)
 {
     QWoSSHConnection *conn = qobject_cast<QWoSSHConnection*>(sender());
+    if(conn == nullptr) {
+        return;
+    }
     for(QMap<int, QPointer<QWoSSHConnection>>::iterator iter = m_objs.begin(); iter != m_objs.end(); iter++) {
         if(iter.value() == conn) {
-            conn->stop();
             m_objs.erase(iter);
-            conn->deleteLater();
+            scheduleConnectionDelete(conn);
             return;
         }
     }

@@ -56,6 +56,7 @@ private:
     QMap<QString, QPointer<QObject>> m_owners;
     QMap<QString, QMetaObject::Connection> m_ownerConns;
     QSet<QString> m_closedManually;
+    QMap<QString, QString> m_failedReasons;
 
     QString m_activeTarget;
     int m_activeGid;

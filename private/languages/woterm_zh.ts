@@ -10926,6 +10926,26 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
         <source>Connect SFTP</source>
         <translation>连接 SFTP</translation>
     </message>
+    <message>
+        <source>Retry SFTP</source>
+        <translation>重试连接 SFTP</translation>
+    </message>
+    <message>
+        <source>SFTP is not connected for %1.
+Click below to connect on demand.</source>
+        <translation>%1 尚未连接 SFTP。
+需要传输文件时请点击下方按钮按需连接。</translation>
+    </message>
+    <message>
+        <source>SFTP is unavailable for %1.
+%2
+
+(Network devices such as Cisco/Huawei often allow SSH shell only.)</source>
+        <translation>%1 无法使用 SFTP。
+%2
+
+（思科、华为等网络设备通常仅允许 SSH 终端，不开放 SFTP 服务。）</translation>
+    </message>
 </context>
 <context>
     <name>QWoSftpTransferWidget</name>
@@ -12144,6 +12164,18 @@ Make sure the corresponding SSH session is open and at a shell prompt.</source>
 </context>
 <context>
     <name>QWoSystemOptionDialog</name>
+    <message>
+        <source>SFTP Side Panel</source>
+        <translation>SFTP 侧边栏</translation>
+    </message>
+    <message>
+        <source>Auto-connect right SFTP panel when opening SSH sessions</source>
+        <translation>打开 SSH 会话时自动连接右侧 SFTP 面板</translation>
+    </message>
+    <message>
+        <source>Leave unchecked for Cisco/Huawei and other network devices that only allow SSH shell; you can still click &quot;Connect SFTP&quot; in the panel whenever needed.</source>
+        <translation>连接思科、华为等仅支持 SSH 终端的网络设备时建议保持取消勾选；需要传文件时仍可在右侧面板点击“连接 SFTP”按需连接。</translation>
+    </message>
     <message>
         <source>Legacy Session Groups Recovery</source>
         <translation>旧版会话分组恢复</translation>

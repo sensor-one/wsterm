@@ -590,6 +590,16 @@ void QWoSetting::setAllowSftpToOpenFile(bool on)
     setValue("admin/sftpOpenFile", on);
 }
 
+bool QWoSetting::autoConnectSftpPanel()
+{
+    return value("sftp/autoConnectSidePanel", false).toBool();
+}
+
+void QWoSetting::setAutoConnectSftpPanel(bool on)
+{
+    setValue("sftp/autoConnectSidePanel", on);
+}
+
 bool QWoSetting::serialportOnAppStart()
 {
     return value("admin/serialportAutoStart", false).toBool();
