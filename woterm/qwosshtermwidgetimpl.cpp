@@ -31,6 +31,57 @@ QWoSshTermWidgetImpl::~QWoSshTermWidgetImpl()
 
 }
 
+QString QWoSshTermWidgetImpl::currentRemotePath(int preferGid, const QString &preferTarget) const
+{
+    auto tryPane = [](QWoTermWidget *w) -> QString {
+        QWoSshTermWidget *ssh = qobject_cast<QWoSshTermWidget*>(w);
+        if(ssh == nullptr) {
+            return QString();
+        }
+        return ssh->currentRemotePath();
+    };
+    auto paneMatches = [&](QWoTermWidget *w, bool requireGid) -> bool {
+        QWoSshTermWidget *ssh = qobject_cast<QWoSshTermWidget*>(w);
+        if(ssh == nullptr) {
+            return false;
+        }
+        if(requireGid && preferGid > 0 && ssh->gid() == preferGid) {
+            return true;
+        }
+        if(!requireGid && !preferTarget.isEmpty() && ssh->target() == preferTarget) {
+            return true;
+        }
+        return preferGid <= 0 && preferTarget.isEmpty();
+    };
+
+    QWoTermWidget *focused = qobject_cast<QWoTermWidget*>(const_cast<QWoSshTermWidgetImpl*>(this)->lastFocusWidget());
+    if(focused && (paneMatches(focused, true) || paneMatches(focused, false))) {
+        QString p = tryPane(focused);
+        if(!p.isEmpty()) {
+            return p;
+        }
+    }
+    if(preferGid > 0) {
+        for(const QPointer<QWoTermWidget> &w : m_terms) {
+            if(paneMatches(w, true)) {
+                QString p = tryPane(w);
+                if(!p.isEmpty()) {
+                    return p;
+                }
+            }
+        }
+    }
+    for(const QPointer<QWoTermWidget> &w : m_terms) {
+        if(paneMatches(w, false)) {
+            QString p = tryPane(w);
+            if(!p.isEmpty()) {
+                return p;
+            }
+        }
+    }
+    return QString();
+}
+
 QWoTermWidget *QWoSshTermWidgetImpl::createTermWidget(const QString &target, int gid, QWidget *parent)
 {
     QWoSshTermWidget *w = new QWoSshTermWidget(target, gid, parent);

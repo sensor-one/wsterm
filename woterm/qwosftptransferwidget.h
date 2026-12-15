@@ -103,7 +103,7 @@ private slots:
 
 private:
     QWoSftpTask *get();
-    void reconnect();
+    bool reconnect();
     void runTask(const TaskInfo& ti);
     bool runNexTask();
     bool runNextSubTask(int tid);
@@ -140,6 +140,7 @@ private:
     QList<QVariant> m_taskFiles;
     QStringList m_taskLocalPaths;
     QString m_logFile;
+    QString m_lastError;
     TaskInfo m_taskRun;
     QVariantMap m_taskDetail;
     QPointer<QWoTreeView> m_tree;

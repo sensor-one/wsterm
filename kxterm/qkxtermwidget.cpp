@@ -258,6 +258,11 @@ QString QKxTermWidget::copyAllText()
     return m_term->copyAllText();
 }
 
+QString QKxTermWidget::currentCursorLineText() const
+{
+    return m_term ? m_term->currentCursorLineText() : QString();
+}
+
 void QKxTermWidget::clearScreen()
 {
     m_term->cleanScreen();

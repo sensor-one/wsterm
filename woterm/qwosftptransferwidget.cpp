@@ -260,6 +260,8 @@ void QWoSftpTransferWidget::onModelReset()
 
 void QWoSftpTransferWidget::onTransferStart()
 {
+    m_abortExpected = EAbortNone;
+    m_lastError.clear();
     ui->btnStop->setVisible(m_queueMode);
     ui->btnStart->hide();
     if(!m_taskDetail.isEmpty()) {
@@ -282,15 +284,15 @@ void QWoSftpTransferWidget::onTransferStart()
 
 void QWoSftpTransferWidget::onTransferStop()
 {
-    release();
     m_abortExpected = EAbortAsStop;
+    release();
     ui->btnStop->hide();
     ui->btnStart->setVisible(m_queueMode);
 }
 
 void QWoSftpTransferWidget::onTransferAbort()
 {
-    if(ui->btnStart->isVisible()) {
+    if(ui->btnStart->isVisible() || m_sftp == nullptr) {
         if(!runNexTask()) {
             hide();
         }
@@ -340,12 +342,18 @@ void QWoSftpTransferWidget::onTransferCommandFinish(int type, const QVariantMap&
         }
         m_abortExpected = EAbortNone;
         return;
-    }else if(reason == "error") {
+    }else if(reason == "error" || reason == "fatal") {
         onTransferStop();
         QString err = userData.value("errorString").toString();
-        if(!err.isEmpty()) {
-            QKxMessageBox::warning(this, tr("Error"), err, QMessageBox::Ok);
+        if(err.isEmpty()) {
+            err = m_lastError;
         }
+        if(err.isEmpty()) {
+            err = (reason == "fatal")
+                ? tr("SFTP transfer connection lost. Click Start to retry or Abort to cancel.")
+                : tr("SFTP transfer failed. Click Start to retry or Abort to cancel.");
+        }
+        QKxMessageBox::warning(this, tr("Error"), err, QMessageBox::Ok);
         return;
     }
     if(type == 18) {
@@ -395,14 +403,26 @@ void QWoSftpTransferWidget::onTransferProgress(int type, int v, const QVariantMa
 void QWoSftpTransferWidget::onFinishArrived(int code)
 {
     QWoSshFtp *ftp = qobject_cast<QWoSshFtp*>(sender());
-    if(ftp != nullptr) {
-        QWoSshFactory::instance()->release(m_sftp);
-        m_sftp = nullptr;
+    if(ftp == nullptr || ftp != m_sftp) {
+        return;
+    }
+    QWoSshFactory::instance()->release(m_sftp);
+    m_sftp = nullptr;
+    if(m_taskRun.isValid() && m_abortExpected == EAbortNone) {
+        onTransferStop();
+        QString err = m_lastError;
+        if(err.isEmpty()) {
+            err = tr("SFTP transfer channel closed unexpectedly (code %1). Click Start to retry or Abort to cancel.").arg(code);
+        }
+        QKxMessageBox::warning(this, tr("Error"), err, QMessageBox::Ok);
     }
 }
 
 void QWoSftpTransferWidget::onTransferErrorArrived(const QString &msg, const QVariantMap &userData)
 {
+    if(!msg.isEmpty()) {
+        m_lastError = msg;
+    }
     if(userData.contains("taskId")) {
         int taskId = userData.value("taskId", -1).toInt();
         Q_ASSERT(taskId > 0);
@@ -425,8 +445,14 @@ void QWoSftpTransferWidget::onTaskRemoveArrived(int tid)
 
 void QWoSftpTransferWidget::onInputArrived(const QString &host, const QString &prompt, bool visble)
 {
+    Q_UNUSED(host);
+    Q_UNUSED(prompt);
+    Q_UNUSED(visble);
     // just only do transfer.
-    m_sftp->stop();
+    m_lastError = tr("SFTP transfer requires re-authentication. Please reconnect the session first.");
+    if(m_sftp) {
+        m_sftp->stop();
+    }
 }
 
 void QWoSftpTransferWidget::onFileListArrived(const QVariantList &files, const QVariantMap& userData)
@@ -456,12 +482,14 @@ QWoSftpTask *QWoSftpTransferWidget::get()
     return m_task;
 }
 
-void QWoSftpTransferWidget::reconnect()
+bool QWoSftpTransferWidget::reconnect()
 {
     if(m_sftp) {
         m_sftp->abort();
         QWoSshFactory::instance()->release(m_sftp);
+        m_sftp = nullptr;
     }
+    m_lastError.clear();
     m_sftp = QWoSshFactory::instance()->createSftp();
     QObject::connect(m_sftp, SIGNAL(commandStart(int,QVariantMap)), this, SIGNAL(commandStart(int,QVariantMap)));
     QObject::connect(m_sftp, SIGNAL(commandFinish(int,QVariantMap)), this, SIGNAL(commandFinish(int,QVariantMap)));
@@ -474,7 +502,12 @@ void QWoSftpTransferWidget::reconnect()
     QObject::connect(m_sftp, SIGNAL(fileList(QVariantList,QVariantMap)), this, SLOT(onFileListArrived(QVariantList,QVariantMap)));
 
     m_sftp->setLogFile(m_logFile);
-    m_sftp->start(m_target, m_gid);
+    if(!m_sftp->start(m_target, m_gid)) {
+        QWoSshFactory::instance()->release(m_sftp);
+        m_sftp = nullptr;
+        return false;
+    }
+    return true;
 }
 
 void QWoSftpTransferWidget::runTask(const TaskInfo& ti)
@@ -553,9 +586,8 @@ bool QWoSftpTransferWidget::runNextSubTask(int tid)
 
 void QWoSftpTransferWidget::remoteMkDir(const QString &_remote, int tid)
 {
-    if(m_sftp == nullptr) {
-        reconnect();
-    }
+    m_abortExpected = EAbortNone;
+    m_lastError.clear();
     QString remote = QDir::cleanPath(_remote);
     QVariantMap dm;
     dm.insert("taskId", tid);
@@ -563,13 +595,22 @@ void QWoSftpTransferWidget::remoteMkDir(const QString &_remote, int tid)
     dm.insert("command", "mkDir");
     dm.insert("ignoreExistingDir", true);
     m_taskDetail = dm;
+    if(m_sftp == nullptr && !reconnect()) {
+        onTransferStop();
+        QKxMessageBox::warning(this, tr("Error"), tr("Failed to start SFTP transfer channel."), QMessageBox::Ok);
+        return;
+    }
     m_sftp->mkDir(remote, 0x1FF, dm);
 }
 
 bool QWoSftpTransferWidget::uploadDir(const QString &_local, const QString &_remote, int tid)
 {
-    if(m_sftp == nullptr) {
-        reconnect();
+    m_abortExpected = EAbortNone;
+    m_lastError.clear();
+    if(m_sftp == nullptr && !reconnect()) {
+        onTransferStop();
+        QKxMessageBox::warning(this, tr("Error"), tr("Failed to start SFTP transfer channel."), QMessageBox::Ok);
+        return false;
     }
     m_taskFiles.clear();
     m_taskLocalPaths.clear();
@@ -583,8 +624,11 @@ bool QWoSftpTransferWidget::uploadDir(const QString &_local, const QString &_rem
 bool QWoSftpTransferWidget::uploadFile(const QString &_local, const QString &_remote, bool append, int tid)
 {
     append = m_queueMode && append;
-    if(m_sftp == nullptr) {
-        reconnect();
+    m_abortExpected = EAbortNone;
+    m_lastError.clear();
+    ui->fileProgress->setValue(0);
+    if(m_progressLabel) {
+        m_progressLabel->setVisible(false);
     }
     QString local = QDir::cleanPath(_local);
     QString remote = QDir::cleanPath(_remote);
@@ -597,15 +641,19 @@ bool QWoSftpTransferWidget::uploadFile(const QString &_local, const QString &_re
     dm.insert("append", append);
     dm.insert("command", "upload");
     m_taskDetail = dm;
+    if(m_sftp == nullptr && !reconnect()) {
+        onTransferStop();
+        QKxMessageBox::warning(this, tr("Error"), tr("Failed to start SFTP transfer channel."), QMessageBox::Ok);
+        return false;
+    }
     m_sftp->upload(local, remote, append ? QWoSshFtp::TP_Append : QWoSshFtp::TP_Override, dm);
     return true;
 }
 
 bool QWoSftpTransferWidget::downloadDir(const QString &_remote, const QString &_local, int tid)
 {
-    if(m_sftp == nullptr) {
-        reconnect();
-    }
+    m_abortExpected = EAbortNone;
+    m_lastError.clear();
     QString local = QDir::cleanPath(_local);
     QString remote = QDir::cleanPath(_remote);
     setTaskLabel(local, remote);
@@ -615,6 +663,11 @@ bool QWoSftpTransferWidget::downloadDir(const QString &_remote, const QString &_
     dm.insert("basePath", remote);
     dm.insert("command", "listFile");
     m_taskDetail = dm;
+    if(m_sftp == nullptr && !reconnect()) {
+        onTransferStop();
+        QKxMessageBox::warning(this, tr("Error"), tr("Failed to start SFTP transfer channel."), QMessageBox::Ok);
+        return false;
+    }
     m_sftp->listFile(remote, dm);
     return true;
 }
@@ -622,8 +675,11 @@ bool QWoSftpTransferWidget::downloadDir(const QString &_remote, const QString &_
 bool QWoSftpTransferWidget::downloadFile(const QString &_remote, const QString &_local, bool append, int tid)
 {
     append = m_queueMode && append;
-    if(m_sftp == nullptr) {
-        reconnect();
+    m_abortExpected = EAbortNone;
+    m_lastError.clear();
+    ui->fileProgress->setValue(0);
+    if(m_progressLabel) {
+        m_progressLabel->setVisible(false);
     }
     QString local = QDir::cleanPath(_local);
     QString remote = QDir::cleanPath(_remote);
@@ -636,6 +692,11 @@ bool QWoSftpTransferWidget::downloadFile(const QString &_remote, const QString &
     dm.insert("append", append);
     dm.insert("command", "download");
     m_taskDetail = dm;
+    if(m_sftp == nullptr && !reconnect()) {
+        onTransferStop();
+        QKxMessageBox::warning(this, tr("Error"), tr("Failed to start SFTP transfer channel."), QMessageBox::Ok);
+        return false;
+    }
     m_sftp->download(remote, local, append ? QWoSshFtp::TP_Append : QWoSshFtp::TP_Override, dm);
     return true;
 }

@@ -6425,6 +6425,10 @@ Click to stop or open log.</source>
         <source>Error initializing SFTP session: %1</source>
         <translation>会话初始化失败：%1</translation>
     </message>
+    <message>
+        <source>SFTP operation failed (code %1)</source>
+        <translation>SFTP 操作失败（错误码 %1）</translation>
+    </message>
 </context>
 <context>
     <name>QWoPtyTermWidget</name>
@@ -6811,6 +6815,118 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
         <location filename="../../woterm/qwoquickcommandbar.cpp" line="962"/>
         <source>Reset quick commands to built-in defaults?</source>
         <translation>确定要将快捷命令恢复为内置默认列表吗？</translation>
+    </message>
+    <message>
+        <source>Import CRT...</source>
+        <translation>导入 CRT...</translation>
+    </message>
+    <message>
+        <source>Import quick commands from a SecureCRT Button Bar .ini file</source>
+        <translation>从 SecureCRT 快捷按钮配置文件 (.ini) 导入快捷命令</translation>
+    </message>
+    <message>
+        <source>SecureCRT Button Bar (*.ini);;All Files (*.*)</source>
+        <translation>SecureCRT 快捷按钮配置 (*.ini);;所有文件 (*.*)</translation>
+    </message>
+    <message>
+        <source>Import Failed</source>
+        <translation>导入失败</translation>
+    </message>
+    <message>
+        <source>Failed to read file:
+%1</source>
+        <translation>读取文件失败：
+%1</translation>
+    </message>
+    <message>
+        <source>No supported Send String (SEND) quick commands were found in:
+%1</source>
+        <translation>未在文件中找到可导入的发送字符串（SEND）快捷命令：
+%1</translation>
+    </message>
+    <message>
+        <source>
+
+(%1 non-command button(s) such as MENU/RUN/SCRIPT were skipped.)</source>
+        <translation>
+
+（已跳过 %1 个非命令类按钮，例如 MENU/RUN/SCRIPT。）</translation>
+    </message>
+    <message>
+        <source>Import SecureCRT Button Bar</source>
+        <translation>导入 SecureCRT 快捷按钮栏</translation>
+    </message>
+    <message>
+        <source>Found %1 quick command(s) in %2 group(s) from &quot;%3&quot;.</source>
+        <translation>从 &quot;%3&quot; 共解析到 %2 个分组、%1 条快捷命令。</translation>
+    </message>
+    <message>
+        <source>
+(%1 non-command button(s) skipped)</source>
+        <translation>
+（已跳过 %1 个非命令类按钮）</translation>
+    </message>
+    <message>
+        <source>Button Bar Group</source>
+        <translation>按钮栏分组</translation>
+    </message>
+    <message>
+        <source>Commands</source>
+        <translation>命令数</translation>
+    </message>
+    <message>
+        <source>Select All</source>
+        <translation>全选</translation>
+    </message>
+    <message>
+        <source>Deselect All</source>
+        <translation>取消全选</translation>
+    </message>
+    <message>
+        <source>Import Mode</source>
+        <translation>导入方式</translation>
+    </message>
+    <message>
+        <source>Append to existing quick commands (skip duplicates)</source>
+        <translation>追加到现有快捷命令（自动跳过重复项）</translation>
+    </message>
+    <message>
+        <source>Replace all existing quick commands</source>
+        <translation>替换全部现有快捷命令</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation>导入</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Please select at least one group to import.</source>
+        <translation>请至少选择一个要导入的分组。</translation>
+    </message>
+    <message>
+        <source>Successfully imported %1 quick command(s).</source>
+        <translation>成功导入 %1 条快捷命令。</translation>
+    </message>
+    <message>
+        <source>
+(%1 duplicate(s) skipped)</source>
+        <translation>
+（已跳过 %1 条重复项）</translation>
+    </message>
+    <message>
+        <source>Import Complete</source>
+        <translation>导入完成</translation>
+    </message>
+    <message>
+        <source>Show hidden quick commands</source>
+        <translation>展开未显示的快捷命令</translation>
+    </message>
+    <message>
+        <source>Show %1 hidden quick command(s)</source>
+        <translation>展开其余 %1 个未显示的快捷命令</translation>
     </message>
 </context>
 <context>
@@ -10825,6 +10941,26 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
         <source>It is not allowed to directly download or upload files related to the skin directory, which will cause confusion in skin loading.</source>
         <translation>不允许直接下载或上传与皮肤目录相关的文件，那会造成皮肤加载混乱。</translation>
     </message>
+    <message>
+        <source>SFTP transfer connection lost. Click Start to retry or Abort to cancel.</source>
+        <translation>SFTP 传输连接已断开。可点击“开始”重试，或点击“中止”取消。</translation>
+    </message>
+    <message>
+        <source>SFTP transfer failed. Click Start to retry or Abort to cancel.</source>
+        <translation>SFTP 传输失败。可点击“开始”重试，或点击“中止”取消。</translation>
+    </message>
+    <message>
+        <source>SFTP transfer channel closed unexpectedly (code %1). Click Start to retry or Abort to cancel.</source>
+        <translation>SFTP 传输通道异常关闭（错误码 %1）。可点击“开始”重试，或点击“中止”取消。</translation>
+    </message>
+    <message>
+        <source>SFTP transfer requires re-authentication. Please reconnect the session first.</source>
+        <translation>SFTP 传输需要重新认证，请先重新连接会话。</translation>
+    </message>
+    <message>
+        <source>Failed to start SFTP transfer channel.</source>
+        <translation>启动 SFTP 传输通道失败。</translation>
+    </message>
 </context>
 <context>
     <name>QWoSftpWidget</name>
@@ -11434,6 +11570,28 @@ Do you want to overwrite it?</source>
     <message>
         <source>Remote directory is not ready yet.</source>
         <translation>远端目录尚未就绪。</translation>
+    </message>
+    <message>
+        <source>Locate to SSH terminal current directory</source>
+        <translation>定位到 SSH 终端当前目录</translation>
+    </message>
+    <message>
+        <source>Locate SSH Directory</source>
+        <translation>定位 SSH 目录</translation>
+    </message>
+    <message>
+        <source>SFTP session is not connected yet.</source>
+        <translation>SFTP 会话尚未连接。</translation>
+    </message>
+    <message>
+        <source>Unable to detect the current directory from a matching SSH terminal.
+Make sure the corresponding SSH session is open and at a shell prompt.</source>
+        <translation>无法从对应的 SSH 终端识别当前目录。
+请确认对应的 SSH 会话已打开，且正处于命令行提示符状态。</translation>
+    </message>
+    <message>
+        <source>SFTP synced to SSH directory: %1</source>
+        <translation>SFTP 已同步至 SSH 目录：%1</translation>
     </message>
 </context>
 <context>
@@ -12176,6 +12334,18 @@ Tip: Setting Terminal Copy to Ctrl+C smartly copies when text is selected and se
         <location filename="../../woterm/qwosystemoptiondialog.cpp" line="304"/>
         <source>Shortcuts</source>
         <translation>快捷键</translation>
+    </message>
+    <message>
+        <source>Quick Commands Import</source>
+        <translation>快捷命令导入</translation>
+    </message>
+    <message>
+        <source>Import quick command buttons from a SecureCRT Button Bar file (e.g. ButtonBarV4.ini or any custom .ini) into the bottom Quick Command Bar.</source>
+        <translation>从 SecureCRT 快捷按钮配置文件（如 ButtonBarV4.ini 或其他自定义名称的 .ini 文件）批量导入到底部快捷命令栏。</translation>
+    </message>
+    <message>
+        <source>Import SecureCRT Button Bar (.ini)...</source>
+        <translation>导入 SecureCRT 快捷按钮配置 (.ini)...</translation>
     </message>
 </context>
 <context>

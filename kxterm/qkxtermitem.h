@@ -228,6 +228,7 @@ public:
     Q_INVOKABLE void pastePlainText(const QString& txt);
     Q_INVOKABLE void selectAll();
     Q_INVOKABLE QString copyAllText();
+    Q_INVOKABLE QString currentCursorLineText() const;
     Q_INVOKABLE void tryToShowFindTool();
 
     void resetTermSize();

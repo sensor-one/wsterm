@@ -27,6 +27,7 @@ class QWoSshTermWidgetImpl : public QWoTermWidgetImpl
 public:
     explicit QWoSshTermWidgetImpl(const QString& target, int gid, QTabBar *tab, QWidget *parent=nullptr);
     ~QWoSshTermWidgetImpl();
+    QString currentRemotePath(int preferGid = -1, const QString &preferTarget = QString()) const;
 signals:
     void activePathChanged(const QString& target, int gid, const QString& path);
 protected:

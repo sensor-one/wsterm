@@ -3755,6 +3755,60 @@ void QWoMainWindow::showTemporaryStatus(const QString &msg, int durationMs)
     }
 }
 
+void QWoMainWindow::reloadQuickCommandBar(bool ensureVisible)
+{
+    if(m_quickCmdBar) {
+        m_quickCmdBar->reload();
+        if(ensureVisible && !m_quickCmdBar->isVisible()) {
+            onToggleQuickCommandBar(true);
+        }
+    }
+}
+
+QString QWoMainWindow::resolveSshCurrentPath(const QString &target, int gid) const
+{
+    // 1. Prefer the currently active SSH tab if it matches this SFTP target/gid
+    QWoShowerWidget *activeW = const_cast<QWoMainWindow*>(this)->activeShowerWidget();
+    if(QWoSshTermWidgetImpl *activeSsh = qobject_cast<QWoSshTermWidgetImpl*>(activeW)) {
+        if((gid > 0 && activeSsh->gid() == gid) || (!target.isEmpty() && activeSsh->targetName() == target)) {
+            QString p = activeSsh->currentRemotePath(gid, target);
+            if(!p.isEmpty()) {
+                return p;
+            }
+        }
+    }
+
+    if(m_tab == nullptr) {
+        return QString();
+    }
+
+    // 2. Scan all open tabs: pass 1 exact gid match, pass 2 target match
+    for(int pass = 0; pass < 2; ++pass) {
+        const bool matchByGid = (pass == 0);
+        if(matchByGid && gid <= 0) {
+            continue;
+        }
+        for(int i = 0; i < m_tab->count(); ++i) {
+            QWoShowerWidget *impl = m_tab->tabData(i).value<QWoShowerWidget*>();
+            QWoSshTermWidgetImpl *sshImpl = qobject_cast<QWoSshTermWidgetImpl*>(impl);
+            if(sshImpl == nullptr) {
+                continue;
+            }
+            bool matched = matchByGid
+                ? (sshImpl->gid() == gid)
+                : (!target.isEmpty() && sshImpl->targetName() == target);
+            if(!matched) {
+                continue;
+            }
+            QString p = sshImpl->currentRemotePath(matchByGid ? gid : -1, target);
+            if(!p.isEmpty()) {
+                return p;
+            }
+        }
+    }
+    return QString();
+}
+
 void QWoMainWindow::updateStatusBarInfo()
 {
     QWoTermWidget *tw = activeTermWidget();

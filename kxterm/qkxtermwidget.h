@@ -55,6 +55,7 @@ public:
     QString selectedText() const;
     void selectAllText();
     QString copyAllText();
+    QString currentCursorLineText() const;
 
     void clearScreen();
     void clearHistory();

@@ -43,6 +43,7 @@ private slots:
     void onSkinCurrentIndexChanged(const QString& name);
     void onRestoreDefaultShortcuts();
     void onOpenTerminalKeyMapping();
+    void onImportCrtButtonBar();
     void onOperationModeClicked();
 private:
     QString selectedOperationMode() const;

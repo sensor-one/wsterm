@@ -61,6 +61,8 @@ public:
     void refreshLoggingStatus();
     void onActiveTermFocusChanged();
     void showTemporaryStatus(const QString& msg, int durationMs = 3000);
+    void reloadQuickCommandBar(bool ensureVisible = false);
+    QString resolveSshCurrentPath(const QString &target, int gid) const;
     void handleTerminalNotification(QWoShowerWidget *tabOwner, const QString& title, const QString& body);
     bool isTabNotified(QWoShowerWidget *tabOwner) const;
     void refreshTabVisualState(QWoShowerWidget *tabOwner);

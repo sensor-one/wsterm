@@ -126,6 +126,7 @@ QKxTermItem::QKxTermItem(QWidget* parent)
     QObject::connect(m_vte, SIGNAL(sendData(QByteArray)), this, SIGNAL(sendData(QByteArray)));
     QObject::connect(m_vte, SIGNAL(titleChanged(QString)), this, SIGNAL(titleChanged(QString)));
     QObject::connect(m_vte, SIGNAL(titleChanged(QString)), this, SLOT(onGuessActivePathChanged(QString)));
+    QObject::connect(m_vte, SIGNAL(workingDirectoryChanged(QString)), this, SIGNAL(activePathArrived(QString)));
     QObject::connect(m_vte, SIGNAL(desktopNotification(QString,QString)), this, SIGNAL(desktopNotification(QString,QString)));
 
     m_blinker = new QTimer();
@@ -1535,6 +1536,43 @@ void QKxTermItem::onSelectClickTimeout()
     if(m_selectStart == m_selectEnd && m_selectEnd != QPoint(-1, -1)) {
         m_selectStart = m_selectEnd = QPoint(-1, -1);
     }
+}
+
+QString QKxTermItem::currentCursorLineText() const
+{
+    if(!m_vte || m_vte->appMode()) {
+        return QString();
+    }
+    QKxScreen *scr = m_vte->screen();
+    if(!scr) {
+        return QString();
+    }
+    const TermCursor cur = scr->cursor();
+    if(cur.y < 0 || cur.y >= scr->rows()) {
+        return QString();
+    }
+    const int histOffset = scr->history() ? scr->history()->lineCount() : 0;
+    const int curAbsRow = histOffset + cur.y;
+    int startAbsRow = curAbsRow;
+    while(startAbsRow > histOffset) {
+        const TermLine tl = scr->lineAt(startAbsRow);
+        if(!tl.cs.isEmpty() && tl.cs.at(0).wrap) {
+            startAbsRow--;
+        }else{
+            break;
+        }
+    }
+    QString out;
+    for(int r = startAbsRow; r <= curAbsRow; ++r) {
+        const TermLine tl = scr->lineAt(r);
+        for(int i = 0; i < tl.cs.size(); ++i) {
+            const TermChar &tc = tl.cs.at(i);
+            if(tc.count > 0 && tc.c != 0) {
+                tc.appendTo(out);
+            }
+        }
+    }
+    return out.trimmed();
 }
 
 void QKxTermItem::onGuessActivePathChanged(const QString &path)

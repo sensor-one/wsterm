@@ -20,6 +20,7 @@ class QHBoxLayout;
 class QComboBox;
 class QScrollArea;
 class QToolButton;
+class QFrame;
 
 struct QuickCommandStep {
     int delayMs;
@@ -63,6 +64,7 @@ public:
     static QByteArray buildPayload(const QuickCommandItem& item);
     static QList<QuickCommandStep> buildSteps(const QuickCommandItem& item);
     static bool hasDelayedSteps(const QuickCommandItem& item);
+    static bool importFromCrtButtonBar(QWidget *parent);
 
 public slots:
     void openAddDialog();
@@ -73,9 +75,16 @@ signals:
     void sendCommandSequenceRequested(const QString& label, const QList<QuickCommandStep>& steps, bool sendToAllPanes);
     void closeRequested();
 
+protected:
+    bool eventFilter(QObject *obj, QEvent *ev) override;
+    void resizeEvent(QResizeEvent *ev) override;
+    void showEvent(QShowEvent *ev) override;
+
 private slots:
     void onGroupChanged(int index);
     void onButtonContextMenu(const QPoint& pos);
+    void onOverflowClicked();
+    void updateOverflowButton();
 
 private:
     void buildUi();
@@ -83,6 +92,10 @@ private:
     void saveToSettings();
     void refreshGroups();
     void rebuildButtons();
+    QToolButton *createCommandButton(const QuickCommandItem &it, QWidget *parent);
+    void executeItemById(const QString &id, bool forceAllPanes = false);
+    void showItemContextMenu(const QString &id, const QPoint &globalPos);
+    QStringList collectHiddenItemIds() const;
     bool showEditDialog(QuickCommandItem *item, bool isNew);
     int findIndexById(const QString& id) const;
     QStringList allGroups() const;
@@ -91,10 +104,14 @@ private:
 private:
     QList<QuickCommandItem> m_items;
     QString m_currentGroup;
+    QList<QPointer<QToolButton>> m_cmdButtons;
     QPointer<QComboBox> m_comboGroup;
     QPointer<QScrollArea> m_scrollArea;
     QPointer<QWidget> m_btnContainer;
     QPointer<QHBoxLayout> m_btnLayout;
+    QPointer<QToolButton> m_btnOverflow;
+    QPointer<QFrame> m_overflowPopup;
+    qint64 m_lastOverflowHideMs;
     QPointer<QToolButton> m_btnAdd;
     QPointer<QToolButton> m_btnManage;
     QPointer<QToolButton> m_btnClose;

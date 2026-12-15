@@ -27,6 +27,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QTimer>
+#include <QUrl>
 
 static const int MAX_OSC_PAYLOAD_BYTES = 64 * 1024;
 static const int MAX_CLIPBOARD_BYTES   = 4 * 1024 * 1024;
@@ -473,7 +474,7 @@ struct LibVTermBridge
         if(!self) {
             return 0;
         }
-        if(command != 4 && command != 9 && command != 10 && command != 11
+        if(command != 4 && command != 7 && command != 9 && command != 10 && command != 11
            && command != 12 && command != 99 && command != 104 && command != 777) {
             return 0;
         }
@@ -489,6 +490,8 @@ struct LibVTermBridge
             self->m_oscBuf.clear();
             if(command == 4) {
                 self->handleOsc4(payload);
+            }else if(command == 7) {
+                self->handleOsc7(payload);
             }else if(command >= 10 && command <= 12) {
                 self->handleOscDynamicColor(command, payload);
             }else if(command == 104) {
@@ -1117,6 +1120,36 @@ void QVteImpl::handleOscNotification(int osc, const QString &payload)
         return;
     }
     emit desktopNotification(title, body);
+}
+
+void QVteImpl::handleOsc7(const QString &payload)
+{
+    QString raw = payload.trimmed();
+    if(raw.isEmpty()) {
+        return;
+    }
+    QString dir;
+    if(raw.startsWith(QLatin1String("file://"), Qt::CaseInsensitive)) {
+        QUrl url(raw);
+        if(url.isValid()) {
+            dir = url.path();
+        }
+    }else if(raw.startsWith(QLatin1Char('/')) || raw.startsWith(QLatin1Char('~'))) {
+        dir = raw;
+    }
+    if(dir.isEmpty()) {
+        return;
+    }
+    for(int i = 0; i < dir.size(); ++i) {
+        const ushort uc = dir.at(i).unicode();
+        if(uc < 0x20 || uc == 0x7F) {
+            return;
+        }
+    }
+    if(dir.size() > 1 && dir.endsWith(QLatin1Char('/'))) {
+        dir.chop(1);
+    }
+    emit workingDirectoryChanged(dir);
 }
 
 void QVteImpl::queryColorScheme()

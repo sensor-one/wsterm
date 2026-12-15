@@ -641,14 +641,42 @@ QWidget#quickCmdContainer {
 QToolButton#quickCmdBtn {
     background-color: #ffffff;
     border: 1px solid #c6c6c6;
-    border-radius: 3px;
-    padding: 1px 9px;
+    border-radius: 2px;
+    padding: 0px 4px;
+    min-width: 0px;
     color: #2b2b2b;
+    font-size: 12px;
 }
 
 QToolButton#quickCmdBtn:hover {
     background-color: #e5f1fb;
     border: 1px solid #007acc;
+}
+
+QToolButton#quickCmdOverflowBtn {
+    background-color: #ffffff;
+    border: 1px solid #c6c6c6;
+    border-radius: 3px;
+    color: #2b2b2b;
+    font-size: 13px;
+    font-weight: bold;
+    padding: 0px 2px 1px 2px;
+}
+
+QToolButton#quickCmdOverflowBtn:hover {
+    background-color: #e5f1fb;
+    border: 1px solid #007acc;
+}
+
+QFrame#quickCmdOverflowPopup {
+    background-color: #f3f3f3;
+    border: 1px solid #c6c6c6;
+    border-radius: 4px;
+}
+
+QScrollArea#quickCmdOverflowScroll {
+    background-color: transparent;
+    border: 0px;
 }
 
 

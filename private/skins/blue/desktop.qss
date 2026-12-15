@@ -633,9 +633,11 @@ QComboBox#quickCmdGroupCombo {
 QToolButton#quickCmdBtn {
     background-color: rgb(10,45,100);
     border: 1px solid rgb(55,105,175);
-    border-radius: 3px;
-    padding: 1px 9px;
+    border-radius: 2px;
+    padding: 0px 4px;
+    min-width: 0px;
     color: rgb(235,242,255);
+    font-size: 12px;
 }
 
 QToolButton#quickCmdBtn:hover {
@@ -654,6 +656,33 @@ QToolButton#quickCmdActionBtn {
 QToolButton#quickCmdActionBtn:hover {
     background-color: rgba(255,255,255,28);
     border: 1px solid rgb(70,120,190);
+}
+
+QToolButton#quickCmdOverflowBtn {
+    background-color: rgb(10,45,100);
+    border: 1px solid rgb(55,105,175);
+    border-radius: 3px;
+    color: rgb(235,242,255);
+    font-size: 13px;
+    font-weight: bold;
+    padding: 0px 2px 1px 2px;
+}
+
+QToolButton#quickCmdOverflowBtn:hover {
+    background-color: rgb(20,75,155);
+    border: 1px solid rgb(110,165,240);
+    color: #ffffff;
+}
+
+QFrame#quickCmdOverflowPopup {
+    background-color: rgb(0,22,56);
+    border: 1px solid rgb(55,105,175);
+    border-radius: 4px;
+}
+
+QScrollArea#quickCmdOverflowScroll {
+    background-color: transparent;
+    border: 0px;
 }
 
 

@@ -15,6 +15,8 @@
 #include "qwosetting.h"
 #include "qwotheme.h"
 #include "qwosessionttyproperty.h"
+#include "qwoquickcommandbar.h"
+#include "qwomainwindow.h"
 
 #include <QStringListModel>
 #include <QComboBox>
@@ -181,6 +183,24 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
         lay->addWidget(ui->groupBox_4);
         lay->addWidget(ui->groupBox_5);
         lay->addWidget(ui->label_4);
+
+        QGroupBox *grpQuickImport = new QGroupBox(tr("Quick Commands Import"), tabGeneral);
+        QVBoxLayout *qiLay = new QVBoxLayout(grpQuickImport);
+        qiLay->setSpacing(6);
+        QLabel *lblQiDesc = new QLabel(
+            tr("Import quick command buttons from a SecureCRT Button Bar file (e.g. ButtonBarV4.ini or any custom .ini) into the bottom Quick Command Bar."),
+            grpQuickImport);
+        lblQiDesc->setWordWrap(true);
+        qiLay->addWidget(lblQiDesc);
+
+        QHBoxLayout *qiBtnRow = new QHBoxLayout();
+        QPushButton *btnImportCrt = new QPushButton(tr("Import SecureCRT Button Bar (.ini)..."), grpQuickImport);
+        qiBtnRow->addWidget(btnImportCrt);
+        qiBtnRow->addStretch(1);
+        qiLay->addLayout(qiBtnRow);
+        QObject::connect(btnImportCrt, SIGNAL(clicked()), this, SLOT(onImportCrtButtonBar()));
+
+        lay->addWidget(grpQuickImport);
         lay->addStretch(1);
 
         tabs->addTab(tabGeneral, tr("General"));
@@ -573,5 +593,14 @@ void QWoSystemOptionDialog::onOpenTerminalKeyMapping()
     QVariantMap result = dlg.result();
     if(!result.isEmpty()) {
         QWoSetting::setTtyDefault(result);
+    }
+}
+
+void QWoSystemOptionDialog::onImportCrtButtonBar()
+{
+    if(QWoQuickCommandBar::importFromCrtButtonBar(this)) {
+        if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+            mw->reloadQuickCommandBar(true);
+        }
     }
 }

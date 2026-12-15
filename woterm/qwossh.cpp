@@ -57,8 +57,9 @@
 #define myclosesocket(x)    close(x)
 #endif
 
-#define MAX_CHANNEL  (100)
-#define MAX_BUFFER   (1024*70)
+#define MAX_CHANNEL      (100)
+#define MAX_BUFFER       (1024*70)
+#define SFTP_WRITE_CHUNK (1024*32)
 
 #define FTP_TYPE_OPENDIR    (1)
 
@@ -550,6 +551,17 @@ private:
             int code = sftpLastError(dm);
             dm.insert("code", code);
             qDebug() << "reasonResult" << err << code << user;
+            if(dm.value("errorString").toString().isEmpty()) {
+                if(m_sftp && m_sftp->session) {
+                    QString sshErr = QString::fromUtf8(ssh_get_error(m_sftp->session));
+                    if(!sshErr.isEmpty()) {
+                        dm.insert("errorString", sshErr);
+                    }
+                }
+                if(dm.value("errorString").toString().isEmpty()) {
+                    dm.insert("errorString", tr("SFTP operation failed (code %1)").arg(err));
+                }
+            }
             if(code == 0) {
                 if(channelValid()) {
                     dm.insert("reason", "error");
@@ -1082,10 +1094,12 @@ private:
         if(fileOffset > 0) {
             if(sftp_seek64(wf, fileOffset) != SSH_OK) {
                 sftp_close(wf);
+                m_lfile.close();
                 return -4;
             }
             if(!m_lfile.seek(fileOffset)) {
                 sftp_close(wf);
+                m_lfile.close();
                 return -5;
             }
         }
@@ -1111,14 +1125,34 @@ private:
         if(m_lfile.atEnd()) {
            return 0;
         }
-        char buffer[MAX_BUFFER];
-        int n = m_lfile.read(buffer, MAX_BUFFER);
-        int err = sftp_write(m_rfile, buffer, n);
-        if(err != n) {
+        char buffer[SFTP_WRITE_CHUNK];
+        qint64 n = m_lfile.read(buffer, SFTP_WRITE_CHUNK);
+        if(n < 0) {
+            m_userData.insert("errorString", m_lfile.errorString());
             return -2;
         }
-        m_speedPerSecond += n;
-        int v =  m_lfile.pos() * 100 / m_total;
+        if(n == 0) {
+            return 0;
+        }
+        qint64 written = 0;
+        while(written < n) {
+            if(m_abort) {
+                return -999;
+            }
+            ssize_t err = sftp_write(m_rfile, buffer + written, size_t(n - written));
+            if(err <= 0) {
+                if(m_sftp && sftp_get_error(m_sftp) == 0 && m_sftp->session) {
+                    QString sshErr = QString::fromUtf8(ssh_get_error(m_sftp->session));
+                    if(!sshErr.isEmpty()) {
+                        m_userData.insert("errorString", sshErr);
+                    }
+                }
+                return -2;
+            }
+            written += err;
+        }
+        m_speedPerSecond += int(n);
+        int v = (m_total > 0) ? int(m_lfile.pos() * 100 / m_total) : 100;
         int now = QDateTime::currentSecsSinceEpoch();
         if(now != m_tickLast) {
             m_percent = v;
@@ -1653,7 +1687,8 @@ private:
             n = ssh_channel_read_timeout(sftp->channel, msg, 128, 1, 100);
         }while(n > 0);
         if(sftp_init(sftp) != SSH_OK) {
-            handleError(tr("Error initializing SFTP session: %1").arg(ssh_get_error(sftp)), QVariantMap());
+            handleError(tr("Error initializing SFTP session: %1").arg(ssh_get_error(ssh_session(session))), QVariantMap());
+            sftp_free(sftp);
             return false;
         }
         m_sftp = sftp;
@@ -1662,8 +1697,10 @@ private:
     }
 
     virtual void handleClose(int code){
-        int err = sftp_get_error(m_sftp);
+        int err = m_sftp ? sftp_get_error(m_sftp) : -1;
         m_lastCommandExitStatus = err == SSH_FX_OK ? 0 : -1;
+        m_opAsync = eNone;
+        m_asyncTasks.clear();
         if(m_rfile) {
             sftp_close(m_rfile);
             m_rfile = nullptr;
@@ -1672,6 +1709,7 @@ private:
             sftp_free(m_sftp);
             m_sftp = nullptr;
         }
+        m_channel = nullptr;
         m_lfile.close();
         emit finishArrived(code);
     }
@@ -1716,13 +1754,25 @@ private:
             ds >> user;
             int n = _runUploading(user);
             if(n <= 0){
+                int closeErr = SSH_NO_ERROR;
                 if(m_rfile) {
-                    sftp_close(m_rfile);
+                    closeErr = sftp_close(m_rfile);
                     m_rfile = nullptr;
                 }
                 m_lfile.close();
                 m_opAsync = eNone;
-                handleCommandFinish(MT_FTP_UPLOAD, reasonResult(n, user));
+                if(n == 0 && closeErr != SSH_NO_ERROR) {
+                    n = -3;
+                }
+                if(n == 0 && m_percent < 100) {
+                    m_percent = 100;
+                    emit progress(MT_FTP_UPLOAD, 100, m_userData);
+                }
+                QVariantMap finishUser = user;
+                if(m_userData.contains("errorString")) {
+                    finishUser.insert("errorString", m_userData.value("errorString"));
+                }
+                handleCommandFinish(MT_FTP_UPLOAD, reasonResult(n, finishUser));
             }
             return true;
         }else if(type == MT_FTP_LISTFILENEXT) {
@@ -2137,9 +2187,19 @@ private:
 
     int running() {
         fd_set rfds;
-        push(MT_WAITUP);        
+#ifdef Q_OS_WIN
+        u_long nbMode = 1;
+        ioctlsocket(m_msgRead, FIONBIO, &nbMode);
+#else
+        int fl = fcntl(m_msgRead, F_GETFL, 0);
+        if(fl >= 0) {
+            fcntl(m_msgRead, F_SETFL, fl | O_NONBLOCK);
+        }
+#endif
+        push(MT_WAITUP);
+        bool hasMorePending = false;
         while(1) {
-            timeval tm={3,0};
+            timeval tm = hasMorePending ? timeval{0, 0} : timeval{3, 0};
             ssh_channel in[MAX_CHANNEL]={0};
             ssh_channel out[MAX_CHANNEL]={0};
             FD_ZERO(&rfds);
@@ -2151,31 +2211,71 @@ private:
             }            
             ssh_select(in, out, fdmax+1, &rfds, &tm);
             bool done = false;
+            bool msgReady = false;
             if(FD_ISSET(m_msgRead, &rfds)) {
-                char type;
                 done = true;
-                if(recv(m_msgRead, (char*)&type, 1, 0) > 0) {
-                    struct MsgRequest msg;
-                    while(pop(&msg)) {
-                        QWoSshChannel *chn = qobject_cast<QWoSshChannel*>(msg.other);
-                        if(chn != nullptr) {
-                            if(msg.type == MT_APPEND) {
-                                if(chn->handleOpen(m_session)){
-                                    channelAdd(chn);
+                msgReady = true;
+                char drainBuf[256];
+                bool peerClosed = false;
+                while(true) {
+                    int r = recv(m_msgRead, drainBuf, sizeof(drainBuf), 0);
+                    if(r > 0) {
+                        continue;
+                    }
+                    if(r == 0) {
+                        peerClosed = true;
+                    }else{
+#ifdef Q_OS_WIN
+                        if(WSAGetLastError() != WSAEWOULDBLOCK) {
+                            peerClosed = true;
+                        }
+#else
+                        if(errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+                            peerClosed = true;
+                        }
+#endif
+                    }
+                    break;
+                }
+                if(peerClosed) {
+                    return -1;
+                }
+            }
+            if(msgReady || hasMorePending) {
+                done = true;
+                hasMorePending = false;
+                int asyncSteps = 0;
+                struct MsgRequest msg;
+                while(pop(&msg)) {
+                    QWoSshChannel *chn = qobject_cast<QWoSshChannel*>(msg.other);
+                    if(chn != nullptr) {
+                        if(msg.type == MT_APPEND) {
+                            if(chn->handleOpen(m_session)){
+                                channelAdd(chn);
+                            }else{
+                                {
+                                    QMutexLocker locker(m_mtx);
+                                    tmp.removeAll(chn);
                                 }
-                            }else if(msg.type == MT_REMOVE){
-                                channelRemove(chn);
-                                chn->handleClose(0);
-                            }else if(!chn->handleRequest(msg)) {
-                                channelRemove(chn);
-                                chn->handleClose(-3);
+                                chn->handleClose(-2);
                             }
-                        }else if(msg.type == MT_EXIT) {
-                            return 0;
+                        }else if(msg.type == MT_REMOVE){
+                            channelRemove(chn);
+                            chn->handleClose(0);
+                        }else if(!chn->handleRequest(msg)) {
+                            channelRemove(chn);
+                            chn->handleClose(-3);
+                        }
+                    }else if(msg.type == MT_EXIT) {
+                        return 0;
+                    }
+                    if(msg.type == MT_FTP_UPLOADNEXT || msg.type == MT_FTP_LISTFILENEXT
+                       || msg.type == MT_FTP_CHMODNEXT || msg.type == MT_FTP_REMOVEFILENEXT) {
+                        if(++asyncSteps >= 4) {
+                            hasMorePending = true;
+                            break;
                         }
                     }
-                }else{
-                    return -1;
                 }
             }
             for(int i = 0; i < MAX_CHANNEL && out[i] != 0; i++) {

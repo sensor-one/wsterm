@@ -52,6 +52,7 @@
 #include <QMimeData>
 #include <QDropEvent>
 #include <QPushButton>
+#include <QToolButton>
 #include <QProcess>
 #include <QDialog>
 #include <QCheckBox>
@@ -202,6 +203,18 @@ QWoSftpWidget::QWoSftpWidget(const QString &target, int gid, bool assist, QWidge
     QObject::connect(m_remoteModel, SIGNAL(pathChanged(QString)), this, SLOT(onRemotePathChanged(QString)));
     QObject::connect(ui->btnTransfer, SIGNAL(clicked()), this, SLOT(onRemoteTransferButtonClicked()));
     QObject::connect(ui->btnEditors, SIGNAL(clicked()), this, SLOT(onRemoteEditorsButtonClicked()));
+
+    m_btnLocateSsh = new QToolButton(ui->remoteArea);
+    m_btnLocateSsh->setObjectName(QStringLiteral("btnRemoteLocateSsh"));
+    m_btnLocateSsh->setIcon(QIcon("../private/skins/black/link.png"));
+    m_btnLocateSsh->setToolTip(tr("Locate to SSH terminal current directory"));
+    int followIdx = ui->horizontalLayout_2->indexOf(ui->btnFollow);
+    if(followIdx >= 0) {
+        ui->horizontalLayout_2->insertWidget(followIdx, m_btnLocateSsh);
+    }else{
+        ui->horizontalLayout_2->addWidget(m_btnLocateSsh);
+    }
+    QObject::connect(m_btnLocateSsh, SIGNAL(clicked()), this, SLOT(onRemoteLocateSshButtonClicked()));
 
     if(m_isUltimate && assist) {
         ui->btnFollow->setProperty(SYNC_FOLLOW_FLAG, false);
@@ -1094,6 +1107,7 @@ void QWoSftpWidget::onRemoteMenuDeselectAll()
 void QWoSftpWidget::onFinishArrived(int code)
 {
     //qDebug() << "exitcode" << code;      
+    m_pendingUploads.clear();
     if(m_mask && m_mask->isVisible()) {
         return;
     }
@@ -1786,14 +1800,41 @@ void QWoSftpWidget::tryToSyncPath(const QString &_path)
     QVariant v = ui->btnFollow->property(SYNC_FOLLOW_FLAG);
     if(m_sftp && v.toBool()) {
         QString tmp = ui->remotePath->text();
-        QString path = QDir::cleanPath(_path);
-        if(tmp != path) {
-            ui->remotePath->setText(path);
-            QVariantMap dm;
-            dm.insert("path", path);
-            sftpGet()->openDir(path, dm);
+        QString path = QDir::cleanPath(_path.trimmed());
+        if(!path.isEmpty() && tmp != path) {
+            openDir(path);
         }
     }
+}
+
+bool QWoSftpWidget::locateSshCurrentPath(bool silent)
+{
+    if(!m_sftp) {
+        if(!silent) {
+            QKxMessageBox::information(this, tr("Locate SSH Directory"),
+                                       tr("SFTP session is not connected yet."));
+        }
+        return false;
+    }
+    QWoMainWindow *mw = QWoMainWindow::instance();
+    const QString sshPath = mw ? mw->resolveSshCurrentPath(m_target, m_gid) : QString();
+    if(sshPath.isEmpty()) {
+        if(!silent) {
+            QKxMessageBox::information(this, tr("Locate SSH Directory"),
+                                       tr("Unable to detect the current directory from a matching SSH terminal.\n"
+                                          "Make sure the corresponding SSH session is open and at a shell prompt."));
+        }
+        return false;
+    }
+    const QString cleanPath = QDir::cleanPath(sshPath.trimmed());
+    if(cleanPath.isEmpty()) {
+        return false;
+    }
+    openDir(cleanPath);
+    if(mw) {
+        mw->showTemporaryStatus(tr("SFTP synced to SSH directory: %1").arg(cleanPath), 2500);
+    }
+    return true;
 }
 
 void QWoSftpWidget::cleanupCache()
@@ -1897,6 +1938,11 @@ void QWoSftpWidget::onRemoteReloadButtonClicked()
     onRemoteMenuReloadDirectory();
 }
 
+void QWoSftpWidget::onRemoteLocateSshButtonClicked()
+{
+    locateSshCurrentPath(false);
+}
+
 void QWoSftpWidget::onRemoteFollowButtonClicked()
 {
     QVariant v = ui->btnFollow->property(SYNC_FOLLOW_FLAG);
@@ -1908,6 +1954,7 @@ void QWoSftpWidget::onRemoteFollowButtonClicked()
         ui->btnFollow->setProperty(SYNC_FOLLOW_FLAG, true);
         ui->btnFollow->setIcon(QIcon("../private/skins/black/select4.png"));
         ui->btnFollow->setToolTip(tr("Keep the directory synchronized with the terminal."));
+        locateSshCurrentPath(true);
     }
 }
 

@@ -78,6 +78,7 @@ signals:
     void screenChanged();
     void contentChanged(bool full);
     void titleChanged(const QString& title);
+    void workingDirectoryChanged(const QString& path);
     void desktopNotification(const QString& title, const QString& body);
 private:
     void initVTerm();
@@ -86,6 +87,7 @@ private:
     void ttyWrite(const char *s, size_t len);
     void ttyWrite(const char *s);
     void handleOsc4(const QString &payload);
+    void handleOsc7(const QString &payload);
     void handleOscDynamicColor(int osc, const QString &payload);
     void handleOscNotification(int osc, const QString &payload);
     void queryColorScheme();

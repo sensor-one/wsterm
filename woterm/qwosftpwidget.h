@@ -42,6 +42,7 @@ class QTreeView;
 class QWoMessageQueueWidget;
 class QKxMessageBox;
 class QPushButton;
+class QToolButton;
 class QProcess;
 class QFileSystemWatcher;
 class QTimer;
@@ -136,6 +137,7 @@ protected slots:
     void onRemoteBackButtonClicked();
     void onRemoteForwardButtonClicked();
     void onRemoteReloadButtonClicked();
+    void onRemoteLocateSshButtonClicked();
     void onRemoteFollowButtonClicked();
     void onRemoteTransferButtonClicked();
     void onRemoteEditorsButtonClicked();
@@ -182,6 +184,7 @@ private:
                                             const SftpRemoteEntry &remote,
                                             int remainingConflicts);
     QString sessionHexString() const;
+    bool locateSshCurrentPath(bool silent);
     QKxBubbleSyncWidget *bubbleSyncGet();
     Q_INVOKABLE void resetTransferGeometry();
     int transferPreferWidth();
@@ -205,6 +208,7 @@ private:
     QPointer<QWoLoadingWidget> m_loading;
     QPointer<QTreeView> m_local, m_remote;
     QPointer<QWoSftpTransferWidget> m_transfer;
+    QPointer<QToolButton> m_btnLocateSsh;
     QPointer<QKxMessageBox> m_warning;
     QPointer<QKxFileSystemWatcher> m_fileWatcher;
 

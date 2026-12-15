@@ -37,6 +37,7 @@ public:
 
     bool isConnected();
     virtual EConnectionState connectionState() const override;
+    QString currentRemotePath() const;
     void stop();
     Q_INVOKABLE void reconnect(bool restore=false);
     Q_INVOKABLE void executeCommand(const QByteArray& cmd);

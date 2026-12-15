@@ -10,6 +10,7 @@
 *******************************************************************************************/
 
 #include "qwosshtermwidget.h"
+#include "qwosshpathresolver.h"
 #include "qwosetting.h"
 #include "qwosshconf.h"
 #include "qwoutils.h"
@@ -93,6 +94,15 @@ QWoTermWidget::EConnectionState QWoSshTermWidget::connectionState() const
     }
 }
 
+QString QWoSshTermWidget::currentRemotePath() const
+{
+    QString cursorLine;
+    if(m_term) {
+        cursorLine = m_term->currentCursorLineText();
+    }
+    return SshPathResolver::selectBestRemotePath(m_lastActivePath, cursorLine);
+}
+
 void QWoSshTermWidget::stop()
 {
     if(m_ssh) {
@@ -137,7 +147,10 @@ void QWoSshTermWidget::onDataArrived(const QByteArray &buf)
         m_modem->onReceive(buf);
     }else{
         if(m_restoreLastActivePath) {
-            m_ssh->write("\r\ncd " + m_lastActivePath.toUtf8() + "\r\n");
+            const QByteArray cdCmd = SshPathResolver::buildSafeCdCommand(m_lastActivePath);
+            if(!cdCmd.isEmpty()) {
+                m_ssh->write("\r\n" + cdCmd + "\r\n");
+            }
             m_restoreLastActivePath = false;
         }
         if(m_term->appMode()) {

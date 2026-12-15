@@ -278,6 +278,7 @@ set(HEADER_FILES
     qwoquickconnectwidget.h
     qwoquickconnectdialog.h
     qwoquickcommandbar.h
+    qwocrtbuttonbarparser.h
     qwosessionproperty.h
     qwosessionrdpproperty.h
     qwosessionvncproperty.h
@@ -292,6 +293,7 @@ set(HEADER_FILES
     qwounioninputitem.h
     qwounioninputconfiguredialog.h
     qwosshconf.h
+    qwosshpathresolver.h
     qwotermmask.h
     qwotermstyle.h
     qwotermwidget.h
