@@ -65,6 +65,8 @@ public:
     QString resolveSshCurrentPath(const QString &target, int gid) const;
     void handleTerminalNotification(QWoShowerWidget *tabOwner, const QString& title, const QString& body);
     bool isTabNotified(QWoShowerWidget *tabOwner) const;
+    void markTabOutputActivity(QWoShowerWidget *tabOwner);
+    bool isTabOutputActive(QWoShowerWidget *tabOwner) const;
     void refreshTabVisualState(QWoShowerWidget *tabOwner);
     void refreshTabVisualState(int idx);
 
@@ -226,6 +228,8 @@ private:
     void onSwapSidebarsRequested();
     void onSidePanelCurrentChanged(bool isRight, const QString& id);
     void clearTabNotificationBadge(int idx);
+    void clearTabOutputActivity(int idx);
+    void clearAllTabOutputActivity();
     void ensureTabStatusIcons();
     bool isPointOnTabCloseButton(int idx, const QPoint& pos) const;
     void cancelTabHoverSwitch();
@@ -258,6 +262,7 @@ private:
     QPointer<QTimer> m_tabHoverTimer;
     int m_tabHoverPendingIdx;
     int m_tabHoverSwitchDelayMs;
+    bool m_tabActivityHighlightEnabled;
     QPointer<QToolButton> m_btnNewTab;
     QPointer<QMenu> m_newTabMenu;
     QPointer<QWoSessionList> m_sessions;
@@ -287,6 +292,7 @@ private:
     QPointer<QSystemTrayIcon> m_notifyTrayIcon;
     QPointer<QWoShowerWidget> m_lastNotifiedTab;
     QMap<QObject*, QMetaObject::Connection> m_notifiedTabs;
+    QMap<QObject*, QMetaObject::Connection> m_activityTabs;
     qint64 m_lastTrayNotifyMs;
     QPointer<QMenu> m_viewQuickButtonsMenu;
     QPointer<QMenu> m_viewEncodingMenu;

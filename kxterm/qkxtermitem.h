@@ -248,6 +248,7 @@ signals:
     void backgroundChanged(const QColor &clr);
     void titleChanged(const QString& title);
     void desktopNotification(const QString& title, const QString& body);
+    void outputArrived();
     void zoomChanged(int percent);
     void activePathArrived(const QString& path);
     void showFindTool();

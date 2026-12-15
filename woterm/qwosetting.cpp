@@ -866,6 +866,16 @@ void QWoSetting::setTabHoverSwitchDelayMs(int ms)
     QWoSetting::setValue("input/tabHoverSwitchDelayMs", qBound(0, ms, 5000));
 }
 
+bool QWoSetting::tabOutputActivityHighlight()
+{
+    return QWoSetting::value("ui/tabOutputActivityHighlight", true).toBool();
+}
+
+void QWoSetting::setTabOutputActivityHighlight(bool on)
+{
+    QWoSetting::setValue("ui/tabOutputActivityHighlight", on);
+}
+
 bool QWoSetting::outputHighlightEnabled()
 {
     return QWoSetting::value("terminal/outputHighlight", true).toBool();

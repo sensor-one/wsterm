@@ -59,6 +59,7 @@ private:
     QPointer<QRadioButton> m_radTuiSinglePasteDoubleApp;
     QPointer<QCheckBox> m_chkAutoCopyOnSelect;
     QPointer<QCheckBox> m_chkAutoConnectSftp;
+    QPointer<QCheckBox> m_chkTabOutputActivity;
     QPointer<QDoubleSpinBox> m_spinTabHoverSec;
     QMap<QString, QPointer<QKeySequenceEdit>> m_shortcutEdits;
 };

@@ -130,6 +130,7 @@ protected:
     Q_INVOKABLE void initCustom();
     bool handleRightClickAction(QContextMenuEvent *ev);
     void notifyConnectionStateChanged();
+    void notifyOutputActivity();
 protected slots:
     void onResetTermSize();
     void onCleanHistory();

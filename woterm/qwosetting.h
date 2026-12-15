@@ -183,6 +183,8 @@ public:
     static void setTuiMouseRightClickMode(const QString& mode);
     static int tabHoverSwitchDelayMs();
     static void setTabHoverSwitchDelayMs(int ms);
+    static bool tabOutputActivityHighlight();
+    static void setTabOutputActivityHighlight(bool on);
     static bool outputHighlightEnabled();
     static void setOutputHighlightEnabled(bool on);
     static QStringList windTermSidePanels(bool rightSide);

@@ -1341,6 +1341,9 @@ void QKxTermItem::parse(const QByteArray &data)
     }
     appendSessionLogBytes(data);
     m_vte->process(data);
+    if(!data.isEmpty() && !isVisible()) {
+        emit outputArrived();
+    }
 }
 
 void QKxTermItem::unicodeParse(const QString &data)
@@ -1351,6 +1354,9 @@ void QKxTermItem::unicodeParse(const QString &data)
     }
     appendSessionLogText(data);
     m_vte->unicodeProcess(data);
+    if(!data.isEmpty() && !isVisible()) {
+        emit outputArrived();
+    }
 }
 
 void QKxTermItem::parseTest()

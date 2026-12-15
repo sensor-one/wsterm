@@ -277,7 +277,10 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
         lay->addWidget(grpSelect);
 
         QGroupBox *grpTabBar = new QGroupBox(tr("Tab Bar"), tabMouse);
-        QHBoxLayout *tabBarLay = new QHBoxLayout(grpTabBar);
+        QVBoxLayout *tabBarVBox = new QVBoxLayout(grpTabBar);
+        tabBarVBox->setSpacing(8);
+
+        QHBoxLayout *tabBarLay = new QHBoxLayout();
         tabBarLay->setSpacing(8);
 
         QLabel *lblHover = new QLabel(tr("Switch tab after hovering:"), grpTabBar);
@@ -297,6 +300,16 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
         tabBarLay->addWidget(m_spinTabHoverSec);
         tabBarLay->addWidget(lblHoverHint);
         tabBarLay->addStretch(1);
+        tabBarVBox->addLayout(tabBarLay);
+
+        m_chkTabOutputActivity = new QCheckBox(
+            tr("Highlight background tab title in cyan when new terminal output arrives"),
+            grpTabBar);
+        m_chkTabOutputActivity->setToolTip(
+            tr("Changes an inactive tab's title to bright cyan when new output arrives, and restores it once you switch to that tab."));
+        m_chkTabOutputActivity->setChecked(QWoSetting::tabOutputActivityHighlight());
+        tabBarVBox->addWidget(m_chkTabOutputActivity);
+
         lay->addWidget(grpTabBar);
 
         QLabel *lblTip = new QLabel(
@@ -406,7 +419,7 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
     QObject::connect(ui->btnCancel, SIGNAL(clicked()), this, SLOT(close()));
     QObject::connect(ui->skinChooser, SIGNAL(currentIndexChanged(QString)), this, SLOT(onSkinCurrentIndexChanged(QString)));
 
-    resize(600, 560);
+    resize(600, 600);
 }
 
 QWoSystemOptionDialog::~QWoSystemOptionDialog()
@@ -457,6 +470,9 @@ void QWoSystemOptionDialog::onButtonSaveClicked()
     }
     if(m_spinTabHoverSec) {
         QWoSetting::setTabHoverSwitchDelayMs(qRound(m_spinTabHoverSec->value() * 1000.0));
+    }
+    if(m_chkTabOutputActivity) {
+        QWoSetting::setTabOutputActivityHighlight(m_chkTabOutputActivity->isChecked());
     }
     for(auto it = m_shortcutEdits.constBegin(); it != m_shortcutEdits.constEnd(); ++it) {
         if(it.value()) {

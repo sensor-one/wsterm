@@ -12253,6 +12253,14 @@ Make sure the corresponding SSH session is open and at a shell prompt.</source>
         <translation>鼠标光标悬停在标签页上达到指定时间后自动切换过去，设为 0 表示关闭。</translation>
     </message>
     <message>
+        <source>Highlight background tab title in cyan when new terminal output arrives</source>
+        <translation>后台标签页有新终端输出时以亮青色高亮标签名称</translation>
+    </message>
+    <message>
+        <source>Changes an inactive tab's title to bright cyan when new output arrives, and restores it once you switch to that tab.</source>
+        <translation>非当前标签页收到新终端输出时将标签名称变为亮青色，切回该标签页查看后自动恢复。</translation>
+    </message>
+    <message>
         <source>Terminal Display</source>
         <translation>终端显示</translation>
     </message>

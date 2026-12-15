@@ -96,6 +96,9 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
             mw->handleTerminalNotification(findTermImpl(), title, body);
         }
     });
+    QObject::connect((QKxTermItem*)m_term, &QKxTermItem::outputArrived, this, [=]() {
+        notifyOutputActivity();
+    });
 }
 
 QWoTermWidget::~QWoTermWidget()
@@ -134,6 +137,22 @@ void QWoTermWidget::notifyConnectionStateChanged()
         }
         if(owner != nullptr) {
             mw->refreshTabVisualState(owner);
+        }
+    }
+}
+
+void QWoTermWidget::notifyOutputActivity()
+{
+    if(isVisible()) {
+        return;
+    }
+    if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+        QWoShowerWidget *owner = findTermImpl();
+        if(owner == nullptr) {
+            owner = m_implementWidget;
+        }
+        if(owner != nullptr) {
+            mw->markTabOutputActivity(owner);
         }
     }
 }

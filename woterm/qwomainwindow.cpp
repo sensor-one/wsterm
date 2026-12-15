@@ -270,6 +270,7 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     , ui(new Ui::QWoMainWindow)
     , m_tabHoverPendingIdx(-1)
     , m_tabHoverSwitchDelayMs(0)
+    , m_tabActivityHighlightEnabled(true)
     , m_lastTrayNotifyMs(0)
     , m_quickSeqToken(0)
 {
@@ -351,6 +352,7 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     m_tab->setMouseTracking(true);
 
     m_tabHoverSwitchDelayMs = QWoSetting::tabHoverSwitchDelayMs();
+    m_tabActivityHighlightEnabled = QWoSetting::tabOutputActivityHighlight();
     m_tabHoverTimer = new QTimer(this);
     m_tabHoverTimer->setSingleShot(true);
     QObject::connect(m_tabHoverTimer, &QTimer::timeout, this, [this]() {
@@ -903,6 +905,7 @@ void QWoMainWindow::onTabCurrentChanged(int idx)
 {
     cancelTabHoverSwitch();
     clearTabNotificationBadge(idx);
+    clearTabOutputActivity(idx);
     syncSidebarSftpSession();
     updateStatusBarInfo();
     QTimer::singleShot(0, this, [this]() {
@@ -929,6 +932,71 @@ void QWoMainWindow::clearTabNotificationBadge(int idx)
             refreshTabVisualState(idx);
         }
     }
+}
+
+void QWoMainWindow::clearTabOutputActivity(int idx)
+{
+    if(m_tab == nullptr || idx < 0 || idx >= m_tab->count()) {
+        return;
+    }
+    QWoShowerWidget *sw = m_tab->tabData(idx).value<QWoShowerWidget*>();
+    if(sw) {
+        auto it = m_activityTabs.find(sw);
+        if(it != m_activityTabs.end()) {
+            QObject::disconnect(it.value());
+            m_activityTabs.erase(it);
+            refreshTabVisualState(idx);
+        }
+    }
+}
+
+void QWoMainWindow::clearAllTabOutputActivity()
+{
+    if(m_activityTabs.isEmpty()) {
+        return;
+    }
+    for(auto it = m_activityTabs.begin(); it != m_activityTabs.end(); ++it) {
+        QObject::disconnect(it.value());
+    }
+    m_activityTabs.clear();
+    if(m_tab != nullptr) {
+        for(int i = 0; i < m_tab->count(); ++i) {
+            refreshTabVisualState(i);
+        }
+    }
+}
+
+void QWoMainWindow::markTabOutputActivity(QWoShowerWidget *tabOwner)
+{
+    if(!m_tabActivityHighlightEnabled || m_tab == nullptr || tabOwner == nullptr) {
+        return;
+    }
+    if(m_activityTabs.contains(tabOwner)) {
+        return;
+    }
+    if(tabOwner->tabConnectionState() == QWoShowerWidget::eTabStateDisconnected) {
+        return;
+    }
+    int tabIdx = -1;
+    for(int i = 0; i < m_tab->count(); ++i) {
+        if(m_tab->tabData(i).value<QWoShowerWidget*>() == tabOwner) {
+            tabIdx = i;
+            break;
+        }
+    }
+    if(tabIdx < 0 || tabIdx == m_tab->currentIndex()) {
+        return;
+    }
+    QMetaObject::Connection conn = QObject::connect(tabOwner, &QObject::destroyed, this, [this](QObject *obj) {
+        m_activityTabs.remove(obj);
+    });
+    m_activityTabs.insert(tabOwner, conn);
+    refreshTabVisualState(tabIdx);
+}
+
+bool QWoMainWindow::isTabOutputActive(QWoShowerWidget *tabOwner) const
+{
+    return tabOwner != nullptr && m_activityTabs.contains(tabOwner);
 }
 
 void QWoMainWindow::ensureTabStatusIcons()
@@ -997,6 +1065,9 @@ void QWoMainWindow::refreshTabVisualState(int idx)
         m_tab->setTabTextColor(idx, QColor(QStringLiteral("#F0883E")));
     }else if(isTabNotified(sw)) {
         m_tab->setTabTextColor(idx, QColor(QStringLiteral("#F38BA8")));
+    }else if(isTabOutputActive(sw)) {
+        const bool isLightSkin = (QWoTheme::instance()->skinUniqueName() == QLatin1String("light"));
+        m_tab->setTabTextColor(idx, QColor(isLightSkin ? QStringLiteral("#00838F") : QStringLiteral("#56D4DD")));
     }else{
         m_tab->setTabTextColor(idx, QColor());
     }
@@ -2620,6 +2691,10 @@ void QWoMainWindow::applyGlobalInputPreferences()
     m_tabHoverSwitchDelayMs = QWoSetting::tabHoverSwitchDelayMs();
     if(m_tabHoverSwitchDelayMs <= 0) {
         cancelTabHoverSwitch();
+    }
+    m_tabActivityHighlightEnabled = QWoSetting::tabOutputActivityHighlight();
+    if(!m_tabActivityHighlightEnabled) {
+        clearAllTabOutputActivity();
     }
     QList<QPointer<QWoTermWidget>> all = QWoTermWidget::termsAll();
     for(int i = 0; i < all.size(); ++i) {
