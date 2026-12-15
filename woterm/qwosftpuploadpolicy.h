@@ -220,10 +220,20 @@ inline SftpUploadPlanResult resolveUploadBatch(
             continue;
         }
 
-        // Remove any earlier planned upload in this same batch targeting the same remotePath
-        for(int i = result.tasks.size() - 1; i >= 0; --i) {
-            if(result.tasks.at(i).remotePath == remotePath) {
-                result.tasks.removeAt(i);
+        if(!cand.isDir) {
+            // For files targeting the same remotePath in one batch, keep only the final winning file.
+            for(int i = result.tasks.size() - 1; i >= 0; --i) {
+                if(result.tasks.at(i).remotePath == remotePath) {
+                    result.tasks.removeAt(i);
+                }
+            }
+        }else{
+            // For directories targeting the same remotePath in one batch, merge both directories
+            // so files from both A/foo and B/foo are uploaded into /dst/foo.
+            for(int i = 0; i < result.tasks.size(); ++i) {
+                if(result.tasks.at(i).remotePath == remotePath && result.tasks.at(i).isDir) {
+                    result.tasks[i].allowOverwrite = true;
+                }
             }
         }
 
@@ -232,7 +242,7 @@ inline SftpUploadPlanResult resolveUploadBatch(
         task.remotePath = remotePath;
         task.isDir = cand.isDir;
         task.isAppend = false;
-        task.allowOverwrite = originallyOnServer.contains(remotePath);
+        task.allowOverwrite = cand.isDir ? true : originallyOnServer.contains(remotePath);
         result.tasks.append(task);
         result.overwrittenCount++;
 

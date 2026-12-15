@@ -292,6 +292,35 @@ int main(int argc, char **argv)
         check(resExist.tasks.size() == 1 && resExist.tasks[0].allowOverwrite, "confirmed overwrite on existing remote file sets allowOverwrite=true");
     }
 
+    // 11. Regression P2-3: Same-name directories in one batch (A/foo/ + B/foo/ -> /dst/foo/) MUST merge both dirs
+    {
+        SftpUploadCandidate dA;
+        dA.localPath = "C:/A/foo";
+        dA.fileName = "foo";
+        dA.isDir = true;
+        SftpUploadCandidate dB;
+        dB.localPath = "C:/B/foo";
+        dB.fileName = "foo";
+        dB.isDir = true;
+
+        QHash<QString, SftpRemoteEntry> emptyRemote;
+        int promptsDir = 0;
+        SftpUploadPlanResult resDir = SftpUploadPolicy::resolveUploadBatch(
+            "/dst", {dA, dB}, emptyRemote,
+            [&](const SftpUploadCandidate &cand, const SftpRemoteEntry &rem, int) {
+                promptsDir++;
+                check(cand.localPath == "C:/B/foo" && cand.isDir && rem.isDir,
+                      "same-batch directory collision prompts on second dir B/foo");
+                return SftpConflictChoice{SftpConflictAction::Overwrite, false};
+            });
+        check(!resDir.cancelled && promptsDir == 1, "same-batch dir collision prompted once");
+        check(resDir.tasks.size() == 2, "same-batch dir Overwrite keeps BOTH directories for merging");
+        check(resDir.tasks[0].localPath == "C:/A/foo" && resDir.tasks[0].remotePath == "/dst/foo" && resDir.tasks[0].allowOverwrite,
+              "first dir A/foo kept and marked allowOverwrite=true for merge");
+        check(resDir.tasks[1].localPath == "C:/B/foo" && resDir.tasks[1].remotePath == "/dst/foo" && resDir.tasks[1].allowOverwrite,
+              "second dir B/foo kept and marked allowOverwrite=true for merge");
+    }
+
     std::printf("test_sftp_upload: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

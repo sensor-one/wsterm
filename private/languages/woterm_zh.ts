@@ -7467,6 +7467,10 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
         <translation>当前未检测到串口 %1。</translation>
     </message>
     <message>
+        <source>Serial port %1 is not currently detected. Waiting for device...</source>
+        <translation>当前未检测到串口 %1，正在等待设备接入...</translation>
+    </message>
+    <message>
         <location filename="../../woterm/qwoserialinput.ui" line="20"/>
         <source>Form</source>
         <translation>窗体</translation>
@@ -12116,6 +12120,34 @@ Make sure the corresponding SSH session is open and at a shell prompt.</source>
 </context>
 <context>
     <name>QWoSystemOptionDialog</name>
+    <message>
+        <source>Legacy Session Groups Recovery</source>
+        <translation>旧版会话分组恢复</translation>
+    </message>
+    <message>
+        <source>Detected %1 session(s) in Default group that still have a legacy group path from an earlier database version. You can optionally restore their legacy groups without modifying sessions already assigned to other groups.</source>
+        <translation>检测到默认分组中有 %1 个会话仍保留旧版数据库的分组路径。你可以选择恢复这些会话的原始分组，不会影响已手动分配到其他分组的会话。</translation>
+    </message>
+    <message>
+        <source>Restore Legacy Groups (%1)...</source>
+        <translation>恢复旧版分组（%1）...</translation>
+    </message>
+    <message>
+        <source>No legacy session groups need recovery.</source>
+        <translation>当前没有需要恢复的旧版会话分组。</translation>
+    </message>
+    <message>
+        <source>Restore legacy groups for %1 session(s) currently in 'Default'? Sessions already in custom groups will not be modified.</source>
+        <translation>确认为当前在“Default”分组中的 %1 个会话恢复旧版分组吗？已在自定义分组中的会话不会被修改。</translation>
+    </message>
+    <message>
+        <source>Failed to restore legacy session groups.</source>
+        <translation>恢复旧版会话分组失败。</translation>
+    </message>
+    <message>
+        <source>Successfully restored legacy groups for %1 session(s).</source>
+        <translation>已成功为 %1 个会话恢复旧版分组。</translation>
+    </message>
     <message>
         <source>Tab Bar</source>
         <translation>标签栏</translation>

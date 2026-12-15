@@ -164,6 +164,7 @@ private:
 
     bool m_dlgExecInWriteData;
     QByteArray m_fileSendBuffer;
+    QString m_pinnedMissingPort;
 };
 
 #endif // QWOSERIALINPUT_H

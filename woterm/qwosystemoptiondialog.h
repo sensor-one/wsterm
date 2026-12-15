@@ -44,6 +44,7 @@ private slots:
     void onRestoreDefaultShortcuts();
     void onOpenTerminalKeyMapping();
     void onImportCrtButtonBar();
+    void onRecoverLegacyGroups();
     void onOperationModeClicked();
 private:
     QString selectedOperationMode() const;

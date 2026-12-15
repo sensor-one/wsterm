@@ -17,6 +17,10 @@
 #include "qwosessionttyproperty.h"
 #include "qwoquickcommandbar.h"
 #include "qwomainwindow.h"
+#include "qwosshconf.h"
+#include "qwohostlistmodel.h"
+#include "qwohosttreemodel.h"
+#include "qkxmessagebox.h"
 
 #include <QStringListModel>
 #include <QComboBox>
@@ -201,6 +205,27 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
         QObject::connect(btnImportCrt, SIGNAL(clicked()), this, SLOT(onImportCrtButtonBar()));
 
         lay->addWidget(grpQuickImport);
+
+        const int legacyRecoverable = QWoSshConf::instance()->recoverableLegacyGroupCount();
+        if(legacyRecoverable > 0) {
+            QGroupBox *grpLegacyRecover = new QGroupBox(tr("Legacy Session Groups Recovery"), tabGeneral);
+            QVBoxLayout *lrLay = new QVBoxLayout(grpLegacyRecover);
+            lrLay->setSpacing(6);
+            QLabel *lblLrDesc = new QLabel(
+                tr("Detected %1 session(s) in Default group that still have a legacy group path from an earlier database version. "
+                   "You can optionally restore their legacy groups without modifying sessions already assigned to other groups.").arg(legacyRecoverable),
+                grpLegacyRecover);
+            lblLrDesc->setWordWrap(true);
+            lrLay->addWidget(lblLrDesc);
+            QHBoxLayout *lrBtnRow = new QHBoxLayout();
+            QPushButton *btnRecover = new QPushButton(tr("Restore Legacy Groups (%1)...").arg(legacyRecoverable), grpLegacyRecover);
+            lrBtnRow->addWidget(btnRecover);
+            lrBtnRow->addStretch(1);
+            lrLay->addLayout(lrBtnRow);
+            QObject::connect(btnRecover, SIGNAL(clicked()), this, SLOT(onRecoverLegacyGroups()));
+            lay->addWidget(grpLegacyRecover);
+        }
+
         lay->addStretch(1);
 
         tabs->addTab(tabGeneral, tr("General"));
@@ -602,5 +627,36 @@ void QWoSystemOptionDialog::onImportCrtButtonBar()
         if(QWoMainWindow *mw = QWoMainWindow::instance()) {
             mw->reloadQuickCommandBar(true);
         }
+    }
+}
+
+void QWoSystemOptionDialog::onRecoverLegacyGroups()
+{
+    int count = QWoSshConf::instance()->recoverableLegacyGroupCount();
+    if(count <= 0) {
+        QKxMessageBox::information(this, tr("Legacy Session Groups Recovery"),
+                                   tr("No legacy session groups need recovery."));
+        return;
+    }
+    QMessageBox::StandardButton ret = QKxMessageBox::question(
+        this,
+        tr("Legacy Session Groups Recovery"),
+        tr("Restore legacy groups for %1 session(s) currently in 'Default'? Sessions already in custom groups will not be modified.").arg(count),
+        QMessageBox::Yes | QMessageBox::No);
+    if(ret != QMessageBox::Yes) {
+        return;
+    }
+    int updated = QWoSshConf::instance()->recoverLegacyGroupsFromPath();
+    if(updated < 0) {
+        QKxMessageBox::warning(this, tr("Legacy Session Groups Recovery"),
+                               tr("Failed to restore legacy session groups."));
+        return;
+    }
+    QWoHostListModel::instance()->refreshList();
+    QWoHostTreeModel::instance()->refreshList();
+    QKxMessageBox::information(this, tr("Legacy Session Groups Recovery"),
+                               tr("Successfully restored legacy groups for %1 session(s).").arg(updated));
+    if(QPushButton *btn = qobject_cast<QPushButton*>(sender())) {
+        btn->setEnabled(false);
     }
 }

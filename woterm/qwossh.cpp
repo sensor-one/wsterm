@@ -403,6 +403,9 @@ class QWoPowerSftp : public QWoSshFtp
     qint64 m_total;
     int m_asyncRequest, m_percent, m_tickLast, m_speedPerSecond;
     QByteArray m_pathCurrent;
+    QByteArray m_uploadFinalRemote;
+    QByteArray m_uploadTempRemote;
+    int m_uploadPolicy;
     bool m_abort;
     // for list file next.
     QList<QByteArray> m_listFileNext;
@@ -424,6 +427,7 @@ public:
      , m_sftp(nullptr)
      , m_opAsync(eNone)
      , m_rfile(nullptr)
+     , m_uploadPolicy(QWoSshFtp::TP_Override)
      , m_abort(false) {
 
     }
@@ -1032,15 +1036,63 @@ private:
     }
 
 
+    int finalizeStagedUpload() {
+        if(m_uploadTempRemote.isEmpty() || m_uploadFinalRemote.isEmpty()) {
+            return 0;
+        }
+        if(m_uploadPolicy == QWoSshFtp::TP_CreateExclusive) {
+            sftp_attributes existing = sftp_stat(m_sftp, m_uploadFinalRemote);
+            if(existing != nullptr) {
+                sftp_attributes_free(existing);
+                sftp_unlink(m_sftp, m_uploadTempRemote);
+                m_userData.insert("errorString", tr("Remote file already exists. Upload stopped to prevent silent overwrite."));
+                return -1;
+            }
+            if(sftp_rename(m_sftp, m_uploadTempRemote, m_uploadFinalRemote) != SSH_NO_ERROR) {
+                sftp_unlink(m_sftp, m_uploadTempRemote);
+                return -3;
+            }
+            return 0;
+        }
+        // Confirmed overwrite: try direct rename first (works if target does not exist or server supports posix rename).
+        if(sftp_rename(m_sftp, m_uploadTempRemote, m_uploadFinalRemote) == SSH_NO_ERROR) {
+            return 0;
+        }
+        // Standard SFTP v3 fails rename when destination exists: swap via temporary backup for rollback safety.
+        QByteArray backupPath = m_uploadTempRemote + ".bak";
+        if(sftp_rename(m_sftp, m_uploadFinalRemote, backupPath) == SSH_NO_ERROR) {
+            if(sftp_rename(m_sftp, m_uploadTempRemote, m_uploadFinalRemote) == SSH_NO_ERROR) {
+                sftp_unlink(m_sftp, backupPath);
+                return 0;
+            }
+            // Rollback original file if final rename failed.
+            sftp_rename(m_sftp, backupPath, m_uploadFinalRemote);
+            sftp_unlink(m_sftp, m_uploadTempRemote);
+            return -3;
+        }
+        // Fallback if backup rename is unsupported.
+        if(sftp_unlink(m_sftp, m_uploadFinalRemote) == SSH_NO_ERROR
+           && sftp_rename(m_sftp, m_uploadTempRemote, m_uploadFinalRemote) == SSH_NO_ERROR) {
+            return 0;
+        }
+        sftp_unlink(m_sftp, m_uploadTempRemote);
+        return -3;
+    }
+
     int runUpload(const QByteArray& local, const QByteArray& remote, int policy, const QVariantMap& user) {
         m_abort = false;
         m_userData = user;
         m_errorString.clear();
+        m_uploadFinalRemote.clear();
+        m_uploadTempRemote.clear();
+        m_uploadPolicy = policy;
         handleCommandStart(MT_FTP_UPLOAD, user);
         emit progress(MT_FTP_UPLOAD, 0, user);
         m_opAsync = eUpload;
         int code = _runUpload(local, remote, policy, m_userData);
         if(code <= 0) {
+            m_uploadFinalRemote.clear();
+            m_uploadTempRemote.clear();
             m_opAsync = eNone;
             handleCommandFinish(MT_FTP_UPLOAD, reasonResult(code, m_userData));
         }
@@ -1048,8 +1100,20 @@ private:
     }
 
     int _runUpload(const QByteArray& local, const QByteArray& _remote, int policy, QVariantMap& user) {
+        // 1. Validate and open local file FIRST so a local failure never creates or truncates the remote file.
+        if(m_lfile.isOpen()) {
+            m_lfile.close();
+        }
+        m_lfile.setFileName(local);
+        if(!m_lfile.open(QFile::ReadOnly)) {
+            QString errString = m_lfile.errorString();
+            m_userData.insert("errorString", errString);
+            return -2;
+        }
+
         QByteArray remote = canonicalizePath(_remote);
         if(remote.isEmpty()) {
+            m_lfile.close();
             return -1;
         }
         int access_type = (policy == QWoSshFtp::TP_CreateExclusive)
@@ -1066,6 +1130,7 @@ private:
             fileOffset = attr->size;
             sftp_attributes_free(attr);
             if(policy == QWoSshFtp::TP_CreateExclusive) {
+                m_lfile.close();
                 m_userData.insert("errorString", tr("Remote file already exists. Upload stopped to prevent silent overwrite."));
                 return -1;
             }else if(policy == QWoSshFtp::TP_Override) {
@@ -1075,28 +1140,45 @@ private:
                 access_type = O_WRONLY|O_APPEND;
             }
         }
-        sftp_file wf = sftp_open(m_sftp, remote, access_type, 0600);
+
+        // 2. For non-empty non-append uploads with a per-task token, stage into a per-task temp file so:
+        //    - confirmed overwrites never truncate/corrupt the remote target if transfer fails mid-way;
+        //    - TP_CreateExclusive retries cleanly overwrite their own partial temp file while still protecting remote.
+        sftp_file wf = nullptr;
+        const QByteArray token = user.value("uploadToken").toString().toUtf8();
+        if(policy != QWoSshFtp::TP_Append && m_lfile.size() > 0 && !token.isEmpty()) {
+            int slash = remote.lastIndexOf('/');
+            QByteArray dir = (slash > 0) ? remote.left(slash) : QByteArray("/");
+            QByteArray base = (slash >= 0) ? remote.mid(slash + 1) : remote;
+            if(!base.isEmpty()) {
+                QByteArray tempPath = (dir == "/" ? QByteArray("/") : (dir + "/"))
+                                      + "." + base + ".fosterm-" + token + ".part";
+                wf = sftp_open(m_sftp, tempPath, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+                if(wf != nullptr) {
+                    m_uploadFinalRemote = remote;
+                    m_uploadTempRemote = tempPath;
+                    m_uploadPolicy = policy;
+                }
+            }
+        }
         if(wf == nullptr) {
-            return -1;
-        }
-        if(m_lfile.isOpen()) {
-            m_lfile.close();
-        }
-        m_lfile.setFileName(local);
-        if(!m_lfile.open(QFile::ReadOnly)) {
-            QString errString = m_lfile.errorString();
-            m_userData.insert("errorString", errString);
-            sftp_close(wf);
-            return -2;
+            wf = sftp_open(m_sftp, remote, access_type, 0600);
+            if(wf == nullptr) {
+                m_lfile.close();
+                return -1;
+            }
         }
         if(m_lfile.size() == 0) {
-            sftp_close(wf);
+            int closeErr = sftp_close(wf);
             m_lfile.close();
+            if(closeErr != SSH_NO_ERROR) {
+                return -3;
+            }
             emit progress(MT_FTP_UPLOAD, 100, m_userData);
             return 0;
         }
 
-        if(fileOffset > 0) {
+        if(fileOffset > 0 && m_uploadTempRemote.isEmpty()) {
             if(sftp_seek64(wf, fileOffset) != SSH_OK) {
                 sftp_close(wf);
                 m_lfile.close();
@@ -1730,6 +1812,8 @@ private:
             m_sftp = nullptr;
         }
         m_channel = nullptr;
+        m_uploadFinalRemote.clear();
+        m_uploadTempRemote.clear();
         m_lfile.close();
         emit finishArrived(code);
     }
@@ -1784,6 +1868,13 @@ private:
                 if(n == 0 && closeErr != SSH_NO_ERROR) {
                     n = -3;
                 }
+                if(n == 0 && !m_uploadTempRemote.isEmpty()) {
+                    n = finalizeStagedUpload();
+                }else if(n == -999 && !m_uploadTempRemote.isEmpty() && m_sftp) {
+                    sftp_unlink(m_sftp, m_uploadTempRemote);
+                }
+                m_uploadFinalRemote.clear();
+                m_uploadTempRemote.clear();
                 if(n == 0 && m_percent < 100) {
                     m_percent = 100;
                     emit progress(MT_FTP_UPLOAD, 100, m_userData);

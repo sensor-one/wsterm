@@ -34,6 +34,7 @@
 #include <QToolButton>
 #include <QMessageBox>
 #include <QScrollBar>
+#include <QUuid>
 
 #define MAX_LOG_SIZE    (1024 * 1024 * 5)
 #define BUTTON_WIDTH    (60)
@@ -271,8 +272,9 @@ void QWoSftpTransferWidget::onTransferStart()
         QString remote = m_taskDetail.value("remote").toString();
         bool append = m_taskDetail.value("append").toBool();
         bool allowOverwrite = m_taskDetail.value("allowOverwrite", true).toBool();
+        QString uploadToken = m_taskDetail.value("uploadToken").toString();
         if(command == "upload") {
-            uploadFile(local, remote, append, taskId, allowOverwrite);
+            uploadFile(local, remote, append, taskId, allowOverwrite, uploadToken);
         }else if(command == "download") {
             downloadFile(remote, local, append, taskId);
         }else if(command == "listFile") {
@@ -622,7 +624,7 @@ bool QWoSftpTransferWidget::uploadDir(const QString &_local, const QString &_rem
     return true;
 }
 
-bool QWoSftpTransferWidget::uploadFile(const QString &_local, const QString &_remote, bool append, int tid, bool allowOverwrite)
+bool QWoSftpTransferWidget::uploadFile(const QString &_local, const QString &_remote, bool append, int tid, bool allowOverwrite, const QString &uploadToken)
 {
     append = m_queueMode && append;
     m_abortExpected = EAbortNone;
@@ -635,12 +637,17 @@ bool QWoSftpTransferWidget::uploadFile(const QString &_local, const QString &_re
     QString remote = QDir::cleanPath(_remote);
     setTaskLabel(local, remote);
     ui->btnType->setIcon(QIcon("../private/skins/black/upload.png"));
+    QString token = uploadToken;
+    if(token.isEmpty()) {
+        token = QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
+    }
     QVariantMap dm;
     dm.insert("taskId", tid);
     dm.insert("remote", remote);
     dm.insert("local", local);
     dm.insert("append", append);
     dm.insert("allowOverwrite", allowOverwrite);
+    dm.insert("uploadToken", token);
     dm.insert("command", "upload");
     m_taskDetail = dm;
     if(m_sftp == nullptr && !reconnect()) {
@@ -830,7 +837,13 @@ bool QWoSftpTransferWidget::addTask(const QString &pathLocal, const QString &pat
     const QString normRemote = QDir::cleanPath(pathRemote);
     if(m_queueMode) {
         if(m_taskRun.isValid()) {
-            if(QDir::cleanPath(m_taskRun.local) == normLocal || QDir::cleanPath(m_taskRun.remote) == normRemote) {
+            const bool sameLocal = (QDir::cleanPath(m_taskRun.local) == normLocal);
+            const bool sameRemote = (QDir::cleanPath(m_taskRun.remote) == normRemote);
+            if(isDir && m_taskRun.isDir && allowOverwrite && !isDown && !m_taskRun.isDown) {
+                if(sameLocal && sameRemote) {
+                    return false;
+                }
+            }else if(sameLocal || sameRemote) {
                 return false;
             }
         }

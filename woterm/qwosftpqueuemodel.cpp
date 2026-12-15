@@ -36,7 +36,12 @@ bool QWoSftpQueueModel::append(const TaskInfo &ti)
     const QString normLocal = QDir::cleanPath(ti.local);
     const QString normRemote = QDir::cleanPath(ti.remote);
     auto it = std::find_if(m_tasks.begin(), m_tasks.end(), [&](const TaskInfo& t){
-        return QDir::cleanPath(t.local) == normLocal || QDir::cleanPath(t.remote) == normRemote;
+        const bool sameLocal = (QDir::cleanPath(t.local) == normLocal);
+        const bool sameRemote = (QDir::cleanPath(t.remote) == normRemote);
+        if(ti.isDir && t.isDir && ti.allowOverwrite && !ti.isDown && !t.isDown) {
+            return sameLocal && sameRemote;
+        }
+        return sameLocal || sameRemote;
     });
     if(it != m_tasks.end()) {
         return false;

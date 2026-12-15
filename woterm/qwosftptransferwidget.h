@@ -109,7 +109,7 @@ private:
     bool runNextSubTask(int tid);
     void remoteMkDir(const QString& remote, int tid);
     bool uploadDir(const QString &local, const QString &remote, int tid);
-    bool uploadFile(const QString &local, const QString &remote, bool append, int tid, bool allowOverwrite = true);
+    bool uploadFile(const QString &local, const QString &remote, bool append, int tid, bool allowOverwrite = true, const QString &uploadToken = QString());
     bool downloadDir(const QString &remote, const QString &local, int tid);
     bool downloadFile(const QString &remote, const QString &local, bool append, int tid);
     QString logFilePath();

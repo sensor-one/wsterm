@@ -28,6 +28,7 @@
 #include <QTextCodec>
 #include <QFile>
 #include <QFileDialog>
+#include <QSignalBlocker>
 
 // >202.201.120.120:65535|xx xx cc xx dd xx sskskskskkssksksk
 // <202.201.120.120:65535|xx xx cc xx dd xx sskskskskkssksksk
@@ -357,21 +358,42 @@ void QWoSerialInput::onSerialPortRefresh()
 {
     QList<QSerialPortInfo> infos = QSerialPortInfo::availablePorts();
     QList<QString> coms = gcsType;
+    bool pinnedNowPresent = false;
     for(int i = 0; i < infos.length(); i++) {
-        coms.append(infos.at(i).portName());
+        const QString p = infos.at(i).portName();
+        coms.append(p);
+        if(!m_pinnedMissingPort.isEmpty() && p.compare(m_pinnedMissingPort, Qt::CaseInsensitive) == 0) {
+            pinnedNowPresent = true;
+        }
+    }
+
+    if(pinnedNowPresent) {
+        m_pinnedMissingPort.clear();
+    }else if(!m_pinnedMissingPort.isEmpty()) {
+        // Keep the requested missing serial port pinned in the list so refresh never snaps back to TCPServer.
+        coms.append(m_pinnedMissingPort);
     }
 
     QString txtSelected = ui->comx->currentText();
     QStringListModel *model = qobject_cast<QStringListModel*>(ui->comx->model());
     QStringList old = model->stringList();
     if(old != coms) {
+        QSignalBlocker blocker(ui->comx);
         model->setStringList(coms);
         if(coms.contains(txtSelected)) {
             ui->comx->setCurrentText(txtSelected);
+        }else if(!m_pinnedMissingPort.isEmpty() && coms.contains(m_pinnedMissingPort)) {
+            ui->comx->setCurrentText(m_pinnedMissingPort);
         }else{
             ui->comx->setCurrentIndex(0);
         }
     }
+    const bool isMissingSelected = !m_pinnedMissingPort.isEmpty()
+        && ui->comx->currentText().compare(m_pinnedMissingPort, Qt::CaseInsensitive) == 0;
+    ui->btnConnect->setEnabled(!isMissingSelected);
+    ui->btnConnect->setToolTip(isMissingSelected
+        ? tr("Serial port %1 is not currently detected. Waiting for device...").arg(m_pinnedMissingPort)
+        : QString());
 }
 
 void QWoSerialInput::selectPort(const QString &portName)
@@ -380,6 +402,7 @@ void QWoSerialInput::selectPort(const QString &portName)
     if(target.isEmpty()) {
         return;
     }
+    m_pinnedMissingPort.clear();
     onSerialPortRefresh();
     QStringListModel *model = qobject_cast<QStringListModel*>(ui->comx->model());
     if(model == nullptr) {
@@ -394,6 +417,7 @@ void QWoSerialInput::selectPort(const QString &portName)
         }
     }
     if(matchIdx < 0) {
+        m_pinnedMissingPort = target;
         items.append(target);
         model->setStringList(items);
         matchIdx = items.size() - 1;
@@ -763,6 +787,15 @@ void QWoSerialInput::onSerialPortCurrentTextChanged(const QString &portName)
         ui->udpClientArea->hide();
         ui->comxArea->show();
     }
+    const bool isMissingSelected = !m_pinnedMissingPort.isEmpty()
+        && portName.compare(m_pinnedMissingPort, Qt::CaseInsensitive) == 0;
+    if(!isMissingSelected && !m_pinnedMissingPort.isEmpty()) {
+        m_pinnedMissingPort.clear();
+    }
+    ui->btnConnect->setEnabled(!isMissingSelected);
+    ui->btnConnect->setToolTip(isMissingSelected
+        ? tr("Serial port %1 is not currently detected. Waiting for device...").arg(m_pinnedMissingPort)
+        : QString());
 }
 
 void QWoSerialInput::onPlainEditTextChanged()

@@ -197,26 +197,34 @@ static bool ensureServersSchema(SQLite::Database& db) {
                 }
             }
         }
+        bool markMigrated = true;
         if(addedGroupName && hasLegacyPath) {
             db.exec("UPDATE servers SET groupName=CASE WHEN path IS NOT NULL AND path!='' THEN path ELSE 'Default' END");
         }else if(!addedGroupName && schemaVer < 1 && hasLegacyPath) {
             // One-time recovery for DBs that passed through an earlier version where ADD COLUMN ... DEFAULT 'Default'
-            // caused legacy path values not to be copied. Only recover if no custom groupName was manually assigned yet.
+            // caused legacy path values not to be copied. Exclude soft-deleted rows (delFlag!=0).
             int customGroups = 0;
             int legacyPaths = 0;
+            int unrecoveredLegacy = 0;
             try {
                 customGroups = db.execAndGet(
-                    "SELECT COUNT(*) FROM servers WHERE groupName IS NOT NULL AND groupName!='' AND groupName!='Default'").getInt();
+                    "SELECT COUNT(*) FROM servers WHERE delFlag=0 AND groupName IS NOT NULL AND groupName!='' AND groupName!='Default'").getInt();
                 legacyPaths = db.execAndGet(
-                    "SELECT COUNT(*) FROM servers WHERE path IS NOT NULL AND path!='' AND path!='Default'").getInt();
+                    "SELECT COUNT(*) FROM servers WHERE delFlag=0 AND path IS NOT NULL AND path!='' AND path!='Default'").getInt();
+                unrecoveredLegacy = db.execAndGet(
+                    "SELECT COUNT(*) FROM servers WHERE delFlag=0 AND (groupName IS NULL OR groupName='' OR groupName='Default') AND path IS NOT NULL AND path!='' AND path!='Default'").getInt();
             } catch (...) {
                 customGroups = 1;
             }
             if(customGroups == 0 && legacyPaths > 0) {
-                db.exec("UPDATE servers SET groupName=path WHERE (groupName IS NULL OR groupName='' OR groupName='Default') AND path IS NOT NULL AND path!=''");
+                db.exec("UPDATE servers SET groupName=path WHERE delFlag=0 AND (groupName IS NULL OR groupName='' OR groupName='Default') AND path IS NOT NULL AND path!=''");
+            }else if(customGroups > 0 && unrecoveredLegacy > 0) {
+                // Mixed database: do not silently overwrite rows that may have been moved manually,
+                // and leave user_version < 1 so optional user-triggered recovery remains available.
+                markMigrated = false;
             }
         }
-        if(schemaVer < 1) {
+        if(schemaVer < 1 && markMigrated) {
             db.exec("PRAGMA user_version = 1");
         }
         txn.commit();
@@ -802,10 +810,46 @@ bool QWoSshConf::renameAndSave(const QString &oldName, const HostInfo &hi)
             ensureServersSchema(db);
         }
         SQLite::Transaction txn(db);
-        SQLite::Statement del(db, "DELETE FROM servers WHERE name=@oldName");
-        del.bind("@oldName", oldName.toStdString());
-        del.exec();
-        saveHostToDb(db, hi);
+        // Reject rename if an active session with the destination name already exists in DB.
+        SQLite::Statement dupCheck(db, "SELECT COUNT(*) FROM servers WHERE name=@newName AND delFlag=0");
+        dupCheck.bind("@newName", hi.name.toStdString());
+        if(dupCheck.executeStep() && dupCheck.getColumn(0).getInt() > 0) {
+            return false;
+        }
+        // Purge any stale soft-deleted row holding the target unique name before atomic UPDATE.
+        SQLite::Statement purgeDel(db, "DELETE FROM servers WHERE name=@newName AND delFlag!=0");
+        purgeDel.bind("@newName", hi.name.toStdString());
+        purgeDel.exec();
+
+        std::string sql = "UPDATE servers SET name=@newName,type=@type,host=@host,port=@port,loginName=@loginName,";
+        sql += "loginPassword=@loginPassword,identityFile=@identityFile,scriptFile=@scriptFile,script=@script,";
+        sql += "proxyJump=@proxyJump,memo=@memo,property=@property,groupName=@groupName,baudRate=@baudRate,";
+        sql += "dataBits=@dataBits,parity=@parity,stopBits=@stopBits,flowControl=@flowControl ";
+        sql += "WHERE name=@oldName AND delFlag=0";
+        SQLite::Statement update(db, sql);
+        update.bind("@newName", hi.name.toStdString());
+        update.bind("@type", (int)hi.type);
+        update.bind("@host", hi.host.toStdString());
+        update.bind("@port", hi.port);
+        update.bind("@loginName", hi.user.toStdString());
+        update.bind("@loginPassword", QWoUtils::aesEncrypt(hi.password.toUtf8(), PASSWORD_ENCRYPT).toStdString());
+        update.bind("@identityFile", hi.identityFile.toStdString());
+        update.bind("@scriptFile", hi.scriptFile.toStdString());
+        update.bind("@script", hi.script.toStdString());
+        update.bind("@proxyJump", hi.proxyJump.toStdString());
+        update.bind("@memo", hi.memo.toStdString());
+        update.bind("@property", HostInfo::configureToBase64(hi.props).toStdString());
+        update.bind("@groupName", hi.group.toStdString());
+        update.bind("@baudRate", hi.baudRate.toStdString());
+        update.bind("@dataBits", hi.dataBits.toStdString());
+        update.bind("@parity", hi.parity.toStdString());
+        update.bind("@stopBits", hi.stopBits.toStdString());
+        update.bind("@flowControl", hi.flowControl.toStdString());
+        update.bind("@oldName", oldName.toStdString());
+        int affected = update.exec();
+        if(affected != 1) {
+            return false;
+        }
         txn.commit();
     }catch(std::exception& e) {
         QByteArray err = e.what();
@@ -817,6 +861,62 @@ bool QWoSshConf::renameAndSave(const QString &oldName, const HostInfo &hi)
     emit serverRemove(oldName);
     resetLater();
     return true;
+}
+
+int QWoSshConf::recoverableLegacyGroupCount()
+{
+    if(!m_bInit) {
+        init();
+    }
+    try {
+        SQLite::Database db(m_dbFile.toUtf8(), SQLite::OPEN_READONLY);
+        if(!db.tableExists("servers")) {
+            return 0;
+        }
+        int schemaVer = db.execAndGet("PRAGMA user_version").getInt();
+        if(schemaVer >= 1) {
+            return 0;
+        }
+        bool hasPath = false;
+        bool hasGroupName = false;
+        SQLite::Statement info(db, "PRAGMA table_info(servers)");
+        while(info.executeStep()) {
+            const std::string col = info.getColumn("name").getString();
+            if(col == "path") hasPath = true;
+            if(col == "groupName") hasGroupName = true;
+        }
+        if(!hasPath || !hasGroupName) {
+            return 0;
+        }
+        return db.execAndGet(
+            "SELECT COUNT(*) FROM servers WHERE delFlag=0 AND (groupName IS NULL OR groupName='' OR groupName='Default') AND path IS NOT NULL AND path!='' AND path!='Default'").getInt();
+    } catch (...) {
+        return 0;
+    }
+}
+
+int QWoSshConf::recoverLegacyGroupsFromPath()
+{
+    if(!m_bInit) {
+        init();
+    }
+    int updated = 0;
+    try {
+        SQLite::Database db(m_dbFile.toUtf8(), SQLite::OPEN_READWRITE);
+        if(!db.tableExists("servers")) {
+            return 0;
+        }
+        SQLite::Transaction txn(db);
+        updated = db.exec(
+            "UPDATE servers SET groupName=path WHERE delFlag=0 AND (groupName IS NULL OR groupName='' OR groupName='Default') AND path IS NOT NULL AND path!='' AND path!='Default'");
+        db.exec("PRAGMA user_version = 1");
+        txn.commit();
+    } catch (std::exception &e) {
+        qWarning() << "QWoSshConf::recoverLegacyGroupsFromPath failed:" << e.what();
+        return -1;
+    }
+    refresh();
+    return updated;
 }
 
 bool QWoSshConf::databaseValid(const QString &dbFile)
