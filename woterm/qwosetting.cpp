@@ -876,6 +876,16 @@ void QWoSetting::setTabOutputActivityHighlight(bool on)
     QWoSetting::setValue("ui/tabOutputActivityHighlight", on);
 }
 
+QString QWoSetting::tabOutputActivityStyle()
+{
+    return QWoSetting::value("ui/tabOutputActivityStyle", QStringLiteral("blue")).toString();
+}
+
+void QWoSetting::setTabOutputActivityStyle(const QString &style)
+{
+    QWoSetting::setValue("ui/tabOutputActivityStyle", style.trimmed().isEmpty() ? QStringLiteral("blue") : style.trimmed());
+}
+
 bool QWoSetting::outputHighlightEnabled()
 {
     return QWoSetting::value("terminal/outputHighlight", true).toBool();

@@ -40,8 +40,25 @@
 #include <QKeySequenceEdit>
 #include <QKeyEvent>
 #include <QDoubleSpinBox>
+#include <QIcon>
+#include <QPainter>
+#include <QPixmap>
 
 namespace {
+
+QIcon makeColorSwatchIcon(const QColor &topBar, const QColor &bg)
+{
+    QPixmap pm(14, 14);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setPen(topBar);
+    p.setBrush(bg);
+    p.drawRoundedRect(QRectF(1.0, 1.0, 12.0, 12.0), 2.5, 2.5);
+    p.fillRect(QRect(2, 2, 10, 3), topBar);
+    p.end();
+    return QIcon(pm);
+}
 
 class ShortcutCaptureEdit : public QKeySequenceEdit
 {
@@ -306,9 +323,38 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
             tr("Highlight background tab when new terminal output arrives"),
             grpTabBar);
         m_chkTabOutputActivity->setToolTip(
-            tr("Highlights an inactive tab in bright green when new output arrives, and restores it once you switch to that tab."));
-        m_chkTabOutputActivity->setChecked(QWoSetting::tabOutputActivityHighlight());
+            tr("Highlights an inactive tab when new output arrives, and restores it once you switch to that tab."));
+        const bool activityOn = QWoSetting::tabOutputActivityHighlight();
+        m_chkTabOutputActivity->setChecked(activityOn);
         tabBarVBox->addWidget(m_chkTabOutputActivity);
+
+        QHBoxLayout *actStyleLay = new QHBoxLayout();
+        actStyleLay->setContentsMargins(20, 0, 0, 0);
+        actStyleLay->setSpacing(8);
+        QLabel *lblActStyle = new QLabel(tr("Highlight color style:"), grpTabBar);
+        m_cmbTabActivityStyle = new QComboBox(grpTabBar);
+        m_cmbTabActivityStyle->setMinimumWidth(190);
+        m_cmbTabActivityStyle->addItem(makeColorSwatchIcon(QColor("#4B9CFF"), QColor("#1D2A3A")),
+                                       tr("Ocean Blue (Default)"), QStringLiteral("blue"));
+        m_cmbTabActivityStyle->addItem(makeColorSwatchIcon(QColor("#3FB950"), QColor("#1E2E26")),
+                                       tr("Forest Green"), QStringLiteral("green"));
+        m_cmbTabActivityStyle->addItem(makeColorSwatchIcon(QColor("#D29922"), QColor("#2F2A1F")),
+                                       tr("Champagne Amber"), QStringLiteral("amber"));
+        m_cmbTabActivityStyle->addItem(makeColorSwatchIcon(QColor("#39A7B2"), QColor("#1C2E32")),
+                                       tr("Quiet Teal"), QStringLiteral("teal"));
+        m_cmbTabActivityStyle->addItem(makeColorSwatchIcon(QColor("#9E7CF2"), QColor("#292436")),
+                                       tr("Muted Lavender"), QStringLiteral("lavender"));
+        m_cmbTabActivityStyle->addItem(makeColorSwatchIcon(QColor("#3FB950"), QColor("#32363E")),
+                                       tr("Minimal Graphite"), QStringLiteral("graphite"));
+        int styleIdx = m_cmbTabActivityStyle->findData(QWoSetting::tabOutputActivityStyle());
+        m_cmbTabActivityStyle->setCurrentIndex(styleIdx >= 0 ? styleIdx : 0);
+        m_cmbTabActivityStyle->setEnabled(activityOn);
+        QObject::connect(m_chkTabOutputActivity, &QCheckBox::toggled, m_cmbTabActivityStyle, &QWidget::setEnabled);
+
+        actStyleLay->addWidget(lblActStyle);
+        actStyleLay->addWidget(m_cmbTabActivityStyle);
+        actStyleLay->addStretch(1);
+        tabBarVBox->addLayout(actStyleLay);
 
         lay->addWidget(grpTabBar);
 
@@ -419,7 +465,7 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
     QObject::connect(ui->btnCancel, SIGNAL(clicked()), this, SLOT(close()));
     QObject::connect(ui->skinChooser, SIGNAL(currentIndexChanged(QString)), this, SLOT(onSkinCurrentIndexChanged(QString)));
 
-    resize(600, 600);
+    resize(600, 625);
 }
 
 QWoSystemOptionDialog::~QWoSystemOptionDialog()
@@ -473,6 +519,9 @@ void QWoSystemOptionDialog::onButtonSaveClicked()
     }
     if(m_chkTabOutputActivity) {
         QWoSetting::setTabOutputActivityHighlight(m_chkTabOutputActivity->isChecked());
+    }
+    if(m_cmbTabActivityStyle) {
+        QWoSetting::setTabOutputActivityStyle(m_cmbTabActivityStyle->currentData().toString());
     }
     for(auto it = m_shortcutEdits.constBegin(); it != m_shortcutEdits.constEnd(); ++it) {
         if(it.value()) {

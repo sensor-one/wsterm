@@ -89,7 +89,6 @@
     </property>
     <addaction name="actionToolBar"/>
     <addaction name="actionSessionList"/>
-    <addaction name="actionSessionManagerTab"/>
    </widget>
    <widget class="QMenu" name="menuTool">
     <property name="title">

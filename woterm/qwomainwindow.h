@@ -41,6 +41,8 @@ class QWoTunnelDialog;
 class QWoShowerWidget;
 class QWoTermWidget;
 class QWoQuickCommandBar;
+class QWoCommandInputWidget;
+class QSplitter;
 class QSystemTrayIcon;
 
 namespace Ui {
@@ -121,6 +123,8 @@ private slots:
     void onCancelQuickCommandSequence();
     void onRunNextQuickCommandStep(quint64 token);
     void onToggleQuickCommandBar(bool visible);
+    void onToggleCommandInput(bool visible);
+    void onSendCommandInput(const QByteArray& payload, int targetMode);
 
     void onPlaybookButtonClicked();
     void onPlaybookAssistButtonClicked(QToolButton* btn);
@@ -140,6 +144,7 @@ private slots:
     void onActionMigrateTriggered();
     void onActionExitTriggered();
     void onActionToolbarTriggered();
+    void onActionStatusBarTriggered();
     void onActionSessionListTriggered();
     void onActionTTYOptionsTriggered();
     void onActionVNCOptionsTriggered();
@@ -238,6 +243,7 @@ private:
     void populateLocalShellMenu(QMenu *menu);
     void populateEncodingMenu(QMenu *menu);
     void populateFontMenu(QMenu *menu);
+    QStringList normalizedStatusBarQuickKeys() const;
     void applyBottomQuickButtonsVisibility();
     void updateStatusBarInfo();
     void restoreLastState();
@@ -263,6 +269,7 @@ private:
     int m_tabHoverPendingIdx;
     int m_tabHoverSwitchDelayMs;
     bool m_tabActivityHighlightEnabled;
+    QString m_tabActivityStyle;
     QPointer<QToolButton> m_btnNewTab;
     QPointer<QMenu> m_newTabMenu;
     QPointer<QWoSessionList> m_sessions;
@@ -283,6 +290,7 @@ private:
     QPointer<QToolButton> m_btnStatusDock;
     QPointer<QToolButton> m_btnStatusSftpDock;
     QPointer<QToolButton> m_btnStatusQuickCmds;
+    QPointer<QToolButton> m_btnStatusCmdInput;
     QPointer<QToolButton> m_btnStatusLogging;
     QPointer<QToolButton> m_btnStatusEncoding;
     QPointer<QToolButton> m_btnStatusFont;
@@ -299,7 +307,9 @@ private:
     QPointer<QAction> m_actChooseFont;
     QPointer<QMenu> m_menuLanguage;
     QPointer<QMenu> m_menuLocalShells;
+    QPointer<QAction> m_actStatusBar;
     QPointer<QAction> m_actQuickCmdBar;
+    QPointer<QAction> m_actCmdInput;
     QPointer<QAction> m_actSftpDock;
     QPointer<QAction> m_actLogSession;
     QPointer<QAction> m_actCopyAll;
@@ -311,6 +321,8 @@ private:
     QPointer<QAction> m_actZoomOut;
     QPointer<QAction> m_actZoomReset;
     QPointer<QAction> m_actFullScreen;
+    QPointer<QSplitter> m_centralSplitter;
+    QPointer<QWoCommandInputWidget> m_cmdInputWidget;
     QPointer<QWoQuickCommandBar> m_quickCmdBar;
     QMap<QString, QList<QPointer<QToolButton>>> m_statusQuickButtons;
     QPointer<QLabel> m_lblStatusTab;

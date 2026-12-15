@@ -185,6 +185,8 @@ public:
     static void setTabHoverSwitchDelayMs(int ms);
     static bool tabOutputActivityHighlight();
     static void setTabOutputActivityHighlight(bool on);
+    static QString tabOutputActivityStyle();
+    static void setTabOutputActivityStyle(const QString& style);
     static bool outputHighlightEnabled();
     static void setOutputHighlightEnabled(bool on);
     static QStringList windTermSidePanels(bool rightSide);

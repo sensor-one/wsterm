@@ -60,6 +60,7 @@
 #include "qwoquickconnectdialog.h"
 #include "qwoquickconnectwidget.h"
 #include "qwoquickcommandbar.h"
+#include "qwocommandinputwidget.h"
 
 #include "qwotermwidgetimpl.h"
 #include "qwosshtermwidgetimpl.h"
@@ -75,6 +76,7 @@
 #include <QMenuBar>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
+#include <QSplitter>
 #include <QTabBar>
 #include <QToolBar>
 #include <QPushButton>
@@ -133,6 +135,53 @@ QIcon makeTabStatusDotIcon(const QColor &fillColor, const QColor &ringColor)
         icon.addPixmap(pm);
     }
     return icon;
+}
+
+struct TabActivityPalette {
+    QColor fill;
+    QColor hoverFill;
+    QColor border;
+    QColor topBar;
+    QColor text;
+};
+
+TabActivityPalette resolveTabActivityPalette(const QString &styleKey, bool isLightSkin)
+{
+    if(styleKey == QLatin1String("green")) {
+        if(isLightSkin) {
+            return {QColor("#E6F4EA"), QColor("#D5ECDC"), QColor("#5BA371"), QColor("#1A7F37"), QColor("#137333")};
+        }
+        return {QColor("#1E2E26"), QColor("#25392F"), QColor("#325E44"), QColor("#3FB950"), QColor("#7EE787")};
+    }
+    if(styleKey == QLatin1String("amber")) {
+        if(isLightSkin) {
+            return {QColor("#FBF3DC"), QColor("#F6E8C2"), QColor("#C99B32"), QColor("#B07D16"), QColor("#7D5700")};
+        }
+        return {QColor("#2F2A1F"), QColor("#3A3426"), QColor("#6E5A28"), QColor("#D29922"), QColor("#E3B341")};
+    }
+    if(styleKey == QLatin1String("teal")) {
+        if(isLightSkin) {
+            return {QColor("#E4F3F5"), QColor("#D2EAEE"), QColor("#4F9DAA"), QColor("#0E7490"), QColor("#115E6B")};
+        }
+        return {QColor("#1C2E32"), QColor("#23393E"), QColor("#33626B"), QColor("#39A7B2"), QColor("#76D1DA")};
+    }
+    if(styleKey == QLatin1String("lavender")) {
+        if(isLightSkin) {
+            return {QColor("#F1ECFC"), QColor("#E5DCF9"), QColor("#9F7AEA"), QColor("#7C3AED"), QColor("#5B21B6")};
+        }
+        return {QColor("#292436"), QColor("#332D44"), QColor("#57487D"), QColor("#9E7CF2"), QColor("#C5B2F8")};
+    }
+    if(styleKey == QLatin1String("graphite")) {
+        if(isLightSkin) {
+            return {QColor("#FFFFFF"), QColor("#F3F4F6"), QColor("#8C959F"), QColor("#1A7F37"), QColor("#1F2328")};
+        }
+        return {QColor("#32363E"), QColor("#3B404A"), QColor("#4C535F"), QColor("#3FB950"), QColor("#E6EDF3")};
+    }
+    // Default: "blue" (Ocean Blue)
+    if(isLightSkin) {
+        return {QColor("#E8F1FB"), QColor("#D8E7F8"), QColor("#669DF6"), QColor("#1A73E8"), QColor("#1557B0")};
+    }
+    return {QColor("#1D2A3A"), QColor("#243448"), QColor("#35567D"), QColor("#4B9CFF"), QColor("#8CC2FF")};
 }
 
 // QStyleSheetStyle ignores QTabBar::setTabTextColor() when QTabBar::tab defines
@@ -219,6 +268,8 @@ protected:
             if(isOutputActive) {
                 const bool isLightSkin = (QWoTheme::instance()->skinUniqueName() == QLatin1String("light"));
                 const bool isHovered = (opt.state & QStyle::State_MouseOver);
+                const QString styleKey = property("tabOutputActivityStyle").toString();
+                const TabActivityPalette pal = resolveTabActivityPalette(styleKey, isLightSkin);
                 QRect cardRect = opt.rect.adjusted(0, 3, -5, 0);
                 if(cardRect.width() < 12 || cardRect.height() < 12) {
                     cardRect = opt.rect;
@@ -233,22 +284,12 @@ protected:
                 cardPath.lineTo(cardRect.right() + 1, cardRect.bottom() + 1);
                 cardPath.closeSubpath();
 
-                const QColor fillClr = isLightSkin
-                    ? (isHovered ? QColor(QStringLiteral("#C8F7D2")) : QColor(QStringLiteral("#DAFBE1")))
-                    : (isHovered ? QColor(QStringLiteral("#224030")) : QColor(QStringLiteral("#1B3426")));
-                const QColor borderClr = isLightSkin
-                    ? QColor(QStringLiteral("#2DA44E"))
-                    : QColor(QStringLiteral("#2F8252"));
-                const QColor topBarClr = isLightSkin
-                    ? QColor(QStringLiteral("#2DA44E"))
-                    : QColor(QStringLiteral("#2EE676"));
-
                 p.save();
                 p.setRenderHint(QPainter::Antialiasing, true);
-                p.fillPath(cardPath, fillClr);
+                p.fillPath(cardPath, isHovered ? pal.hoverFill : pal.fill);
                 p.setClipPath(cardPath, Qt::IntersectClip);
-                p.fillRect(QRect(cardRect.left(), cardRect.top(), cardRect.width() + 1, 2), topBarClr);
-                p.setPen(QPen(borderClr, 1.0));
+                p.fillRect(QRect(cardRect.left(), cardRect.top(), cardRect.width() + 1, 2), pal.topBar);
+                p.setPen(QPen(pal.border, 1.0));
                 p.drawLine(cardRect.left(), cardRect.top() + 2, cardRect.left(), cardRect.bottom());
                 p.drawLine(cardRect.right(), cardRect.top() + 2, cardRect.right(), cardRect.bottom());
                 p.restore();
@@ -310,6 +351,65 @@ protected:
         }
     }
 };
+
+struct StatusQuickButtonDef {
+    const char *key;
+    const char *label;
+    const char *icon;
+    bool isPanelToggle;
+    bool defaultVisible;
+};
+
+static const StatusQuickButtonDef kStatusQuickButtonDefs[] = {
+    { "leftDock",  QT_TRANSLATE_NOOP("QWoMainWindow", "Left Sidebar"),         "../private/skins/black/layout.png",     true,  true  },
+    { "rightDock", QT_TRANSLATE_NOOP("QWoMainWindow", "Right Sidebar"),        "../private/skins/black/layout.png",     true,  true  },
+    { "quickCmds", QT_TRANSLATE_NOOP("QWoMainWindow", "Quick Command Bar"),    "../private/skins/black/enter.png",      true,  true  },
+    { "cmdInput",  QT_TRANSLATE_NOOP("QWoMainWindow", "Command Input Window"), "../private/skins/black/console.png",    true,  true  },
+    { "sessions",  QT_TRANSLATE_NOOP("QWoMainWindow", "Session Manager"),      "../private/skins/black/manage.png",     false, false },
+    { "quick",     QT_TRANSLATE_NOOP("QWoMainWindow", "Quick Connect"),     "../private/skins/black/connect.png",    false, false },
+    { "local",     QT_TRANSLATE_NOOP("QWoMainWindow", "Local Shell"),       "../private/skins/black/console.png",    false, true  },
+    { "serial",    QT_TRANSLATE_NOOP("QWoMainWindow", "SerialPort"),        "../private/skins/black/serialport.png", false, false },
+    { "new",       QT_TRANSLATE_NOOP("QWoMainWindow", "New Session"),       "../private/skins/black/add2.png",       false, false },
+    { "keys",      QT_TRANSLATE_NOOP("QWoMainWindow", "SSH Keys"),          "../private/skins/black/keyset.png",     false, false },
+    { "tunnel",    QT_TRANSLATE_NOOP("QWoMainWindow", "Tunnel"),            "../private/skins/black/magento.png",    false, false },
+    { "merge",     QT_TRANSLATE_NOOP("QWoMainWindow", "Merge Tab"),         "../private/skins/black/merge.png",      false, false },
+    { "playbooks", QT_TRANSLATE_NOOP("QWoMainWindow", "Playbooks"),         "../private/skins/black/js.png",         false, false },
+    { "tabnav",    QT_TRANSLATE_NOOP("QWoMainWindow", "Prev / Next Tab"),   "../private/skins/black/nodes.png",      false, false }
+};
+
+static const int kStatusQuickButtonCount = static_cast<int>(sizeof(kStatusQuickButtonDefs) / sizeof(kStatusQuickButtonDefs[0]));
+static const int kStatusQuickButtonsSchemaVersion = 2;
+
+static QStringList defaultStatusQuickButtonKeys()
+{
+    QStringList keys;
+    for(int i = 0; i < kStatusQuickButtonCount; ++i) {
+        if(kStatusQuickButtonDefs[i].defaultVisible) {
+            keys.append(QString::fromLatin1(kStatusQuickButtonDefs[i].key));
+        }
+    }
+    return keys;
+}
+
+static QStringList panelToggleStatusQuickButtonKeys()
+{
+    QStringList keys;
+    for(int i = 0; i < kStatusQuickButtonCount; ++i) {
+        if(kStatusQuickButtonDefs[i].isPanelToggle) {
+            keys.append(QString::fromLatin1(kStatusQuickButtonDefs[i].key));
+        }
+    }
+    return keys;
+}
+
+static QStringList allStatusQuickButtonKeys()
+{
+    QStringList keys;
+    for(int i = 0; i < kStatusQuickButtonCount; ++i) {
+        keys.append(QString::fromLatin1(kStatusQuickButtonDefs[i].key));
+    }
+    return keys;
+}
 
 } // namespace
 
@@ -401,6 +501,8 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
 
     m_tabHoverSwitchDelayMs = QWoSetting::tabHoverSwitchDelayMs();
     m_tabActivityHighlightEnabled = QWoSetting::tabOutputActivityHighlight();
+    m_tabActivityStyle = QWoSetting::tabOutputActivityStyle();
+    m_tab->setProperty("tabOutputActivityStyle", m_tabActivityStyle);
     m_tabHoverTimer = new QTimer(this);
     m_tabHoverTimer->setSingleShot(true);
     QObject::connect(m_tabHoverTimer, &QTimer::timeout, this, [this]() {
@@ -463,6 +565,40 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     QObject::connect(m_shower, SIGNAL(openQuickConnectRequested()), this, SLOT(onQuickConnect()));
     QObject::connect(m_shower, SIGNAL(activeTargetsChanged(QStringList)), this, SLOT(onActiveTargetsChanged(QStringList)));
 
+    m_centralSplitter = new QSplitter(Qt::Vertical, central);
+    m_centralSplitter->setObjectName(QStringLiteral("centralVerticalSplitter"));
+    m_centralSplitter->setHandleWidth(4);
+    m_centralSplitter->setChildrenCollapsible(false);
+    m_centralSplitter->addWidget(m_shower);
+
+    m_cmdInputWidget = new QWoCommandInputWidget(m_centralSplitter);
+    bool showCmdInput = QWoSetting::value("commandInput/visible", false).toBool();
+    m_cmdInputWidget->setVisible(showCmdInput);
+    m_centralSplitter->addWidget(m_cmdInputWidget);
+    m_centralSplitter->setStretchFactor(0, 1);
+    m_centralSplitter->setStretchFactor(1, 0);
+    QObject::connect(m_cmdInputWidget, &QWoCommandInputWidget::sendPayloadRequested,
+                     this, &QWoMainWindow::onSendCommandInput);
+    QObject::connect(m_cmdInputWidget, &QWoCommandInputWidget::focusTerminalRequested,
+                     this, &QWoMainWindow::focusActiveTabContent);
+    QObject::connect(m_cmdInputWidget, &QWoCommandInputWidget::closeRequested, this, [=]() {
+        onToggleCommandInput(false);
+    });
+    QObject::connect(m_centralSplitter, &QSplitter::splitterMoved, this, [this](int, int) {
+        if(m_cmdInputWidget && m_cmdInputWidget->isVisible()) {
+            int h = m_cmdInputWidget->height();
+            if(h >= 68) {
+                QWoSetting::setValue("commandInput/height", h);
+            }
+        }
+    });
+    if(m_btnStatusCmdInput) {
+        m_btnStatusCmdInput->setChecked(showCmdInput);
+    }
+    if(m_actCmdInput) {
+        m_actCmdInput->setChecked(showCmdInput);
+    }
+
     m_quickCmdBar = new QWoQuickCommandBar(central);
     bool showQuickCmdBar = QWoSetting::value("quickCommandBar/visible", true).toBool();
     m_quickCmdBar->setVisible(showQuickCmdBar);
@@ -487,7 +623,7 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     setContentsMargins(0,0,0,0);
 
     layout->addWidget(tabBarStrip);
-    layout->addWidget(m_shower, 1);
+    layout->addWidget(m_centralSplitter, 1);
     layout->addWidget(m_quickCmdBar);
 
     QObject::connect(m_sessions, SIGNAL(readyToConnect(QString,int)), this, SLOT(onSessionReadyToConnect(QString,int)));
@@ -1122,7 +1258,8 @@ void QWoMainWindow::refreshTabVisualState(int idx)
         m_tab->setTabTextColor(idx, QColor(QStringLiteral("#F38BA8")));
     }else if(showOutputActivity) {
         const bool isLightSkin = (QWoTheme::instance()->skinUniqueName() == QLatin1String("light"));
-        m_tab->setTabTextColor(idx, QColor(isLightSkin ? QStringLiteral("#116329") : QStringLiteral("#4CFF8F")));
+        const TabActivityPalette pal = resolveTabActivityPalette(m_tabActivityStyle, isLightSkin);
+        m_tab->setTabTextColor(idx, pal.text);
     }else{
         m_tab->setTabTextColor(idx, QColor());
     }
@@ -1593,6 +1730,113 @@ void QWoMainWindow::onToggleQuickCommandBar(bool visible)
     }
 }
 
+void QWoMainWindow::onToggleCommandInput(bool visible)
+{
+    if(m_cmdInputWidget) {
+        if(!visible && m_cmdInputWidget->isVisible()) {
+            int h = m_cmdInputWidget->height();
+            if(h >= 68) {
+                QWoSetting::setValue("commandInput/height", h);
+            }
+        }
+        m_cmdInputWidget->setVisible(visible);
+        if(visible && m_centralSplitter) {
+            int savedH = QWoSetting::value("commandInput/height", 96).toInt();
+            savedH = qBound(68, savedH, 360);
+            int totalH = m_centralSplitter->height();
+            if(totalH > savedH + 120) {
+                m_centralSplitter->setSizes(QList<int>() << (totalH - savedH) << savedH);
+            }
+            m_cmdInputWidget->focusEditor();
+        }else if(!visible) {
+            focusActiveTabContent();
+        }
+    }
+    QWoSetting::setValue("commandInput/visible", visible);
+    if(m_btnStatusCmdInput) {
+        m_btnStatusCmdInput->blockSignals(true);
+        m_btnStatusCmdInput->setChecked(visible);
+        m_btnStatusCmdInput->blockSignals(false);
+    }
+    if(m_actCmdInput) {
+        m_actCmdInput->blockSignals(true);
+        m_actCmdInput->setChecked(visible);
+        m_actCmdInput->blockSignals(false);
+    }
+}
+
+void QWoMainWindow::onSendCommandInput(const QByteArray &payload, int targetMode)
+{
+    if(payload.isEmpty()) {
+        return;
+    }
+
+    int sentCount = 0;
+    auto sendToWidget = [&](QWidget *w, bool allPanes) {
+        if(w == nullptr) {
+            return;
+        }
+        if(QWoTermWidgetImpl *impl = qobject_cast<QWoTermWidgetImpl*>(w)) {
+            QList<QPointer<QWoTermWidget>> terms = impl->termAll();
+            if(terms.isEmpty()) {
+                return;
+            }
+            if(allPanes) {
+                for(int i = 0; i < terms.size(); ++i) {
+                    if(QWoTermWidget *t = terms.at(i)) {
+                        t->sendInput(payload);
+                        ++sentCount;
+                    }
+                }
+            }else{
+                QWoTermWidget *target = nullptr;
+                QWoTermWidget *lastFocus = QWoTermWidget::lastFocusTermWidget();
+                for(int i = 0; i < terms.size(); ++i) {
+                    if(terms.at(i) == lastFocus && lastFocus != nullptr) {
+                        target = lastFocus;
+                        break;
+                    }
+                }
+                if(target == nullptr) {
+                    target = terms.first();
+                }
+                if(target != nullptr) {
+                    target->sendInput(payload);
+                    ++sentCount;
+                }
+            }
+            return;
+        }
+        if(QWoTermWidget *tw = w->findChild<QWoTermWidget*>()) {
+            tw->sendInput(payload);
+            ++sentCount;
+        }
+    };
+
+    if(targetMode == static_cast<int>(QWoCommandInputWidget::TargetAllTabs)) {
+        if(m_shower) {
+            for(int i = 0; i < m_shower->count(); ++i) {
+                sendToWidget(m_shower->widget(i), true);
+            }
+        }
+        if(sentCount > 0) {
+            showTemporaryStatus(tr("Broadcast command to %1 terminal(s)").arg(sentCount), 2200);
+        }else{
+            showTemporaryStatus(tr("No open terminal to receive command"), 2200);
+        }
+        return;
+    }
+
+    QWoShowerWidget *activeW = activeShowerWidget();
+    bool allPanes = (targetMode == static_cast<int>(QWoCommandInputWidget::TargetCurrentTabPanes));
+    sendToWidget(activeW, allPanes);
+    if(sentCount == 0) {
+        showTemporaryStatus(tr("No active terminal to receive command"), 2200);
+    }else if(allPanes && sentCount > 1) {
+        showTemporaryStatus(tr("Sent command to %1 panes in current tab").arg(sentCount), 2200);
+    }
+}
+
 void QWoMainWindow::onPlaybookButtonClicked()
 {
     QWoPlaybookManageDialog dlg(this);
@@ -1708,6 +1952,19 @@ void QWoMainWindow::onActionToolbarTriggered()
     QWoSetting::setValue("toolbar/visible", show);
     if(ui->actionToolBar) {
         ui->actionToolBar->setChecked(show);
+    }
+}
+
+void QWoMainWindow::onActionStatusBarTriggered()
+{
+    if(ui->statusBar == nullptr) {
+        return;
+    }
+    bool show = !ui->statusBar->isVisible();
+    ui->statusBar->setVisible(show);
+    QWoSetting::setValue("statusBar/visible", show);
+    if(m_actStatusBar) {
+        m_actStatusBar->setChecked(show);
     }
 }
 
@@ -2348,11 +2605,20 @@ void QWoMainWindow::onMenuViewAboutToShow()
     if(ui->actionToolBar && ui->mainToolBar) {
         ui->actionToolBar->setChecked(ui->mainToolBar->isVisible());
     }
+    if(m_actStatusBar && ui->statusBar) {
+        m_actStatusBar->setChecked(ui->statusBar->isVisible());
+    }
     if(ui->actionSessionList && m_sessionDock) {
         ui->actionSessionList->setChecked(m_sessionDock->isVisible());
     }
     if(m_actSftpDock && m_sftpDock) {
         m_actSftpDock->setChecked(m_sftpDock->isVisible());
+    }
+    if(m_actQuickCmdBar && m_quickCmdBar) {
+        m_actQuickCmdBar->setChecked(m_quickCmdBar->isVisible());
+    }
+    if(m_actCmdInput && m_cmdInputWidget) {
+        m_actCmdInput->setChecked(m_cmdInputWidget->isVisible());
     }
     if(m_viewEncodingMenu) {
         m_viewEncodingMenu->setEnabled(hasTerm);
@@ -2570,18 +2836,30 @@ void QWoMainWindow::initMenuBar()
     m_actNextTab = ui->menuTab->addAction(tr("Next Tab (Ctrl+Tab)"), this, SLOT(onSwitchToNextTab()));
     m_actPrevTab = ui->menuTab->addAction(tr("Previous Tab (Ctrl+Shift+Tab)"), this, SLOT(onSwitchToPrevTab()));
 
-    // View -> Right Sidebar, Quick Command Bar & Bottom Quick Buttons submenu
+    // View -> Tool Bar, Status Bar | Left Sidebar, Right Sidebar, Quick Command Bar | Status Bar Buttons
+    m_actStatusBar = new QAction(tr("Status Bar"), this);
+    m_actStatusBar->setCheckable(true);
+    m_actStatusBar->setChecked(QWoSetting::value("statusBar/visible", true).toBool());
+    QObject::connect(m_actStatusBar, SIGNAL(triggered()), this, SLOT(onActionStatusBarTriggered()));
+    ui->menuView->insertAction(ui->actionSessionList, m_actStatusBar);
+    ui->menuView->insertSeparator(ui->actionSessionList);
+
     m_actSftpDock = ui->menuView->addAction(QIcon("../private/skins/black/layout.png"), tr("Right Sidebar"), this, SLOT(onToggleSftpDock()));
     m_actSftpDock->setCheckable(true);
     m_actSftpDock->setChecked(false);
 
-    ui->menuView->addSeparator();
     m_actQuickCmdBar = ui->menuView->addAction(tr("Quick Command Bar"));
     m_actQuickCmdBar->setCheckable(true);
     m_actQuickCmdBar->setChecked(QWoSetting::value("quickCommandBar/visible", true).toBool());
     QObject::connect(m_actQuickCmdBar, SIGNAL(triggered(bool)), this, SLOT(onToggleQuickCommandBar(bool)));
 
-    m_viewQuickButtonsMenu = ui->menuView->addMenu(tr("Bottom Quick Buttons"));
+    m_actCmdInput = ui->menuView->addAction(tr("Command Input Window"));
+    m_actCmdInput->setCheckable(true);
+    m_actCmdInput->setChecked(QWoSetting::value("commandInput/visible", false).toBool());
+    QObject::connect(m_actCmdInput, SIGNAL(triggered(bool)), this, SLOT(onToggleCommandInput(bool)));
+
+    ui->menuView->addSeparator();
+    m_viewQuickButtonsMenu = ui->menuView->addMenu(tr("Status Bar Buttons"));
     QObject::connect(m_viewQuickButtonsMenu, &QMenu::aboutToShow, this, [=]() {
         populateBottomQuickMenu(m_viewQuickButtonsMenu);
     });
@@ -2748,8 +3026,16 @@ void QWoMainWindow::applyGlobalInputPreferences()
         cancelTabHoverSwitch();
     }
     m_tabActivityHighlightEnabled = QWoSetting::tabOutputActivityHighlight();
+    m_tabActivityStyle = QWoSetting::tabOutputActivityStyle();
+    if(m_tab) {
+        m_tab->setProperty("tabOutputActivityStyle", m_tabActivityStyle);
+    }
     if(!m_tabActivityHighlightEnabled) {
         clearAllTabOutputActivity();
+    }else if(m_tab) {
+        for(int i = 0; i < m_tab->count(); ++i) {
+            refreshTabVisualState(i);
+        }
     }
     QList<QPointer<QWoTermWidget>> all = QWoTermWidget::termsAll();
     for(int i = 0; i < all.size(); ++i) {
@@ -2817,7 +3103,6 @@ void QWoMainWindow::updateSidebarChromeLabels()
         m_btnStatusSftpDock->setIcon(QIcon("../private/skins/black/layout.png"));
         m_btnStatusSftpDock->setText(tr("Right"));
         m_btnStatusSftpDock->setToolTip(tr("Toggle Right Sidebar"));
-        m_btnStatusSftpDock->setVisible(true);
         m_btnStatusSftpDock->setChecked(m_sftpDock != nullptr && m_sftpDock->isVisible());
     }
     if(m_actSftpDock) {
@@ -3342,22 +3627,24 @@ void QWoMainWindow::initStatusBar()
 
     m_statusQuickButtons.clear();
 
-    // Left quick buttons: Left/Right Sidebars toggle & Quick Command Bar toggle
+    // Bottom-left panel toggles: Left Sidebar & Quick Command Bar (managed uniformly)
     m_btnStatusDock = makeStatusBtn("../private/skins/black/layout.png", tr("Left"), tr("Toggle Left Sidebar"), true);
     m_btnStatusDock->setChecked(true);
     QObject::connect(m_btnStatusDock, SIGNAL(clicked()), this, SLOT(onLayout()));
     bar->addWidget(m_btnStatusDock);
-    m_statusQuickButtons["dock"].append(m_btnStatusDock);
-
-    m_btnStatusSftpDock = makeStatusBtn("../private/skins/black/layout.png", tr("Right"), tr("Toggle Right Sidebar"), true);
-    m_btnStatusSftpDock->setChecked(false);
-    QObject::connect(m_btnStatusSftpDock, SIGNAL(clicked()), this, SLOT(onToggleSftpDock()));
-    bar->addWidget(m_btnStatusSftpDock);
+    m_statusQuickButtons["leftDock"].append(m_btnStatusDock);
 
     m_btnStatusQuickCmds = makeStatusBtn("../private/skins/black/enter.png", tr("Quick Cmds"), tr("Show / Hide Bottom Quick Command Bar"), true);
     m_btnStatusQuickCmds->setChecked(QWoSetting::value("quickCommandBar/visible", true).toBool());
     QObject::connect(m_btnStatusQuickCmds, SIGNAL(toggled(bool)), this, SLOT(onToggleQuickCommandBar(bool)));
     bar->addWidget(m_btnStatusQuickCmds);
+    m_statusQuickButtons["quickCmds"].append(m_btnStatusQuickCmds);
+
+    m_btnStatusCmdInput = makeStatusBtn("../private/skins/black/console.png", tr("Cmd Input"), tr("Show / Hide Command Input Window"), true);
+    m_btnStatusCmdInput->setChecked(QWoSetting::value("commandInput/visible", false).toBool());
+    QObject::connect(m_btnStatusCmdInput, SIGNAL(toggled(bool)), this, SLOT(onToggleCommandInput(bool)));
+    bar->addWidget(m_btnStatusCmdInput);
+    m_statusQuickButtons["cmdInput"].append(m_btnStatusCmdInput);
 
     m_btnStatusLogging = makeStatusBtn(QString(), tr("● LOG"), tr("Session is logging to file (click for options)"));
     m_btnStatusLogging->setObjectName(QStringLiteral("statusBarLogBtn"));
@@ -3455,19 +3742,28 @@ void QWoMainWindow::initStatusBar()
     m_btnStatusZoom->setMenu(zoomMenu);
     bar->addPermanentWidget(m_btnStatusZoom);
 
-    // Customize Quick Buttons dropdown (always visible so user can toggle any quick button anytime)
-    m_btnStatusQuickConfig = makeStatusBtn("../private/skins/black/setting.png", tr("Quick"), tr("Configure Bottom Quick Buttons"));
-    m_btnStatusQuickConfig->setPopupMode(QToolButton::InstantPopup);
-    QMenu *quickCfgMenu = new QMenu(m_btnStatusQuickConfig);
-    QObject::connect(quickCfgMenu, &QMenu::aboutToShow, this, [=]() {
-        populateBottomQuickMenu(quickCfgMenu);
-    });
-    m_btnStatusQuickConfig->setMenu(quickCfgMenu);
-    bar->addPermanentWidget(m_btnStatusQuickConfig);
-
     m_lblStatusCount = new QLabel(bar);
     m_lblStatusCount->setObjectName("statusBarCount");
     bar->addPermanentWidget(m_lblStatusCount);
+
+    // Customize Status Bar Buttons (icon-only gear button, avoids duplicate "Quick" label)
+    m_btnStatusQuickConfig = makeStatusBtn("../private/skins/black/setting.png", QString(), tr("Customize Status Bar Buttons"));
+    QObject::connect(m_btnStatusQuickConfig, &QToolButton::clicked, this, [=]() {
+        QMenu menu(this);
+        populateBottomQuickMenu(&menu);
+        menu.adjustSize();
+        QSize sz = menu.sizeHint();
+        QPoint pos = m_btnStatusQuickConfig->mapToGlobal(QPoint(m_btnStatusQuickConfig->width() - sz.width(), -sz.height()));
+        menu.exec(pos);
+    });
+    bar->addPermanentWidget(m_btnStatusQuickConfig);
+
+    // Bottom-right panel toggle: Right Sidebar (sits directly under the Right Sidebar)
+    m_btnStatusSftpDock = makeStatusBtn("../private/skins/black/layout.png", tr("Right"), tr("Toggle Right Sidebar"), true);
+    m_btnStatusSftpDock->setChecked(false);
+    QObject::connect(m_btnStatusSftpDock, SIGNAL(clicked()), this, SLOT(onToggleSftpDock()));
+    bar->addPermanentWidget(m_btnStatusSftpDock);
+    m_statusQuickButtons["rightDock"].append(m_btnStatusSftpDock);
 
     QObject::connect(QWoSshConf::instance(), &QWoSshConf::dataReset, this, [=]() {
         updateStatusBarInfo();
@@ -3620,6 +3916,46 @@ void QWoMainWindow::populateLocalShellMenu(QMenu *menu)
     });
 }
 
+QStringList QWoMainWindow::normalizedStatusBarQuickKeys() const
+{
+    const QStringList defaultKeys = defaultStatusQuickButtonKeys();
+    int schemaVer = QWoSetting::value("statusBar/quickButtonsVersion", 0).toInt();
+    if(schemaVer >= kStatusQuickButtonsSchemaVersion) {
+        return QWoSetting::value("statusBar/quickButtons", defaultKeys).toStringList();
+    }
+
+    bool legacyInit = QWoSetting::value("statusBar/quickButtonsInitialized", false).toBool();
+    if(!legacyInit) {
+        return defaultKeys;
+    }
+
+    const QStringList validKeys = allStatusQuickButtonKeys();
+    const QStringList legacy = QWoSetting::value("statusBar/quickButtons", QStringList()).toStringList();
+    QStringList migrated;
+    for(int i = 0; i < legacy.size(); ++i) {
+        QString k = legacy.at(i);
+        if(k == QLatin1String("dock")) {
+            k = QStringLiteral("leftDock");
+        }
+        if(validKeys.contains(k) && !migrated.contains(k)) {
+            migrated.append(k);
+        }
+    }
+    // Previously Right Sidebar & Quick Command Bar were always pinned; keep them visible on upgrade.
+    if(!migrated.contains(QStringLiteral("rightDock"))) {
+        migrated.append(QStringLiteral("rightDock"));
+    }
+    if(!migrated.contains(QStringLiteral("quickCmds"))) {
+        migrated.append(QStringLiteral("quickCmds"));
+    }
+    if(!migrated.contains(QStringLiteral("cmdInput"))) {
+        migrated.append(QStringLiteral("cmdInput"));
+    }
+    QWoSetting::setValue("statusBar/quickButtons", migrated);
+    QWoSetting::setValue("statusBar/quickButtonsVersion", kStatusQuickButtonsSchemaVersion);
+    return migrated;
+}
+
 void QWoMainWindow::populateBottomQuickMenu(QMenu *menu)
 {
     if(menu == nullptr) {
@@ -3627,14 +3963,10 @@ void QWoMainWindow::populateBottomQuickMenu(QMenu *menu)
     }
     menu->clear();
 
-    bool initialized = QWoSetting::value("statusBar/quickButtonsInitialized", false).toBool();
-    QStringList defaultKeys = QStringList() << "dock" << "sessions" << "quick" << "local";
-    QStringList enabledKeys = initialized
-        ? QWoSetting::value("statusBar/quickButtons", defaultKeys).toStringList()
-        : defaultKeys;
+    const QStringList enabledKeys = normalizedStatusBarQuickKeys();
     bool showAllGroup = QWoSetting::value("statusBar/showQuickBar", true).toBool();
 
-    QAction *actMaster = menu->addAction(tr("Show Quick Buttons"));
+    QAction *actMaster = menu->addAction(tr("Show Status Bar Buttons"));
     actMaster->setCheckable(true);
     actMaster->setChecked(showAllGroup);
     QObject::connect(actMaster, &QAction::triggered, this, [=](bool checked) {
@@ -3642,65 +3974,60 @@ void QWoMainWindow::populateBottomQuickMenu(QMenu *menu)
         applyBottomQuickButtonsVisibility();
     });
 
-    menu->addSeparator();
+    auto addGroup = [&](const QString &headerText, bool panelGroup) {
+        menu->addSeparator();
+        QAction *hdr = menu->addAction(headerText);
+        hdr->setEnabled(false);
 
-    struct QuickBtnDef {
-        const char *key;
-        const char *label;
-        const char *icon;
-    };
-    const QuickBtnDef defs[] = {
-        { "dock",      "Sessions Panel",     "../private/skins/black/layout.png" },
-        { "sessions",  "Session Manager",    "../private/skins/black/manage.png" },
-        { "quick",     "Quick Connect",      "../private/skins/black/connect.png" },
-        { "local",     "Local Shell",        "../private/skins/black/console.png" },
-        { "serial",    "SerialPort",         "../private/skins/black/serialport.png" },
-        { "new",       "New Session",        "../private/skins/black/add2.png" },
-        { "keys",      "SSH Keys",           "../private/skins/black/keyset.png" },
-        { "tunnel",    "Tunnel",             "../private/skins/black/magento.png" },
-        { "merge",     "Merge Tab",          "../private/skins/black/merge.png" },
-        { "playbooks", "Playbooks",          "../private/skins/black/js.png" },
-        { "tabnav",    "Prev / Next Tab",    "../private/skins/black/nodes.png" }
-    };
-
-    for(int i = 0; i < static_cast<int>(sizeof(defs) / sizeof(defs[0])); ++i) {
-        QString key = QString::fromLatin1(defs[i].key);
-        QAction *act = menu->addAction(QIcon(defs[i].icon), tr(defs[i].label));
-        act->setCheckable(true);
-        act->setChecked(enabledKeys.contains(key));
-        act->setEnabled(showAllGroup);
-        QObject::connect(act, &QAction::triggered, this, [=](bool checked) {
-            QStringList cur = QWoSetting::value("statusBar/quickButtonsInitialized", false).toBool()
-                ? QWoSetting::value("statusBar/quickButtons", defaultKeys).toStringList()
-                : defaultKeys;
-            if(checked) {
-                if(!cur.contains(key)) {
-                    cur.append(key);
-                }
-            }else{
-                cur.removeAll(key);
+        for(int i = 0; i < kStatusQuickButtonCount; ++i) {
+            if(kStatusQuickButtonDefs[i].isPanelToggle != panelGroup) {
+                continue;
             }
-            QWoSetting::setValue("statusBar/quickButtonsInitialized", true);
-            QWoSetting::setValue("statusBar/quickButtons", cur);
-            applyBottomQuickButtonsVisibility();
-        });
-    }
+            const QString key = QString::fromLatin1(kStatusQuickButtonDefs[i].key);
+            QAction *act = menu->addAction(QIcon(kStatusQuickButtonDefs[i].icon), tr(kStatusQuickButtonDefs[i].label));
+            act->setCheckable(true);
+            act->setChecked(enabledKeys.contains(key));
+            act->setEnabled(showAllGroup);
+            QObject::connect(act, &QAction::triggered, this, [=](bool checked) {
+                QStringList cur = normalizedStatusBarQuickKeys();
+                if(checked) {
+                    if(!cur.contains(key)) {
+                        cur.append(key);
+                    }
+                }else{
+                    cur.removeAll(key);
+                }
+                QWoSetting::setValue("statusBar/quickButtonsInitialized", true);
+                QWoSetting::setValue("statusBar/quickButtonsVersion", kStatusQuickButtonsSchemaVersion);
+                QWoSetting::setValue("statusBar/quickButtons", cur);
+                applyBottomQuickButtonsVisibility();
+            });
+        }
+    };
+
+    addGroup(tr("Panel Toggles"), true);
+    addGroup(tr("Quick Actions"), false);
 
     menu->addSeparator();
     menu->addAction(tr("Show All Buttons"), this, [=]() {
-        QStringList allKeys;
-        for(int i = 0; i < static_cast<int>(sizeof(defs) / sizeof(defs[0])); ++i) {
-            allKeys.append(QString::fromLatin1(defs[i].key));
-        }
         QWoSetting::setValue("statusBar/showQuickBar", true);
         QWoSetting::setValue("statusBar/quickButtonsInitialized", true);
-        QWoSetting::setValue("statusBar/quickButtons", allKeys);
+        QWoSetting::setValue("statusBar/quickButtonsVersion", kStatusQuickButtonsSchemaVersion);
+        QWoSetting::setValue("statusBar/quickButtons", allStatusQuickButtonKeys());
+        applyBottomQuickButtonsVisibility();
+    });
+    menu->addAction(tr("Panel Toggles Only"), this, [=]() {
+        QWoSetting::setValue("statusBar/showQuickBar", true);
+        QWoSetting::setValue("statusBar/quickButtonsInitialized", true);
+        QWoSetting::setValue("statusBar/quickButtonsVersion", kStatusQuickButtonsSchemaVersion);
+        QWoSetting::setValue("statusBar/quickButtons", panelToggleStatusQuickButtonKeys());
         applyBottomQuickButtonsVisibility();
     });
     menu->addAction(tr("Reset to Default"), this, [=]() {
         QWoSetting::setValue("statusBar/showQuickBar", true);
         QWoSetting::setValue("statusBar/quickButtonsInitialized", true);
-        QWoSetting::setValue("statusBar/quickButtons", defaultKeys);
+        QWoSetting::setValue("statusBar/quickButtonsVersion", kStatusQuickButtonsSchemaVersion);
+        QWoSetting::setValue("statusBar/quickButtons", defaultStatusQuickButtonKeys());
         applyBottomQuickButtonsVisibility();
     });
 }
@@ -3708,11 +4035,7 @@ void QWoMainWindow::populateBottomQuickMenu(QMenu *menu)
 void QWoMainWindow::applyBottomQuickButtonsVisibility()
 {
     bool showAllGroup = QWoSetting::value("statusBar/showQuickBar", true).toBool();
-    bool initialized = QWoSetting::value("statusBar/quickButtonsInitialized", false).toBool();
-    QStringList defaultKeys = QStringList() << "dock" << "sessions" << "quick" << "local";
-    QStringList enabledKeys = initialized
-        ? QWoSetting::value("statusBar/quickButtons", defaultKeys).toStringList()
-        : defaultKeys;
+    const QStringList enabledKeys = normalizedStatusBarQuickKeys();
 
     for(auto it = m_statusQuickButtons.begin(); it != m_statusQuickButtons.end(); ++it) {
         bool vis = showAllGroup && enabledKeys.contains(it.key());
@@ -3896,16 +4219,42 @@ void QWoMainWindow::restoreLastState()
             ui->actionToolBar->setChecked(ui->mainToolBar->isVisible());
         }
     }
+    if(ui->statusBar) {
+        bool sbVis = QWoSetting::value("statusBar/visible", true).toBool();
+        ui->statusBar->setVisible(sbVis);
+        if(m_actStatusBar) {
+            m_actStatusBar->setChecked(sbVis);
+        }
+    }
     if(ui->actionSessionList && m_sessionDock) {
         ui->actionSessionList->setChecked(m_sessionDock->isVisible());
     }
     updateSidebarChromeLabels();
+    applyBottomQuickButtonsVisibility();
     updateSftpPanelActiveState();
     updateStatusBarInfo();
+
+    if(m_cmdInputWidget && m_cmdInputWidget->isVisible() && m_centralSplitter) {
+        QTimer::singleShot(0, this, [this]() {
+            if(m_cmdInputWidget && m_cmdInputWidget->isVisible() && m_centralSplitter) {
+                int savedH = qBound(68, QWoSetting::value("commandInput/height", 96).toInt(), 360);
+                int totalH = m_centralSplitter->height();
+                if(totalH > savedH + 120) {
+                    m_centralSplitter->setSizes(QList<int>() << (totalH - savedH) << savedH);
+                }
+            }
+        });
+    }
 }
 
 void QWoMainWindow::saveLastState()
 {
+    if(m_cmdInputWidget && m_cmdInputWidget->isVisible()) {
+        int h = m_cmdInputWidget->height();
+        if(h >= 68) {
+            QWoSetting::setValue("commandInput/height", h);
+        }
+    }
     saveSidebarLayout();
     QByteArray state = saveState();
     QWoSetting::setValue("mainwindow/lastLayout", state);

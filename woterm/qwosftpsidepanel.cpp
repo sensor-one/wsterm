@@ -43,17 +43,8 @@ QWoSftpSidePanel::QWoSftpSidePanel(QWidget *parent)
     m_btnPopout->setToolTip(tr("Open in standalone SFTP tab"));
     m_btnPopout->setEnabled(false);
 
-    m_btnDisconnect = new QToolButton(this);
-    m_btnDisconnect->setObjectName("sessionToolBtn");
-    m_btnDisconnect->setIcon(QIcon("../private/skins/black/close.png"));
-    m_btnDisconnect->setIconSize(QSize(14, 14));
-    m_btnDisconnect->setFixedSize(22, 22);
-    m_btnDisconnect->setToolTip(tr("Disconnect sidebar SFTP"));
-    m_btnDisconnect->setEnabled(false);
-
     header->addWidget(m_sessionLabel, 1);
     header->addWidget(m_btnPopout);
-    header->addWidget(m_btnDisconnect);
     layout->addLayout(header);
 
     m_stack = new QStackedWidget(this);
@@ -78,7 +69,6 @@ QWoSftpSidePanel::QWoSftpSidePanel(QWidget *parent)
     layout->addWidget(m_stack, 1);
 
     QObject::connect(m_btnPopout, SIGNAL(clicked()), this, SLOT(onPopoutClicked()));
-    QObject::connect(m_btnDisconnect, SIGNAL(clicked()), this, SLOT(onDisconnectClicked()));
     QObject::connect(m_btnEmptyAction, SIGNAL(clicked()), this, SLOT(onEmptyActionClicked()));
 }
 
@@ -139,7 +129,6 @@ void QWoSftpSidePanel::updateHeaderAndEmptyState()
 {
     bool hasSession = !m_activeTarget.isEmpty();
     QString key = hasSession ? panelKey(m_activeTarget, m_activeGid) : QString();
-    bool hasPanel = hasSession && m_panels.value(key) != nullptr;
 
     if(m_sessionLabel) {
         if(hasSession) {
@@ -152,9 +141,6 @@ void QWoSftpSidePanel::updateHeaderAndEmptyState()
     }
     if(m_btnPopout) {
         m_btnPopout->setEnabled(hasSession);
-    }
-    if(m_btnDisconnect) {
-        m_btnDisconnect->setEnabled(hasPanel);
     }
     if(m_emptyLabel && m_btnEmptyAction) {
         if(hasSession) {
@@ -191,13 +177,11 @@ void QWoSftpSidePanel::ensureCurrentPanel(bool forceCreate)
 
     QString key = panelKey(m_activeTarget, m_activeGid);
     if(forceCreate) {
-        m_closedManually.remove(key);
         m_failedReasons.remove(key);
     }
     QPointer<QWoSftpWidget> panel = m_panels.value(key);
     if(panel == nullptr) {
         const bool allowAuto = QWoSetting::autoConnectSftpPanel()
-                               && !m_closedManually.contains(key)
                                && !m_failedReasons.contains(key);
         if(!forceCreate && !allowAuto) {
             m_stack->setCurrentWidget(m_emptyWidget);
@@ -235,7 +219,6 @@ void QWoSftpSidePanel::removePanel(const QString &key)
         QObject::disconnect(m_ownerConns.take(key));
     }
     m_owners.remove(key);
-    m_closedManually.remove(key);
     m_failedReasons.remove(key);
     QPointer<QWoSftpWidget> panel = m_panels.take(key);
     if(panel) {
@@ -259,26 +242,6 @@ void QWoSftpSidePanel::onPopoutClicked()
     if(!m_activeTarget.isEmpty()) {
         emit openSftpTabRequested(m_activeTarget, m_activeGid);
     }
-}
-
-void QWoSftpSidePanel::onDisconnectClicked()
-{
-    if(m_activeTarget.isEmpty()) {
-        return;
-    }
-    QString key = panelKey(m_activeTarget, m_activeGid);
-    m_closedManually.insert(key);
-    QPointer<QWoSftpWidget> panel = m_panels.take(key);
-    if(panel) {
-        if(m_stack) {
-            m_stack->removeWidget(panel);
-        }
-        panel->deleteLater();
-    }
-    if(m_stack) {
-        m_stack->setCurrentWidget(m_emptyWidget);
-    }
-    updateHeaderAndEmptyState();
 }
 
 void QWoSftpSidePanel::onEmptyActionClicked()

@@ -27,6 +27,7 @@ class QCheckBox;
 class QLabel;
 class QKeySequenceEdit;
 class QDoubleSpinBox;
+class QComboBox;
 
 class QWoSystemOptionDialog : public QDialog
 {
@@ -60,6 +61,7 @@ private:
     QPointer<QCheckBox> m_chkAutoCopyOnSelect;
     QPointer<QCheckBox> m_chkAutoConnectSftp;
     QPointer<QCheckBox> m_chkTabOutputActivity;
+    QPointer<QComboBox> m_cmbTabActivityStyle;
     QPointer<QDoubleSpinBox> m_spinTabHoverSec;
     QMap<QString, QPointer<QKeySequenceEdit>> m_shortcutEdits;
 };

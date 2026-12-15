@@ -5596,9 +5596,44 @@ Please input password to activate it.</source>
         <translation>快捷命令栏</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2042"/>
-        <source>Bottom Quick Buttons</source>
-        <translation>底部快捷按钮</translation>
+        <source>Status Bar</source>
+        <translation>状态栏</translation>
+    </message>
+    <message>
+        <source>Status Bar Buttons</source>
+        <translation>状态栏按钮</translation>
+    </message>
+    <message>
+        <source>Customize Status Bar Buttons</source>
+        <translation>自定义状态栏按钮</translation>
+    </message>
+    <message>
+        <source>Command Input Window</source>
+        <translation>命令输入窗</translation>
+    </message>
+    <message>
+        <source>Cmd Input</source>
+        <translation>命令输入</translation>
+    </message>
+    <message>
+        <source>Show / Hide Command Input Window</source>
+        <translation>显示 / 隐藏底部命令输入窗</translation>
+    </message>
+    <message>
+        <source>Broadcast command to %1 terminal(s)</source>
+        <translation>已广播命令到 %1 个终端</translation>
+    </message>
+    <message>
+        <source>No open terminal to receive command</source>
+        <translation>当前没有已打开的终端可接收命令</translation>
+    </message>
+    <message>
+        <source>No active terminal to receive command</source>
+        <translation>当前标签页没有活动终端可接收命令</translation>
+    </message>
+    <message>
+        <source>Sent command to %1 panes in current tab</source>
+        <translation>已发送命令到当前标签页的 %1 个分屏</translation>
     </message>
     <message>
         <location filename="../../woterm/qwomainwindow.cpp" line="2047"/>
@@ -5927,9 +5962,32 @@ Please input password to activate it.</source>
         <translation>刷新本地终端 / WSL 列表</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwomainwindow.cpp" line="2711"/>
-        <source>Show Quick Buttons</source>
+        <source>Show Status Bar Buttons</source>
         <translation>显示底部快捷按钮</translation>
+    </message>
+    <message>
+        <source>Panel Toggles</source>
+        <translation>面板开关</translation>
+    </message>
+    <message>
+        <source>Quick Actions</source>
+        <translation>快捷操作</translation>
+    </message>
+    <message>
+        <source>Panel Toggles Only</source>
+        <translation>仅保留面板开关</translation>
+    </message>
+    <message>
+        <source>New Session</source>
+        <translation>新建会话</translation>
+    </message>
+    <message>
+        <source>Merge Tab</source>
+        <translation>合并分屏</translation>
+    </message>
+    <message>
+        <source>Prev / Next Tab</source>
+        <translation>上 / 下一个标签页</translation>
     </message>
     <message>
         <location filename="../../woterm/qwomainwindow.cpp" line="2764"/>
@@ -10960,11 +11018,6 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
         <translation>在独立 SFTP 标签页打开</translation>
     </message>
     <message>
-        <location filename="../../woterm/qwosftpsidepanel.cpp" line="50"/>
-        <source>Disconnect sidebar SFTP</source>
-        <translation>断开侧边栏 SFTP</translation>
-    </message>
-    <message>
         <location filename="../../woterm/qwosftpsidepanel.cpp" line="65"/>
         <location filename="../../woterm/qwosftpsidepanel.cpp" line="164"/>
         <source>Open or switch to an SSH tab to browse remote files via SFTP.</source>
@@ -12285,11 +12338,39 @@ Make sure the corresponding SSH session is open and at a shell prompt.</source>
     </message>
     <message>
         <source>Highlight background tab when new terminal output arrives</source>
-        <translation>后台标签页有新终端输出时亮绿高亮标签</translation>
+        <translation>后台标签页有新终端输出时高亮标签</translation>
     </message>
     <message>
-        <source>Highlights an inactive tab in bright green when new output arrives, and restores it once you switch to that tab.</source>
-        <translation>非当前标签页收到新终端输出时以亮绿底色、亮绿顶条与加粗绿字高亮提示，切回该标签页查看后自动恢复。</translation>
+        <source>Highlights an inactive tab when new output arrives, and restores it once you switch to that tab.</source>
+        <translation>非当前标签页收到新终端输出时以高亮底色、顶部提示条与加粗标题提示，切回该标签页查看后自动恢复。</translation>
+    </message>
+    <message>
+        <source>Highlight color style:</source>
+        <translation>高亮配色风格：</translation>
+    </message>
+    <message>
+        <source>Ocean Blue (Default)</source>
+        <translation>典雅海蓝（默认）</translation>
+    </message>
+    <message>
+        <source>Forest Green</source>
+        <translation>沉稳森绿</translation>
+    </message>
+    <message>
+        <source>Champagne Amber</source>
+        <translation>香槟琥珀金</translation>
+    </message>
+    <message>
+        <source>Quiet Teal</source>
+        <translation>静谧青灰</translation>
+    </message>
+    <message>
+        <source>Muted Lavender</source>
+        <translation>暮色薰衣草</translation>
+    </message>
+    <message>
+        <source>Minimal Graphite</source>
+        <translation>极简石墨</translation>
     </message>
     <message>
         <source>Terminal Display</source>
@@ -13261,6 +13342,101 @@ Tip: Setting Terminal Copy to Ctrl+C smartly copies when text is selected and se
         <location filename="../../woterm/qwovncwidgetimpl.cpp" line="50"/>
         <source>Smart resize</source>
         <translation>智能缩放</translation>
+    </message>
+</context>
+<context>
+    <name>QWoCommandInputWidget</name>
+    <message>
+        <source>Current Terminal</source>
+        <translation>当前终端</translation>
+    </message>
+    <message>
+        <source>Current Tab (All Panes)</source>
+        <translation>当前标签全部分屏</translation>
+    </message>
+    <message>
+        <source>All Open Tabs</source>
+        <translation>所有打开标签页</translation>
+    </message>
+    <message>
+        <source>Choose which terminal(s) receive the command</source>
+        <translation>选择接收命令的目标终端范围</translation>
+    </message>
+    <message>
+        <source>Ctrl+Enter: Send</source>
+        <translation>Ctrl+Enter 发送</translation>
+    </message>
+    <message>
+        <source>Enter: Send</source>
+        <translation>Enter 发送</translation>
+    </message>
+    <message>
+        <source>Choose shortcut to send command from the draft box</source>
+        <translation>选择输入框的发送快捷键方式</translation>
+    </message>
+    <message>
+        <source>Append Enter</source>
+        <translation>自动回车</translation>
+    </message>
+    <message>
+        <source>Automatically append a carriage return (Enter) when sending</source>
+        <translation>发送时在命令末尾自动附带回车执行</translation>
+    </message>
+    <message>
+        <source>Clear After Send</source>
+        <translation>发送后清空</translation>
+    </message>
+    <message>
+        <source>Clear the draft box after sending</source>
+        <translation>发送完成后自动清空输入框内容</translation>
+    </message>
+    <message>
+        <source>History</source>
+        <translation>历史</translation>
+    </message>
+    <message>
+        <source>Recent sent commands (Alt+Up / Alt+Down in editor)</source>
+        <translation>最近发送的命令（编辑区内可按 Alt+↑ / Alt+↓ 切换）</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>清空</translation>
+    </message>
+    <message>
+        <source>Clear draft text</source>
+        <translation>清空草稿内容</translation>
+    </message>
+    <message>
+        <source>Send</source>
+        <translation>发送</translation>
+    </message>
+    <message>
+        <source>Hide Command Input Window</source>
+        <translation>隐藏命令输入窗</translation>
+    </message>
+    <message>
+        <source>No command history yet</source>
+        <translation>暂无历史命令</translation>
+    </message>
+    <message>
+        <source>Clear History</source>
+        <translation>清空历史记录</translation>
+    </message>
+    <message>
+        <source>Draft command here - press Enter to send, Shift+Enter for new line, Esc to return to terminal</source>
+        <translation>在此输入待发送命令 — Enter 发送，Shift+Enter 换行，Esc 返回终端</translation>
+    </message>
+    <message>
+        <source>Send command to target terminal (Enter)</source>
+        <translation>发送命令到目标终端 (Enter)</translation>
+    </message>
+    <message>
+        <source>Draft command(s) here - press Ctrl+Enter to send, Enter for new line, Esc to return to terminal</source>
+        <translation>在此编写待发送命令（支持多行）— Ctrl+Enter 发送，Enter 换行，Esc 返回终端</translation>
+    </message>
+    <message>
+        <source>Send command to target terminal (Ctrl+Enter)</source>
+        <translation>发送命令到目标终端 (Ctrl+Enter)</translation>
     </message>
 </context>
 </TS>

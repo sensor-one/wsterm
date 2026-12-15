@@ -728,3 +728,84 @@ QToolButton#statusBarLogBtn {
     padding: 1px 8px;
     font-weight: bold;
 }
+
+/* ==================== Command Input Window ==================== */
+QSplitter#centralVerticalSplitter::handle {
+    background-color: rgb(12, 42, 92);
+    border-top: 1px solid rgb(45, 85, 145);
+}
+
+QSplitter#centralVerticalSplitter::handle:hover {
+    background-color: #2ea0ff;
+}
+
+QWidget#commandInputPanel {
+    background-color: rgb(0, 22, 56);
+    border-top: 1px solid rgb(35, 70, 120);
+}
+
+QComboBox#commandInputCombo {
+    background-color: rgb(0, 18, 45);
+    border: 1px solid rgb(45, 85, 145);
+    border-radius: 3px;
+    padding: 0px 6px;
+    min-height: 22px;
+    max-height: 22px;
+    color: rgb(225, 235, 250);
+    font-size: 12px;
+}
+
+QCheckBox#commandInputCheck {
+    color: rgb(220, 232, 248);
+    font-size: 12px;
+    spacing: 4px;
+}
+
+QToolButton#commandInputActionBtn {
+    background-color: rgb(10, 45, 100);
+    border: 1px solid rgb(55, 105, 175);
+    border-radius: 3px;
+    padding: 0px 6px;
+    color: rgb(225, 235, 250);
+    font-size: 12px;
+}
+
+QToolButton#commandInputActionBtn:hover {
+    background-color: rgb(20, 65, 130);
+    color: #ffffff;
+}
+
+QPushButton#commandInputSendBtn {
+    background-color: #0e639c;
+    border: 1px solid #2ea0ff;
+    border-radius: 3px;
+    padding: 0px 12px;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QPushButton#commandInputSendBtn:hover {
+    background-color: #1a7dc2;
+}
+
+QPlainTextEdit#commandInputEditor {
+    background-color: rgb(0, 15, 38);
+    color: rgb(235, 242, 252);
+    border: 1px solid rgb(45, 85, 145);
+    border-radius: 3px;
+    padding: 4px 6px;
+}
+
+QPlainTextEdit#commandInputEditor:focus {
+    border: 1px solid #2ea0ff;
+}
+
+QPlainTextEdit#commandInputEditor[broadcastMode="tab"] {
+    border: 1px solid #4ba3ff;
+}
+
+QPlainTextEdit#commandInputEditor[broadcastMode="all"] {
+    border: 1px solid #e0a82e;
+    background-color: rgb(28, 28, 22);
+}

@@ -10,7 +10,6 @@
 #include <QWidget>
 #include <QPointer>
 #include <QMap>
-#include <QSet>
 
 class QLabel;
 class QToolButton;
@@ -34,7 +33,6 @@ signals:
 
 private slots:
     void onPopoutClicked();
-    void onDisconnectClicked();
     void onEmptyActionClicked();
 
 private:
@@ -46,7 +44,6 @@ private:
 private:
     QPointer<QLabel> m_sessionLabel;
     QPointer<QToolButton> m_btnPopout;
-    QPointer<QToolButton> m_btnDisconnect;
     QPointer<QStackedWidget> m_stack;
     QPointer<QWidget> m_emptyWidget;
     QPointer<QLabel> m_emptyLabel;
@@ -55,7 +52,6 @@ private:
     QMap<QString, QPointer<QWoSftpWidget>> m_panels;
     QMap<QString, QPointer<QObject>> m_owners;
     QMap<QString, QMetaObject::Connection> m_ownerConns;
-    QSet<QString> m_closedManually;
     QMap<QString, QString> m_failedReasons;
 
     QString m_activeTarget;
