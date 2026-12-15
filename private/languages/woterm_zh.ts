@@ -6429,6 +6429,10 @@ Click to stop or open log.</source>
         <source>SFTP operation failed (code %1)</source>
         <translation>SFTP 操作失败（错误码 %1）</translation>
     </message>
+    <message>
+        <source>Failed to read remote directory completely before upload.</source>
+        <translation>上传前未能完整读取远程目录。</translation>
+    </message>
 </context>
 <context>
     <name>QWoPtyTermWidget</name>
@@ -6943,6 +6947,10 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
         <location filename="../../woterm/qwoquickconnectwidget.cpp" line="74"/>
         <source>Quick URI / Address</source>
         <translation>快捷地址 / URI</translation>
+    </message>
+    <message>
+        <source>Failed to save session to database.</source>
+        <translation>保存会话到数据库失败。</translation>
     </message>
     <message>
         <location filename="../../woterm/qwoquickconnectwidget.cpp" line="82"/>
@@ -11405,6 +11413,30 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
         <location filename="../../woterm/qwosftpwidget.cpp" line="695"/>
         <source>Upload information</source>
         <translation>上传信息</translation>
+    </message>
+    <message>
+        <source>Upload paused</source>
+        <translation>上传已暂停</translation>
+    </message>
+    <message>
+        <source>Cannot verify existing remote files because the SFTP session is not connected. Upload cancelled to prevent accidental overwrite.</source>
+        <translation>SFTP 会话尚未连接，无法检查远程同名文件。为防止意外覆盖，已取消本次上传。</translation>
+    </message>
+    <message>
+        <source>Failed to check existing remote files because the SFTP connection was lost. Upload cancelled to prevent accidental overwrite.</source>
+        <translation>SFTP 连接已断开，无法检查远程同名文件。为防止意外覆盖，已取消本次上传。</translation>
+    </message>
+    <message>
+        <source>Failed to verify whether target files already exist on the server. Upload was paused to avoid silent overwrite.</source>
+        <translation>无法确认服务器上是否已存在目标文件，为避免静默覆盖已暂停上传。</translation>
+    </message>
+    <message>
+        <source>File: %1</source>
+        <translation>文件：%1</translation>
+    </message>
+    <message>
+        <source>Reason: %1</source>
+        <translation>原因：%1</translation>
     </message>
     <message>
         <location filename="../../woterm/qwosftpwidget.cpp" line="693"/>

@@ -427,7 +427,7 @@ void QWoSessionManagerTab::buildUi()
     QObject::connect(m_quickConnect, SIGNAL(readyToConnect(QString,int)), this, SIGNAL(readyToConnect(QString,int)));
     QObject::connect(m_quickConnect, SIGNAL(openLocalShellRequested()), this, SIGNAL(openLocalShellRequested()));
     QObject::connect(m_quickConnect, SIGNAL(openLocalShellWithCommandRequested(QString,QString)), this, SIGNAL(openLocalShellWithCommandRequested(QString,QString)));
-    QObject::connect(m_quickConnect, SIGNAL(openSerialPortRequested()), this, SIGNAL(openSerialPortRequested()));
+    QObject::connect(m_quickConnect, SIGNAL(openSerialPortRequested(QString)), this, SIGNAL(openSerialPortRequested(QString)));
     QObject::connect(m_quickConnect, &QWoQuickConnectWidget::sessionSaved, this, [=](const QString& name) {
         onRefreshAll();
         scrollToSession(name);

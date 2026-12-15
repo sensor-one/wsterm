@@ -81,6 +81,13 @@ QWoSerialWidgetImpl::~QWoSerialWidgetImpl()
 
 }
 
+void QWoSerialWidgetImpl::selectSerialPort(const QString &portName)
+{
+    if(m_input && !portName.isEmpty()) {
+        m_input->selectPort(portName);
+    }
+}
+
 void QWoSerialWidgetImpl::closeEvent(QCloseEvent *event)
 {
     emit aboutToClose(event);

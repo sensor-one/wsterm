@@ -35,7 +35,7 @@ QWoQuickConnectDialog::QWoQuickConnectDialog(QWidget *parent)
     QObject::connect(m_widget, SIGNAL(readyToConnect(QString,int)), this, SIGNAL(readyToConnect(QString,int)));
     QObject::connect(m_widget, SIGNAL(openLocalShellRequested()), this, SIGNAL(openLocalShellRequested()));
     QObject::connect(m_widget, SIGNAL(openLocalShellWithCommandRequested(QString,QString)), this, SIGNAL(openLocalShellWithCommandRequested(QString,QString)));
-    QObject::connect(m_widget, SIGNAL(openSerialPortRequested()), this, SIGNAL(openSerialPortRequested()));
+    QObject::connect(m_widget, SIGNAL(openSerialPortRequested(QString)), this, SIGNAL(openSerialPortRequested(QString)));
     QObject::connect(m_widget, SIGNAL(sessionSaved(QString)), this, SIGNAL(sessionSaved(QString)));
     QObject::connect(m_widget, SIGNAL(connectTriggered()), this, SLOT(accept()));
     QObject::connect(m_widget, SIGNAL(cancelRequested()), this, SLOT(reject()));

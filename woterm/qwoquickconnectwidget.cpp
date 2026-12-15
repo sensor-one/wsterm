@@ -179,6 +179,11 @@ void QWoQuickConnectWidget::buildUi()
         lblHost->setMinimumWidth(68);
         m_editHost = new QLineEdit(netPage);
         m_editHost->setPlaceholderText(tr("IP address or hostname"));
+        QObject::connect(m_editHost, &QLineEdit::textEdited, this, [this](const QString &) {
+            if(m_editPassword && !m_editPassword->text().isEmpty()) {
+                m_editPassword->clear();
+            }
+        });
         QLabel *lblPort = new QLabel(tr("Port:"), netPage);
         m_editPort = new QLineEdit(netPage);
         m_editPort->setValidator(new QIntValidator(1, 65535, m_editPort));
@@ -550,6 +555,9 @@ void QWoQuickConnectWidget::populateFromHistoryEntry(const QVariantMap &entry)
             }
         }
         return;
+    }
+    if(m_editPassword) {
+        m_editPassword->clear();
     }
     m_editHost->setText(entry.value("host").toString());
     int port = entry.value("port", defaultPortForType(openType)).toInt();
@@ -981,6 +989,9 @@ int QWoQuickConnectWidget::hostTypeToOpenType(EHostType type)
 void QWoQuickConnectWidget::updateProtocolUi(int openType)
 {
     int oldDefault = defaultPortForType(m_currentOpenType);
+    if(openType != m_currentOpenType && m_editPassword) {
+        m_editPassword->clear();
+    }
     m_currentOpenType = openType;
 
     if(m_protoButtons.contains(openType) && m_protoButtons.value(openType)) {
@@ -1060,6 +1071,9 @@ void QWoQuickConnectWidget::applyParsedInfo(const HostInfo &hi, int openType)
         }
         return;
     }
+    if(m_editPassword) {
+        m_editPassword->clear();
+    }
     m_editHost->setText(hi.host);
     if(hi.port > 0) {
         m_editPort->setText(QString::number(hi.port));
@@ -1073,6 +1087,9 @@ void QWoQuickConnectWidget::applyParsedInfo(const HostInfo &hi, int openType)
             m_comboAuth->setCurrentIndex(1);
             onAuthTypeChanged(1);
         }
+    }else if(openType == EOT_SSH || openType == EOT_SFTP) {
+        m_comboAuth->setCurrentIndex(0);
+        onAuthTypeChanged(0);
     }
 }
 
@@ -1291,6 +1308,9 @@ void QWoQuickConnectWidget::onConnectClicked()
     // Serial port
     if(m_currentOpenType == EOT_SERIALPORT) {
         QString portName = m_comboSerialPort->currentData().toString();
+        if(!portName.isEmpty()) {
+            QWoSetting::setValue("serialPort/portName", portName);
+        }
         QWoSetting::setValue("serialPort/baudRate", m_comboBaudRate->currentText());
         QWoSetting::setValue("serialPort/dataBits", m_comboDataBits->currentText());
         QWoSetting::setValue("serialPort/parity", m_comboParity->currentText());
@@ -1307,7 +1327,7 @@ void QWoQuickConnectWidget::onConnectClicked()
                                          m_comboBaudRate->currentText()));
         QWoSetting::addQuickConnectHistory(entry);
         refreshHistory();
-        emit openSerialPortRequested();
+        emit openSerialPortRequested(portName);
         emit connectTriggered();
         return;
     }
@@ -1400,20 +1420,13 @@ void QWoQuickConnectWidget::onConnectClicked()
             m_editSessionName->setFocus();
             return;
         }
-        QKxVer *ver = QKxVer::instance();
-        if(ver->isFreeVersion() || ver->isExpired()) {
-            int cntMax = ver->maxSessionCount();
-            int cntNow = QWoSshConf::instance()->hostCount();
-            if(cntNow >= cntMax) {
-                QKxMessageBox::information(this, tr("Version restrictions"),
-                    tr("The number of sessions has exceeded the limit. Please purchase an ultimate license or uncheck 'Save session' to connect temporarily."));
-                return;
-            }
-        }
         hi.name = customName;
         hi.group = m_comboGroup->currentText().isEmpty() ? QStringLiteral("Default") : m_comboGroup->currentText();
         hi.memo = m_editMemo->text().trimmed();
-        QWoHostListModel::instance()->modifyOrAppend(hi);
+        if(!QWoHostListModel::instance()->modifyOrAppend(hi)) {
+            QKxMessageBox::warning(this, tr("Quick Connect"), tr("Failed to save session to database."));
+            return;
+        }
         QWoHostTreeModel::instance()->refreshList();
         targetName = hi.name;
         emit sessionSaved(targetName);
@@ -1424,6 +1437,9 @@ void QWoQuickConnectWidget::onConnectClicked()
         targetName = QWoSshConf::instance()->registerTempHost(hi);
     }
 
+    if(m_editPassword) {
+        m_editPassword->clear();
+    }
     emit readyToConnect(targetName, m_currentOpenType);
     emit connectTriggered();
 }

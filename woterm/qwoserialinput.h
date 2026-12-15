@@ -52,6 +52,7 @@ public:
     ~QWoSerialInput();
     void reset();
     bool isConnected();
+    void selectPort(const QString& portName);
 signals:
     void moreReady();
 private slots:

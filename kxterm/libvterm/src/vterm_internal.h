@@ -142,6 +142,7 @@ struct VTermState
   /* Saved state under DEC mode 1048/1049 */
   struct {
     VTermPos pos;
+    int at_phantom;
     struct VTermPen pen;
 
     struct {

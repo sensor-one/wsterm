@@ -32,7 +32,7 @@ public:
     Q_INVOKABLE void refreshList();
     bool exists(const QString &name);
     void resetAllProperty(QString v);
-    void modifyOrAppend(const HostInfo& hi);
+    bool modifyOrAppend(const HostInfo& hi);
 
     Q_INVOKABLE bool qmlRemove(const QString& name);
     Q_INVOKABLE QVariantMap qmlGet(int row);

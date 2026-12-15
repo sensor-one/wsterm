@@ -81,7 +81,7 @@ private slots:
     void onOpenRemoteSession();
     void onOpenLocalSession();
     void onOpenLocalShellProfile(const QString& command, const QString& title);
-    void onOpenSerialPort();
+    void onOpenSerialPort(const QString& portName = QString());
     void onLayout();
     void onToggleSftpDock();
     void onEditConfig();    

@@ -1,0 +1,106 @@
+#include <QApplication>
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+#include <QTextCodec>
+#include <cstdio>
+
+#include "qkxtermitem.h"
+
+static int g_pass = 0;
+static int g_fail = 0;
+
+static void check(bool cond, const char *desc)
+{
+    if(cond) {
+        g_pass++;
+    }else{
+        g_fail++;
+        std::fprintf(stderr, "FAIL: %s\n", desc);
+    }
+}
+
+int main(int argc, char **argv)
+{
+    QApplication app(argc, argv);
+
+    // 1. Regression #7: Session log stateful QTextDecoder across split UTF-8 and GBK packets
+    {
+        QTemporaryDir tmpDir;
+        check(tmpDir.isValid(), "Temporary directory created for session log test");
+        const QString utf8Log = tmpDir.filePath("split_utf8.log");
+
+        QKxTermItem term;
+        term.resize(800, 300);
+        term.setTextCodec("UTF-8");
+        term.setHistoryFile(utf8Log);
+
+        // "中文测试" split byte-by-byte across multiple packets
+        const QByteArray utf8Bytes = QString::fromUtf8("中文测试\r\n").toUtf8();
+        for(int i = 0; i < utf8Bytes.size(); ++i) {
+            term.parse(utf8Bytes.mid(i, 1));
+        }
+        term.stopHistoryFile();
+
+        QFile f(utf8Log);
+        check(f.open(QIODevice::ReadOnly), "UTF-8 session log readable");
+        const QString content = QString::fromUtf8(f.readAll());
+        f.close();
+        check(content.contains(QString::fromUtf8("中文测试")),
+              "Split-packet UTF-8 Chinese logged cleanly without mojibake");
+        check(!content.contains(QChar(0xFFFD)),
+              "Split-packet UTF-8 session log contains zero replacement chars");
+
+        // Also test GBK split-packet logging
+        if(QTextCodec *gbk = QTextCodec::codecForName("GBK")) {
+            const QString gbkLog = tmpDir.filePath("split_gbk.log");
+            term.setTextCodec("GBK");
+            term.setHistoryFile(gbkLog);
+            const QByteArray gbkBytes = gbk->fromUnicode(QString::fromUtf8("汉字分包\r\n"));
+            for(int i = 0; i < gbkBytes.size(); ++i) {
+                term.parse(gbkBytes.mid(i, 1));
+            }
+            term.stopHistoryFile();
+
+            QFile fg(gbkLog);
+            check(fg.open(QIODevice::ReadOnly), "GBK session log readable");
+            const QString gbkContent = QString::fromUtf8(fg.readAll());
+            fg.close();
+            check(gbkContent.contains(QString::fromUtf8("汉字分包")),
+                  "Split-packet GBK Chinese logged cleanly without mojibake");
+            check(!gbkContent.contains(QChar(0xFFFD)),
+                  "Split-packet GBK session log contains zero replacement chars");
+        }
+    }
+
+    // 2. Regression #8: OSC 99 multipart notification cumulative size cap (64 KB)
+    {
+        QKxTermItem term;
+        term.resize(800, 300);
+        QString gotTitle;
+        QString gotBody;
+        int notifCount = 0;
+        QObject::connect(&term, &QKxTermItem::desktopNotification, [&](const QString &t, const QString &b) {
+            gotTitle = t;
+            gotBody = b;
+            notifCount++;
+        });
+
+        // Send 20 fragments of 8 KB each (= 160 KB total) with d=0, then finish with d=1
+        const QByteArray chunk8k(8192, 'A');
+        term.parse("\033]99;i=flood:d=0:p=title;BigTitle\007");
+        for(int i = 0; i < 20; ++i) {
+            QByteArray osc = "\033]99;i=flood:d=0:p=body;" + chunk8k + "\007";
+            term.parse(osc);
+        }
+        term.parse("\033]99;i=flood:d=1:p=body;TAIL\007");
+
+        check(notifCount == 1, "OSC 99 flood still emits final notification once");
+        check(gotTitle == QStringLiteral("BigTitle"), "OSC 99 title preserved under cap");
+        check(gotTitle.size() + gotBody.size() <= 64 * 1024,
+              "OSC 99 cumulative title+body size strictly capped at 64 KB");
+    }
+
+    std::printf("test_audit_fixes: %d passed, %d failed\n", g_pass, g_fail);
+    return g_fail == 0 ? 0 : 1;
+}

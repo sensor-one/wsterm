@@ -26,11 +26,14 @@
 #include <QFont>
 #include <QApplication>
 #include <QClipboard>
+#include <QDateTime>
 #include <QTimer>
 #include <QUrl>
 
-static const int MAX_OSC_PAYLOAD_BYTES = 64 * 1024;
-static const int MAX_CLIPBOARD_BYTES   = 4 * 1024 * 1024;
+static const int MAX_OSC_PAYLOAD_BYTES  = 64 * 1024;
+static const int MAX_OSC99_TOTAL_CHARS  = 64 * 1024;
+static const qint64 OSC99_PENDING_TTL_MS = 30 * 1000;
+static const int MAX_CLIPBOARD_BYTES    = 4 * 1024 * 1024;
 static const int MAX_TITLE_BYTES       = 4096;
 
 static TermColor convertVTermColor(const VTermColor &col, bool isBg)
@@ -185,6 +188,7 @@ struct LibVTermBridge
             self->m_osc99PendingId.clear();
             self->m_osc99PendingTitle.clear();
             self->m_osc99PendingBody.clear();
+            self->m_osc99PendingStartedMs = 0;
         }
         return 1;
     }
@@ -322,11 +326,38 @@ struct LibVTermBridge
         self->m_cols = cols;
 
         // Sync active screen cursor with libvterm before QKxScreen reflow maps it.
-        if(self->m_screen) {
-            TermCursor tc = self->m_screen->cursorNow();
-            tc.x = qMax(0, fields->pos.col);
-            tc.y = qMax(0, fields->pos.row);
-            self->m_screen->updateCursor(tc);
+        const bool inAlt = (self->m_screen == self->m_appScreen);
+        if(!inAlt) {
+            if(self->m_cmdScreen) {
+                TermCursor tc = self->m_cmdScreen->cursorNow();
+                tc.x = qMax(0, fields->pos.col);
+                tc.y = qMax(0, fields->pos.row);
+                tc.cs = fields->at_phantom ? TermCursor::CS_WrapNext : TermCursor::CS_Normal;
+                self->m_cmdScreen->updateCursor(tc);
+
+                TermCursor ts = self->m_cmdScreen->restoreCursor();
+                ts.x = qMax(0, fields->saved_pos.col);
+                ts.y = qMax(0, fields->saved_pos.row);
+                ts.cs = fields->saved_at_phantom ? TermCursor::CS_WrapNext : TermCursor::CS_Normal;
+                self->m_cmdScreen->saveCursor(ts);
+            }
+        }else{
+            if(self->m_appScreen) {
+                TermCursor tc = self->m_appScreen->cursorNow();
+                tc.x = qMax(0, fields->pos.col);
+                tc.y = qMax(0, fields->pos.row);
+                tc.cs = fields->at_phantom ? TermCursor::CS_WrapNext : TermCursor::CS_Normal;
+                self->m_appScreen->updateCursor(tc);
+            }
+            if(self->m_cmdScreen) {
+                // While in altscreen, libvterm's saved_pos holds the primary screen cursor.
+                TermCursor ts = self->m_cmdScreen->cursorNow();
+                ts.x = qMax(0, fields->saved_pos.col);
+                ts.y = qMax(0, fields->saved_pos.row);
+                ts.cs = fields->saved_at_phantom ? TermCursor::CS_WrapNext : TermCursor::CS_Normal;
+                self->m_cmdScreen->updateCursor(ts);
+                self->m_cmdScreen->saveCursor(ts);
+            }
         }
 
         // Perform CJK-safe bidirectional reflow on primary screen and non-reflow resize on alt screen.
@@ -341,8 +372,9 @@ struct LibVTermBridge
             VTermLineInfo *newInfo = static_cast<VTermLineInfo *>(calloc(size_t(rows), sizeof(VTermLineInfo)));
             QKxScreen *scr = (bufidx == 0) ? self->m_cmdScreen.data() : self->m_appScreen.data();
             if(newInfo && scr) {
+                const int histOffset = scr->history() ? scr->history()->lineCount() : 0;
                 for(int r = 0; r < rows; ++r) {
-                    const TermLine &tl = scr->lineAt(r);
+                    const TermLine tl = scr->lineAt(histOffset + r);
                     newInfo[r].continuation = (!tl.cs.isEmpty() && tl.cs.at(0).wrap) ? 1u : 0u;
                     if(tl.t == TS_DoubleWidth) {
                         newInfo[r].doublewidth = 1u;
@@ -359,10 +391,31 @@ struct LibVTermBridge
             fields->lineinfos[bufidx] = newInfo;
         }
 
-        if(self->m_screen) {
-            TermCursor cur = self->m_screen->cursorNow();
-            fields->pos.row = qBound(0, cur.y, qMax(0, rows - 1));
-            fields->pos.col = qBound(0, cur.x, qMax(0, cols - 1));
+        if(!inAlt) {
+            if(self->m_cmdScreen) {
+                TermCursor cur = self->m_cmdScreen->cursorNow();
+                fields->pos.row = qBound(0, cur.y, qMax(0, rows - 1));
+                fields->pos.col = qBound(0, cur.x, qMax(0, cols - 1));
+                fields->at_phantom = (cur.cs == TermCursor::CS_WrapNext) ? 1 : 0;
+
+                TermCursor sav = self->m_cmdScreen->restoreCursor();
+                fields->saved_pos.row = qBound(0, sav.y, qMax(0, rows - 1));
+                fields->saved_pos.col = qBound(0, sav.x, qMax(0, cols - 1));
+                fields->saved_at_phantom = (sav.cs == TermCursor::CS_WrapNext) ? 1 : 0;
+            }
+        }else{
+            if(self->m_appScreen) {
+                TermCursor cur = self->m_appScreen->cursorNow();
+                fields->pos.row = qBound(0, cur.y, qMax(0, rows - 1));
+                fields->pos.col = qBound(0, cur.x, qMax(0, cols - 1));
+                fields->at_phantom = (cur.cs == TermCursor::CS_WrapNext) ? 1 : 0;
+            }
+            if(self->m_cmdScreen) {
+                TermCursor cmdCur = self->m_cmdScreen->cursorNow();
+                fields->saved_pos.row = qBound(0, cmdCur.y, qMax(0, rows - 1));
+                fields->saved_pos.col = qBound(0, cmdCur.x, qMax(0, cols - 1));
+                fields->saved_at_phantom = (cmdCur.cs == TermCursor::CS_WrapNext) ? 1 : 0;
+            }
         }
 
         self->m_flags |= QVteImpl::UF_FullScreen;
@@ -615,6 +668,7 @@ QVteImpl::QVteImpl(QObject *parent)
     , m_clipOverflow(false)
     , m_modifyOtherKeysMain(0)
     , m_modifyOtherKeysApp(0)
+    , m_osc99PendingStartedMs(0)
 {
     m_cmdScreen = new QKxScreen(this);
     m_cmdScreen->setHistory(new QKxHistoryBuffer(this));
@@ -807,6 +861,7 @@ void QVteImpl::reset()
     m_osc99PendingId.clear();
     m_osc99PendingTitle.clear();
     m_osc99PendingBody.clear();
+    m_osc99PendingStartedMs = 0;
     if(m_state) {
         vterm_state_reset(m_state, 1);
     }
@@ -1070,22 +1125,30 @@ void QVteImpl::handleOscNotification(int osc, const QString &payload)
                 }
             }
         }
-        if(id != m_osc99PendingId) {
+        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        if(m_osc99PendingStartedMs > 0 && (nowMs - m_osc99PendingStartedMs) > OSC99_PENDING_TTL_MS) {
+            m_osc99PendingId.clear();
+            m_osc99PendingTitle.clear();
+            m_osc99PendingBody.clear();
+            m_osc99PendingStartedMs = 0;
+        }
+        if(id != m_osc99PendingId || m_osc99PendingStartedMs == 0) {
             m_osc99PendingId = id;
             m_osc99PendingTitle.clear();
             m_osc99PendingBody.clear();
+            m_osc99PendingStartedMs = nowMs;
         }
         if(!text.isEmpty()) {
-            if(isBody) {
-                if(!m_osc99PendingBody.isEmpty()) {
-                    m_osc99PendingBody.append(QLatin1Char(' '));
+            const int curTotal = m_osc99PendingTitle.size() + m_osc99PendingBody.size();
+            const int remain = MAX_OSC99_TOTAL_CHARS - curTotal;
+            if(remain > 0) {
+                QString &dst = isBody ? m_osc99PendingBody : m_osc99PendingTitle;
+                if(!dst.isEmpty() && remain > 1) {
+                    dst.append(QLatin1Char(' '));
+                    dst.append(text.left(remain - 1));
+                }else if(dst.isEmpty()) {
+                    dst.append(text.left(remain));
                 }
-                m_osc99PendingBody.append(text);
-            }else{
-                if(!m_osc99PendingTitle.isEmpty()) {
-                    m_osc99PendingTitle.append(QLatin1Char(' '));
-                }
-                m_osc99PendingTitle.append(text);
             }
         }
         if(!done) {
@@ -1096,6 +1159,7 @@ void QVteImpl::handleOscNotification(int osc, const QString &payload)
         m_osc99PendingId.clear();
         m_osc99PendingTitle.clear();
         m_osc99PendingBody.clear();
+        m_osc99PendingStartedMs = 0;
     }else if(osc == 777) {
         if(!payload.startsWith(QLatin1String("notify;"))) {
             return;

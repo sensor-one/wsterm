@@ -1202,6 +1202,10 @@ private:
             return dirPath + "/" + name;
         };
 
+        auto isNotFoundError = [](int err) -> bool {
+            return err == SSH_FX_NO_SUCH_FILE || err == SSH_FX_NO_SUCH_PATH;
+        };
+
         QVariantMap existing;
         bool usedOpenDir = false;
         if(names.size() > 10) {
@@ -1231,9 +1235,16 @@ private:
                     }
                     sftp_attributes_free(attr);
                 }
-                sftp_closedir(dir);
+                const bool reachedEof = (sftp_dir_eof(dir) != 0);
+                const int closeErr = sftp_closedir(dir);
                 if(m_abort) {
                     return -999;
+                }
+                if(!reachedEof || closeErr != SSH_NO_ERROR) {
+                    if(user.value("errorString").toString().isEmpty()) {
+                        user.insert("errorString", tr("Failed to read remote directory completely before upload."));
+                    }
+                    return -2;
                 }
             }else{
                 int err = sftp_get_error(m_sftp);
@@ -1264,7 +1275,11 @@ private:
                         if(err == SSH_FX_NO_CONNECTION || err == SSH_FX_CONNECTION_LOST || !channelValid()) {
                             return -1;
                         }
-                        continue;
+                        if(isNotFoundError(err)) {
+                            continue;
+                        }
+                        user.insert("failedFile", QString::fromUtf8(name));
+                        return -2;
                     }
                 }
                 existing.insert(QString::fromUtf8(name), attrToMap(attr));

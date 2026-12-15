@@ -129,7 +129,7 @@ bool QWoShower::openSessionManagerTab(bool focusQuickConnect)
     QObject::connect(mgr, &QWoSessionManagerTab::openLocalShellWithCommandRequested, this, [=](const QString& cmd, const QString& title) {
         openLocalShell(cmd, title);
     });
-    QObject::connect(mgr, SIGNAL(openSerialPortRequested()), this, SLOT(onOpenSerialPortSession()));
+    QObject::connect(mgr, SIGNAL(openSerialPortRequested(QString)), this, SLOT(onOpenSerialPortSession(QString)));
     QObject::connect(mgr, &QWoSessionManagerTab::activateSessionTabRequested, this, [=](const QString& target) {
         activateTabByTarget(target);
     });
@@ -536,14 +536,17 @@ bool QWoShower::openVnc(const QString &target)
     return true;
 }
 
-bool QWoShower::openSerialPort()
+bool QWoShower::openSerialPort(const QString &portName)
 {
     if(m_implCount >= QKxVer::instance()->maxTabCount()) {
         QKxMessageBox::information(this, tr("Version restrictions"), tr("The tab's count has reached the limit."));
         return false;
     }
-    QString target = tr("SerialPort");
+    QString target = portName.isEmpty() ? tr("SerialPort") : portName;
     QWoSerialWidgetImpl *impl = new QWoSerialWidgetImpl(target, QWoUtils::gid(), m_tab, this);
+    if(!portName.isEmpty()) {
+        impl->selectSerialPort(portName);
+    }
     impl->setProperty("ETabLimitType", ELT_SERIALPORT);
     createTab(impl, m_serico, target);
     impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Term);
@@ -1434,9 +1437,9 @@ void QWoShower::onOpenLocalSession()
     openLocalShell();
 }
 
-void QWoShower::onOpenSerialPortSession()
+void QWoShower::onOpenSerialPortSession(const QString &portName)
 {
-    openSerialPort();
+    openSerialPort(portName);
 }
 
 void QWoShower::onOpenQuickConnect()

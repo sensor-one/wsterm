@@ -78,11 +78,13 @@ void QWoHostListModel::resetAllProperty(QString v)
     refreshList();
 }
 
-void QWoHostListModel::modifyOrAppend(const HostInfo &hi)
+bool QWoHostListModel::modifyOrAppend(const HostInfo &hi)
 {
     if(QWoSshConf::instance()->modifyOrAppend(hi)){
         refreshList();
+        return true;
     }
+    return false;
 }
 
 bool QWoHostListModel::qmlRemove(const QString &name)

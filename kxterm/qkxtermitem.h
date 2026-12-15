@@ -32,6 +32,8 @@ class QKxTouchPoint;
 class QKxBackgroundImageRender;
 class QKxEchoInput;
 class QFile;
+class QTextCodec;
+class QTextDecoder;
 class QTERM_EXPORT QKxTermItem : public QWidget
 {
     Q_OBJECT
@@ -418,6 +420,7 @@ private:
     void appendSessionLogBytes(const QByteArray &data);
     void appendSessionLogText(const QString &text);
     void flushSessionLogLine(bool force);
+    void resetSessionLogDecoder();
 private:
     QPointer<QTimer> m_keyAutoRepeat;
     QKeyEvent m_keyRepeat;
@@ -428,6 +431,8 @@ private:
     QString m_logFilePath;
     int m_logAnsiState;
     QString m_logLineBuf;
+    QTextDecoder *m_logDecoder;
+    QTextCodec *m_logDecoderCodec;
 
     // customizable terminal shortcuts
     QKeySequence m_pasteShortcut;

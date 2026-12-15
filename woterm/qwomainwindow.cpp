@@ -523,7 +523,7 @@ void QWoMainWindow::onQuickConnectWithUri(const QString &uri)
     QObject::connect(&dlg, SIGNAL(readyToConnect(QString,int)), this, SLOT(onSessionReadyToConnect(QString,int)));
     QObject::connect(&dlg, SIGNAL(openLocalShellRequested()), this, SLOT(onOpenLocalSession()));
     QObject::connect(&dlg, SIGNAL(openLocalShellWithCommandRequested(QString,QString)), this, SLOT(onOpenLocalShellProfile(QString,QString)));
-    QObject::connect(&dlg, SIGNAL(openSerialPortRequested()), this, SLOT(onOpenSerialPort()));
+    QObject::connect(&dlg, SIGNAL(openSerialPortRequested(QString)), this, SLOT(onOpenSerialPort(QString)));
     dlg.exec();
 }
 
@@ -538,7 +538,7 @@ void QWoMainWindow::onQuickConnectWithProtocol(int openType)
     QObject::connect(&dlg, SIGNAL(readyToConnect(QString,int)), this, SLOT(onSessionReadyToConnect(QString,int)));
     QObject::connect(&dlg, SIGNAL(openLocalShellRequested()), this, SLOT(onOpenLocalSession()));
     QObject::connect(&dlg, SIGNAL(openLocalShellWithCommandRequested(QString,QString)), this, SLOT(onOpenLocalShellProfile(QString,QString)));
-    QObject::connect(&dlg, SIGNAL(openSerialPortRequested()), this, SLOT(onOpenSerialPort()));
+    QObject::connect(&dlg, SIGNAL(openSerialPortRequested(QString)), this, SLOT(onOpenSerialPort(QString)));
     dlg.exec();
 }
 
@@ -573,9 +573,9 @@ void QWoMainWindow::onOpenLocalShellProfile(const QString &command, const QStrin
     m_shower->openLocalShell(command, title);
 }
 
-void QWoMainWindow::onOpenSerialPort()
+void QWoMainWindow::onOpenSerialPort(const QString &portName)
 {
-    m_shower->openSerialPort();
+    m_shower->openSerialPort(portName);
 }
 
 void QWoMainWindow::onLayout()
@@ -836,7 +836,7 @@ void QWoMainWindow::onQuickConnectAssistClicked(QToolButton *btn)
                 QObject::connect(&dlg, SIGNAL(readyToConnect(QString,int)), this, SLOT(onSessionReadyToConnect(QString,int)));
                 QObject::connect(&dlg, SIGNAL(openLocalShellRequested()), this, SLOT(onOpenLocalSession()));
                 QObject::connect(&dlg, SIGNAL(openLocalShellWithCommandRequested(QString,QString)), this, SLOT(onOpenLocalShellProfile(QString,QString)));
-                QObject::connect(&dlg, SIGNAL(openSerialPortRequested()), this, SLOT(onOpenSerialPort()));
+                QObject::connect(&dlg, SIGNAL(openSerialPortRequested(QString)), this, SLOT(onOpenSerialPort(QString)));
                 dlg.exec();
             });
         }
@@ -1767,7 +1767,7 @@ void QWoMainWindow::onFilterQuickConnectArrived(const QString &uri)
         return;
     }
     if(openType == EOT_SERIALPORT) {
-        onOpenSerialPort();
+        onOpenSerialPort(hi.host);
         return;
     }
     // If enough info is present to connect directly (like WindTerm quick address bar), connect as temp session immediately
@@ -2696,7 +2696,7 @@ QWidget *QWoMainWindow::sidePanelWidget(const QString &id)
             QObject::connect(m_quickConnectSide, SIGNAL(readyToConnect(QString,int)), this, SLOT(onSessionReadyToConnect(QString,int)));
             QObject::connect(m_quickConnectSide, SIGNAL(openLocalShellRequested()), this, SLOT(onOpenLocalSession()));
             QObject::connect(m_quickConnectSide, SIGNAL(openLocalShellWithCommandRequested(QString,QString)), this, SLOT(onOpenLocalShellProfile(QString,QString)));
-            QObject::connect(m_quickConnectSide, SIGNAL(openSerialPortRequested()), this, SLOT(onOpenSerialPort()));
+            QObject::connect(m_quickConnectSide, SIGNAL(openSerialPortRequested(QString)), this, SLOT(onOpenSerialPort(QString)));
         }
         return m_quickConnectSideHost;
     }

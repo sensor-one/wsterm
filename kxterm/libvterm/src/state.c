@@ -567,6 +567,7 @@ static void savecursor(VTermState *state, int save)
 {
   if(save) {
     state->saved.pos = state->pos;
+    state->saved.at_phantom = state->at_phantom;
     state->saved.mode.cursor_visible = state->mode.cursor_visible;
     state->saved.mode.cursor_blink   = state->mode.cursor_blink;
     state->saved.mode.cursor_shape   = state->mode.cursor_shape;
@@ -577,6 +578,15 @@ static void savecursor(VTermState *state, int save)
     VTermPos oldpos = state->pos;
 
     state->pos = state->saved.pos;
+    if(state->pos.row < 0)
+      state->pos.row = 0;
+    if(state->pos.row >= state->rows)
+      state->pos.row = state->rows - 1;
+    if(state->pos.col < 0)
+      state->pos.col = 0;
+    if(state->pos.col >= state->cols)
+      state->pos.col = state->cols - 1;
+    state->at_phantom = state->saved.at_phantom ? 1 : 0;
 
     settermprop_bool(state, VTERM_PROP_CURSORVISIBLE, state->saved.mode.cursor_visible);
     settermprop_bool(state, VTERM_PROP_CURSORBLINK,   state->saved.mode.cursor_blink);
@@ -584,7 +594,7 @@ static void savecursor(VTermState *state, int save)
 
     vterm_state_savepen(state, 0);
 
-    updatecursor(state, &oldpos, 1);
+    updatecursor(state, &oldpos, 0);
   }
 }
 
@@ -2024,13 +2034,21 @@ static int on_resize(int rows, int cols, void *user)
     UBOUND(state->scrollregion_right, state->cols);
 
   VTermStateFields fields = {
-    .pos       = state->pos,
-    .lineinfos = { [0] = state->lineinfos[0], [1] = state->lineinfos[1] },
+    .pos              = state->pos,
+    .lineinfos        = { [0] = state->lineinfos[0], [1] = state->lineinfos[1] },
+    .at_phantom       = state->at_phantom,
+    .saved_pos        = state->saved.pos,
+    .saved_at_phantom = state->saved.at_phantom,
   };
 
+  int host_resized = 0;
   if(state->callbacks && state->callbacks->resize) {
     (*state->callbacks->resize)(rows, cols, &fields, state->cbdata);
+    host_resized = 1;
     state->pos = fields.pos;
+    state->at_phantom = fields.at_phantom ? 1 : 0;
+    state->saved.pos = fields.saved_pos;
+    state->saved.at_phantom = fields.saved_at_phantom ? 1 : 0;
 
     state->lineinfos[0] = fields.lineinfos[0];
     state->lineinfos[1] = fields.lineinfos[1];
@@ -2063,7 +2081,7 @@ static int on_resize(int rows, int cols, void *user)
 
   state->lineinfo = state->lineinfos[state->mode.alt_screen ? BUFIDX_ALTSCREEN : BUFIDX_PRIMARY];
 
-  if(state->at_phantom && state->pos.col < cols-1) {
+  if(!host_resized && state->at_phantom && state->pos.col < cols-1) {
     state->at_phantom = 0;
     state->pos.col++;
   }
@@ -2077,7 +2095,16 @@ static int on_resize(int rows, int cols, void *user)
   if(state->pos.col >= cols)
     state->pos.col = cols - 1;
 
-  updatecursor(state, &oldpos, 1);
+  if(state->saved.pos.row < 0)
+    state->saved.pos.row = 0;
+  if(state->saved.pos.row >= rows)
+    state->saved.pos.row = rows - 1;
+  if(state->saved.pos.col < 0)
+    state->saved.pos.col = 0;
+  if(state->saved.pos.col >= cols)
+    state->saved.pos.col = cols - 1;
+
+  updatecursor(state, &oldpos, host_resized ? 0 : 1);
 
   return 1;
 }

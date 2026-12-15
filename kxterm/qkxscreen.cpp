@@ -178,13 +178,13 @@ void QKxScreen::resize(int row, int column)
 
     const int histCount = m_history->lineCount();
     int imgCount = m_image.length();
-    int minKeep = qBound(0, m_cursorNow.y + 1, imgCount);
+    int minKeep = qBound(0, qMax(m_cursorNow.y, m_cursorSave.y) + 1, imgCount);
     while(imgCount > minKeep && !hasVisibleContent(m_image.at(imgCount - 1))) {
         imgCount--;
     }
 
     QVector<TermLine> allLines;
-    allLines.reserve(histCount + qMax(imgCount, m_cursorNow.y + 1));
+    allLines.reserve(histCount + qMax(imgCount, qMax(m_cursorNow.y, m_cursorSave.y) + 1));
     for(int i = 0; i < histCount; ++i) {
         allLines.append(m_history->lineAt(i));
     }
@@ -197,9 +197,11 @@ void QKxScreen::resize(int row, int column)
     const bool curWrapNext = (m_cursorNow.cs == TermCursor::CS_WrapNext);
     const int saveAbsY = histCount + qMax(0, m_cursorSave.y);
     const int saveX = qMax(0, m_cursorSave.x);
+    const bool saveWrapNext = (m_cursorSave.cs == TermCursor::CS_WrapNext);
 
-    if(!allLines.isEmpty() || curAbsY > 0) {
-        while(allLines.size() <= curAbsY) {
+    const int maxCursorAbsY = qMax(curAbsY, saveAbsY);
+    if(!allLines.isEmpty() || maxCursorAbsY > 0) {
+        while(allLines.size() <= maxCursorAbsY) {
             allLines.append(TermLine());
         }
     }
@@ -213,6 +215,7 @@ void QKxScreen::resize(int row, int column)
         m_cursorNow.cs = TermCursor::CS_Normal;
         m_cursorSave.x = qBound(0, m_cursorSave.x, column - 1);
         m_cursorSave.y = qBound(0, m_cursorSave.y, row - 1);
+        m_cursorSave.cs = TermCursor::CS_Normal;
         return;
     }
 
@@ -226,6 +229,7 @@ void QKxScreen::resize(int row, int column)
 
     int newSaveAbsY = 0;
     int newSaveX = 0;
+    bool newSaveWrapNext = false;
     bool saveMapped = false;
 
     const int totalInput = allLines.size();
@@ -256,7 +260,8 @@ void QKxScreen::resize(int row, int column)
                 curLogicalIdx = baseOffset + effX;
             }
             if(q == saveAbsY) {
-                saveLogicalIdx = baseOffset + saveX;
+                int effSaveX = saveWrapNext ? qMax(plen, saveX + 1) : saveX;
+                saveLogicalIdx = baseOffset + effSaveX;
             }
 
             for(int i = 0; i < plen; ++i) {
@@ -293,6 +298,9 @@ void QKxScreen::resize(int row, int column)
         if(curLogicalIdx >= 0) {
             minLen = qMax(minLen, qMin(curLogicalIdx, logical.size()));
         }
+        if(saveLogicalIdx >= 0) {
+            minLen = qMax(minLen, qMin(saveLogicalIdx, logical.size()));
+        }
         int trimmedLen = logical.size();
         while(trimmedLen > minLen) {
             const TermChar &last = logical.at(trimmedLen - 1);
@@ -322,6 +330,7 @@ void QKxScreen::resize(int row, int column)
             if(saveLogicalIdx >= 0) {
                 newSaveAbsY = chunkAbsY;
                 newSaveX = qBound(0, saveLogicalIdx, column - 1);
+                newSaveWrapNext = false;
                 saveMapped = true;
             }
         }else{
@@ -364,6 +373,7 @@ void QKxScreen::resize(int row, int column)
                 if(saveLogicalIdx >= chunkStart && saveLogicalIdx < chunkEnd) {
                     newSaveAbsY = chunkAbsY;
                     newSaveX = saveLogicalIdx - chunkStart;
+                    newSaveWrapNext = false;
                     saveMapped = true;
                 }
             }
@@ -392,8 +402,19 @@ void QKxScreen::resize(int row, int column)
             }
             if(saveLogicalIdx >= N) {
                 int posInLast = lastLen + (saveLogicalIdx - N);
-                newSaveAbsY = lastChunkAbsY;
-                newSaveX = qBound(0, posInLast, column - 1);
+                if(posInLast < column) {
+                    newSaveAbsY = lastChunkAbsY;
+                    newSaveX = posInLast;
+                    newSaveWrapNext = false;
+                }else if(posInLast == column) {
+                    newSaveAbsY = lastChunkAbsY;
+                    newSaveX = (lastLen >= 2 && lastChunk.cs.at(lastLen - 1).count == 0) ? (lastLen - 2) : (column - 1);
+                    newSaveWrapNext = true;
+                }else{
+                    newSaveAbsY = lastChunkAbsY;
+                    newSaveX = column - 1;
+                    newSaveWrapNext = false;
+                }
                 saveMapped = true;
             }
         }
@@ -428,6 +449,7 @@ void QKxScreen::resize(int row, int column)
     m_cursorNow.x = curMapped ? qBound(0, newCurX, column - 1) : qBound(0, m_cursorNow.x, column - 1);
     m_cursorNow.cs = (curMapped && newCurWrapNext) ? TermCursor::CS_WrapNext : TermCursor::CS_Normal;
     m_cursorSave.x = saveMapped ? qBound(0, newSaveX, column - 1) : qBound(0, m_cursorSave.x, column - 1);
+    m_cursorSave.cs = (saveMapped && newSaveWrapNext) ? TermCursor::CS_WrapNext : TermCursor::CS_Normal;
 }
 
 TermLine QKxScreen::lineAt(int y) const

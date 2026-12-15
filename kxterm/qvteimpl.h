@@ -128,6 +128,7 @@ private:
     QString m_osc99PendingId;
     QString m_osc99PendingTitle;
     QString m_osc99PendingBody;
+    qint64 m_osc99PendingStartedMs;
 };
 
 #endif // QVTEIMPL_H

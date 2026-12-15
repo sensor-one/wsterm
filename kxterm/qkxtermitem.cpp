@@ -92,6 +92,8 @@ QKxTermItem::QKxTermItem(QWidget* parent)
     , m_deleteMode(EDM_AsciiDel)
     , m_logFile(nullptr)
     , m_logAnsiState(0)
+    , m_logDecoder(nullptr)
+    , m_logDecoderCodec(nullptr)
 #if !defined(Q_OS_MAC)
     , m_pasteShortcut(QKeySequence(Qt::CTRL | Qt::Key_V))
     , m_copyShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C))
@@ -258,6 +260,9 @@ QString QKxTermItem::textCodec() const
 void QKxTermItem::setTextCodec(const QString &c)
 {
     m_vte->setTextCodec(c);
+    if(m_logFile != nullptr && m_logFile->isOpen()) {
+        resetSessionLogDecoder();
+    }
 }
 
 bool QKxTermItem::inputEnable() const
@@ -713,6 +718,7 @@ void QKxTermItem::setHistoryFile(const QString &file)
     m_logFilePath = file;
     m_logAnsiState = 0;
     m_logLineBuf.clear();
+    resetSessionLogDecoder();
     QString header = QStringLiteral("============================================================\n"
                                     "Session log started: %1\n"
                                     "============================================================\n")
@@ -739,6 +745,9 @@ void QKxTermItem::stopHistoryFile()
         m_logFilePath.clear();
         m_logAnsiState = 0;
         m_logLineBuf.clear();
+        delete m_logDecoder;
+        m_logDecoder = nullptr;
+        m_logDecoderCodec = nullptr;
         emit historyFileChanged(false, oldPath);
     }
     if(m_vte && m_vte->hasHistoryFile()) {
@@ -771,13 +780,34 @@ QString QKxTermItem::historyFilePath() const
     return m_logFilePath;
 }
 
+void QKxTermItem::resetSessionLogDecoder()
+{
+    delete m_logDecoder;
+    m_logDecoder = nullptr;
+    m_logDecoderCodec = nullptr;
+    QTextCodec *codec = m_vte ? m_vte->getTextCodec() : QTextCodec::codecForName("UTF-8");
+    if(codec == nullptr) {
+        codec = QTextCodec::codecForName("UTF-8");
+    }
+    if(codec != nullptr) {
+        m_logDecoderCodec = codec;
+        m_logDecoder = codec->makeDecoder(QTextCodec::IgnoreHeader);
+    }
+}
+
 void QKxTermItem::appendSessionLogBytes(const QByteArray &data)
 {
     if(m_logFile == nullptr || !m_logFile->isOpen() || data.isEmpty()) {
         return;
     }
-    QTextCodec *codec = m_vte ? m_vte->getTextCodec() : nullptr;
-    QString text = codec ? codec->toUnicode(data) : QString::fromUtf8(data);
+    QTextCodec *codec = m_vte ? m_vte->getTextCodec() : QTextCodec::codecForName("UTF-8");
+    if(codec == nullptr) {
+        codec = QTextCodec::codecForName("UTF-8");
+    }
+    if(m_logDecoder == nullptr || m_logDecoderCodec != codec) {
+        resetSessionLogDecoder();
+    }
+    QString text = m_logDecoder ? m_logDecoder->toUnicode(data) : QString::fromUtf8(data);
     appendSessionLogText(text);
 }
 

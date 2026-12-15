@@ -29,6 +29,7 @@ class QWoSerialWidgetImpl : public QWoShowerWidget
 public:
     explicit QWoSerialWidgetImpl(const QString& target, int gid, QTabBar *tab, QWidget *parent=nullptr);
     ~QWoSerialWidgetImpl();
+    void selectSerialPort(const QString& portName);
 signals:
     void aboutToClose(QCloseEvent* event);
 protected:

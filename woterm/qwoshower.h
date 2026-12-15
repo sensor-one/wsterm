@@ -82,7 +82,7 @@ public:
 
     bool openMstsc(const QString& target);
     bool openVnc(const QString& target);
-    bool openSerialPort();
+    bool openSerialPort(const QString& portName = QString());
     void setBackgroundColor(const QColor& clr);
 
     void closeSession(int idx, bool force);
@@ -147,7 +147,7 @@ private slots:
     void onTabContextMenu(QMouseEvent *ev);
     void onOpenRemoteSession();
     void onOpenLocalSession();
-    void onOpenSerialPortSession();
+    void onOpenSerialPortSession(const QString& portName = QString());
     void onOpenQuickConnect();
 
 private:

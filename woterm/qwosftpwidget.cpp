@@ -954,7 +954,8 @@ void QWoSftpWidget::runUploadTask(const QList<QFileInfo> &lsfi)
     batch.files = validFiles;
 
     if(m_sftp == nullptr) {
-        finishUploadCheck(batch, buildCachedRemoteEntries(validFiles));
+        QKxMessageBox::warning(this, tr("Upload paused"),
+                               tr("Cannot verify existing remote files because the SFTP session is not connected. Upload cancelled to prevent accidental overwrite."));
         return;
     }
 
@@ -2221,30 +2222,41 @@ void QWoSftpWidget::onCommandFinish(int t, const QVariantMap& userData)
         PendingUploadBatch batch = m_pendingUploads.take(checkId);
         if(reason == "fatal") {
             release();
+            QKxMessageBox::warning(this, tr("Upload paused"),
+                                   tr("Failed to check existing remote files because the SFTP connection was lost. Upload cancelled to prevent accidental overwrite."));
             return;
         }
         if(reason == "abort") {
             return;
         }
-        QHash<QString, SftpRemoteEntry> remoteEntries;
-        if(reason == "ok") {
-            const QVariantMap existingMap = userData.value("existingFiles").toMap();
-            for(auto it = existingMap.constBegin(); it != existingMap.constEnd(); ++it) {
-                const QVariantMap info = it.value().toMap();
-                const QString typeStr = info.value("type").toString();
-                SftpRemoteEntry entry;
-                entry.exists = true;
-                entry.isDir = (typeStr == QStringLiteral("d"));
-                entry.isLink = (typeStr == QStringLiteral("l"));
-                entry.size = info.value("size").toLongLong();
-                const qint64 mtime = info.value("mtime").toLongLong();
-                if(mtime > 0) {
-                    entry.modified = QDateTime::fromSecsSinceEpoch(mtime);
-                }
-                remoteEntries.insert(it.key(), entry);
+        if(reason != "ok") {
+            const QString errStr = userData.value("errorString").toString();
+            const QString failedFile = userData.value("failedFile").toString();
+            QString msg = tr("Failed to verify whether target files already exist on the server. Upload was paused to avoid silent overwrite.");
+            if(!failedFile.isEmpty()) {
+                msg += QStringLiteral("\n") + tr("File: %1").arg(failedFile);
             }
-        }else{
-            remoteEntries = buildCachedRemoteEntries(batch.files);
+            if(!errStr.isEmpty()) {
+                msg += QStringLiteral("\n") + tr("Reason: %1").arg(errStr);
+            }
+            QKxMessageBox::warning(this, tr("Upload paused"), msg);
+            return;
+        }
+        QHash<QString, SftpRemoteEntry> remoteEntries;
+        const QVariantMap existingMap = userData.value("existingFiles").toMap();
+        for(auto it = existingMap.constBegin(); it != existingMap.constEnd(); ++it) {
+            const QVariantMap info = it.value().toMap();
+            const QString typeStr = info.value("type").toString();
+            SftpRemoteEntry entry;
+            entry.exists = true;
+            entry.isDir = (typeStr == QStringLiteral("d"));
+            entry.isLink = (typeStr == QStringLiteral("l"));
+            entry.size = info.value("size").toLongLong();
+            const qint64 mtime = info.value("mtime").toLongLong();
+            if(mtime > 0) {
+                entry.modified = QDateTime::fromSecsSinceEpoch(mtime);
+            }
+            remoteEntries.insert(it.key(), entry);
         }
         finishUploadCheck(batch, remoteEntries);
         return;

@@ -374,6 +374,34 @@ void QWoSerialInput::onSerialPortRefresh()
     }
 }
 
+void QWoSerialInput::selectPort(const QString &portName)
+{
+    const QString target = portName.trimmed();
+    if(target.isEmpty()) {
+        return;
+    }
+    onSerialPortRefresh();
+    QStringListModel *model = qobject_cast<QStringListModel*>(ui->comx->model());
+    if(model == nullptr) {
+        return;
+    }
+    QStringList items = model->stringList();
+    int matchIdx = -1;
+    for(int i = 0; i < items.size(); ++i) {
+        if(items.at(i).compare(target, Qt::CaseInsensitive) == 0) {
+            matchIdx = i;
+            break;
+        }
+    }
+    if(matchIdx < 0) {
+        items.append(target);
+        model->setStringList(items);
+        matchIdx = items.size() - 1;
+    }
+    ui->comx->setCurrentIndex(matchIdx);
+    onSerialPortCurrentTextChanged(ui->comx->currentText());
+}
+
 void QWoSerialInput::onServerTcpReadyRead()
 {
     QTcpSocket *sock = qobject_cast<QTcpSocket*>(sender());

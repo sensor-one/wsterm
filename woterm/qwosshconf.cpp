@@ -172,17 +172,28 @@ static bool ensureServersSchema(SQLite::Database& db) {
         {"stopBits",    "ALTER TABLE servers ADD COLUMN stopBits VARCHAR(100) DEFAULT ''"},
         {"flowControl", "ALTER TABLE servers ADD COLUMN flowControl VARCHAR(100) DEFAULT ''"},
     };
-    bool addedGroupName = false;
+    bool needMigrate = false;
     for(size_t i = 0; i < sizeof(required) / sizeof(required[0]); ++i) {
         if(!cols.contains(QString::fromLatin1(required[i].name))) {
-            db.exec(required[i].ddl);
-            if(QString::fromLatin1(required[i].name) == QLatin1String("groupName")) {
-                addedGroupName = true;
-            }
+            needMigrate = true;
+            break;
         }
     }
-    if(addedGroupName && cols.contains(QStringLiteral("path"))) {
-        db.exec("UPDATE servers SET groupName=CASE WHEN path IS NOT NULL AND path!='' THEN path ELSE 'Default' END WHERE groupName IS NULL OR groupName=''");
+    if(needMigrate) {
+        SQLite::Transaction txn(db);
+        bool addedGroupName = false;
+        for(size_t i = 0; i < sizeof(required) / sizeof(required[0]); ++i) {
+            if(!cols.contains(QString::fromLatin1(required[i].name))) {
+                db.exec(required[i].ddl);
+                if(QString::fromLatin1(required[i].name) == QLatin1String("groupName")) {
+                    addedGroupName = true;
+                }
+            }
+        }
+        if(addedGroupName && cols.contains(QStringLiteral("path"))) {
+            db.exec("UPDATE servers SET groupName=CASE WHEN path IS NOT NULL AND path!='' THEN path ELSE 'Default' END");
+        }
+        txn.commit();
     }
     return true;
 }
@@ -1110,16 +1121,22 @@ bool QWoSshConf::append(const HostInfo &hi)
     if(m_hosts.contains(hi.name)) {
         return false;
     }
+    if(!save(hi)) {
+        return false;
+    }
     m_hosts.insert(hi.name, hi);
     resetLater();
-    return save(hi);
+    return true;
 }
 
 bool QWoSshConf::modifyOrAppend(const HostInfo &hi)
 {
+    if(!save(hi)) {
+        return false;
+    }
     m_hosts.insert(hi.name, hi);
     resetLater();
-    return save(hi);
+    return true;
 }
 
 void QWoSshConf::removeProperties(EHostType type)

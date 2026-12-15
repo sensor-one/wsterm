@@ -313,6 +313,9 @@ typedef struct {
 typedef struct {
   VTermPos pos;                /* current cursor position */
   VTermLineInfo *lineinfos[2]; /* [1] may be NULL */
+  int at_phantom;              /* FOSTerm patch: deferred wraparound state */
+  VTermPos saved_pos;          /* FOSTerm patch: saved cursor position */
+  int saved_at_phantom;        /* FOSTerm patch: saved deferred wraparound state */
 } VTermStateFields;
 
 typedef struct {
