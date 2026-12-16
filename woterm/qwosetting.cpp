@@ -21,6 +21,8 @@
 #include <QTranslator>
 #include <QLocale>
 #include <QFileInfo>
+#include <QFile>
+#include <QPixmap>
 
 #include "qwoutils.h"
 
@@ -913,6 +915,68 @@ QString QWoSetting::appIconResourcePath(const QString &style)
         return QStringLiteral(":/woterm/resource/images/appicon_warp.png");
     }
     return QStringLiteral(":/woterm/resource/images/woterm.png");
+}
+
+QString QWoSetting::appIconIcoResourcePath(const QString &style)
+{
+    const QString key = style.trimmed().isEmpty() ? appIconStyle() : style.trimmed();
+    if(key == QLatin1String("eclipse")) {
+        return QStringLiteral(":/woterm/resource/images/appicon_eclipse.ico");
+    }
+    if(key == QLatin1String("warp")) {
+        return QStringLiteral(":/woterm/resource/images/appicon_warp.ico");
+    }
+    return QStringLiteral(":/woterm/resource/woterm.ico");
+}
+
+QString QWoSetting::ensureAppIconIcoFile(const QString &style)
+{
+    QString key = style.trimmed().isEmpty() ? appIconStyle() : style.trimmed();
+    if(key != QLatin1String("eclipse") && key != QLatin1String("warp")) {
+        key = QStringLiteral("default");
+    }
+    const QString resPath = appIconIcoResourcePath(key);
+    QFile res(resPath);
+    if(!res.open(QIODevice::ReadOnly)) {
+        return QString();
+    }
+    const QByteArray bytes = res.readAll();
+    res.close();
+    if(bytes.isEmpty()) {
+        return QString();
+    }
+
+    const QString dirPath = QDir::cleanPath(applicationDataPath() + QStringLiteral("/icons"));
+    QDir dir;
+    if(!dir.exists(dirPath)) {
+        dir.mkpath(dirPath);
+    }
+    const QString dstPath = QDir::cleanPath(dirPath + QStringLiteral("/appicon_") + key + QStringLiteral(".ico"));
+    QFileInfo fi(dstPath);
+    if(!fi.exists() || fi.size() != bytes.size()) {
+        QFile out(dstPath);
+        if(out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            out.write(bytes);
+            out.close();
+        }
+    }
+    return QFile::exists(dstPath) ? QDir::toNativeSeparators(dstPath) : QString();
+}
+
+QIcon QWoSetting::appWindowIcon(const QString &style)
+{
+    const QString pngPath = appIconResourcePath(style);
+    QPixmap base(pngPath);
+    if(base.isNull()) {
+        return QIcon(pngPath);
+    }
+    QIcon icon;
+    static const int kSizes[] = {16, 24, 32, 48, 64, 128, 256};
+    for(int i = 0; i < static_cast<int>(sizeof(kSizes) / sizeof(kSizes[0])); ++i) {
+        const int sz = kSizes[i];
+        icon.addPixmap(base.scaled(sz, sz, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    }
+    return icon;
 }
 
 bool QWoSetting::outputHighlightEnabled()

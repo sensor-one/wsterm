@@ -228,6 +228,7 @@ private:
     void applyCustomShortcuts();
     void applyGlobalInputPreferences();
     void applyThemeWindowSurface();
+    void applyWindowsAppIcon(bool force = false);
     void initFlexibleSidebars();
     void updateSidebarChromeLabels();
     void updateSftpPanelActiveState();
@@ -350,5 +351,8 @@ private:
     void *m_winBgBrush;
     QColor m_winBgBrushColor;
     int m_lastDwmDarkMode;
+    void *m_winBigIcon;
+    void *m_winSmallIcon;
+    QString m_lastWinIconStyle;
 #endif
 };

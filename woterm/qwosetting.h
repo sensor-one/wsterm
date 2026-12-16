@@ -15,6 +15,7 @@
 #include "qkxsetting.h"
 
 #include <QVariant>
+#include <QIcon>
 #include <QKeySequence>
 #include <QDate>
 
@@ -190,6 +191,9 @@ public:
     static QString appIconStyle();
     static void setAppIconStyle(const QString& style);
     static QString appIconResourcePath(const QString& style = QString());
+    static QString appIconIcoResourcePath(const QString& style = QString());
+    static QString ensureAppIconIcoFile(const QString& style = QString());
+    static QIcon appWindowIcon(const QString& style = QString());
     static bool outputHighlightEnabled();
     static void setOutputHighlightEnabled(bool on);
     static QStringList windTermSidePanels(bool rightSide);

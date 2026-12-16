@@ -47,7 +47,7 @@ QWoApplication::QWoApplication(int &argc, char **argv)
     : QApplication(argc, argv)
 {
     QKxVer::installQSettingCipher();
-    setWindowIcon(QIcon(QWoSetting::appIconResourcePath()));
+    setWindowIcon(QWoSetting::appWindowIcon());
     QString path = applicationDirPath();
     addLibraryPath(path);
     QString libPath = QDir::cleanPath(path + "/../lib");

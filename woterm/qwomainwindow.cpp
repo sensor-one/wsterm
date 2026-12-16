@@ -121,7 +121,11 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <Windows.h>
+#include <ObjBase.h>
+#include <Propsys.h>
 #include <QLibrary>
+#include <cstring>
+#include <string>
 #endif
 
 namespace {
@@ -436,6 +440,8 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
 #ifdef Q_OS_WIN
     , m_winBgBrush(nullptr)
     , m_lastDwmDarkMode(-1)
+    , m_winBigIcon(nullptr)
+    , m_winSmallIcon(nullptr)
 #endif
 {
     ui->setupUi(this);
@@ -443,7 +449,7 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     setAttribute(Qt::WA_DeleteOnClose);
     setDockOptions(QMainWindow::AnimatedDocks | QMainWindow::AllowTabbedDocks | QMainWindow::AllowNestedDocks);
 
-    setWindowIcon(QIcon(QWoSetting::appIconResourcePath()));
+    setWindowIcon(QWoSetting::appWindowIcon());
     setWindowTitle(tr("FOSTerm"));
 
     initMenuBar();
@@ -665,6 +671,14 @@ QWoMainWindow::~QWoMainWindow()
         ::DeleteObject(reinterpret_cast<HBRUSH>(m_winBgBrush));
         m_winBgBrush = nullptr;
     }
+    if(m_winBigIcon != nullptr) {
+        ::DestroyIcon(reinterpret_cast<HICON>(m_winBigIcon));
+        m_winBigIcon = nullptr;
+    }
+    if(m_winSmallIcon != nullptr) {
+        ::DestroyIcon(reinterpret_cast<HICON>(m_winSmallIcon));
+        m_winSmallIcon = nullptr;
+    }
 #endif
     delete ui;
     if(m_dlgTunnel) {
@@ -755,6 +769,107 @@ void QWoMainWindow::showEvent(QShowEvent *event)
 {
     QMainWindow::showEvent(event);
     applyThemeWindowSurface();
+    applyWindowsAppIcon();
+}
+
+void QWoMainWindow::applyWindowsAppIcon(bool force)
+{
+#ifdef Q_OS_WIN
+    if(!testAttribute(Qt::WA_WState_Created)) {
+        return;
+    }
+    QString styleKey = QWoSetting::appIconStyle().trimmed();
+    if(styleKey != QLatin1String("eclipse") && styleKey != QLatin1String("warp")) {
+        styleKey = QStringLiteral("default");
+    }
+    if(!force && m_lastWinIconStyle == styleKey) {
+        return;
+    }
+
+    HWND hwnd = reinterpret_cast<HWND>(winId());
+    if(hwnd == nullptr) {
+        return;
+    }
+
+    const QString icoPath = QWoSetting::ensureAppIconIcoFile(styleKey);
+    if(icoPath.isEmpty()) {
+        return;
+    }
+
+    const std::wstring icoW = icoPath.toStdWString();
+    const int bigCx = ::GetSystemMetrics(SM_CXICON);
+    const int bigCy = ::GetSystemMetrics(SM_CYICON);
+    const int smCx = ::GetSystemMetrics(SM_CXSMICON);
+    const int smCy = ::GetSystemMetrics(SM_CYSMICON);
+
+    HICON newBig = reinterpret_cast<HICON>(
+        ::LoadImageW(nullptr, icoW.c_str(), IMAGE_ICON, bigCx > 0 ? bigCx : 32, bigCy > 0 ? bigCy : 32, LR_LOADFROMFILE));
+    HICON newSmall = reinterpret_cast<HICON>(
+        ::LoadImageW(nullptr, icoW.c_str(), IMAGE_ICON, smCx > 0 ? smCx : 16, smCy > 0 ? smCy : 16, LR_LOADFROMFILE));
+
+    if(newBig != nullptr) {
+        ::SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(newBig));
+        if(m_winBigIcon != nullptr) {
+            ::DestroyIcon(reinterpret_cast<HICON>(m_winBigIcon));
+        }
+        m_winBigIcon = reinterpret_cast<void*>(newBig);
+    }
+    if(newSmall != nullptr) {
+        ::SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(newSmall));
+        if(m_winSmallIcon != nullptr) {
+            ::DestroyIcon(reinterpret_cast<HICON>(m_winSmallIcon));
+        }
+        m_winSmallIcon = reinterpret_cast<void*>(newSmall);
+    }
+
+    // Update Windows Shell taskbar properties so Win10/11 taskbar renders the selected .ico immediately
+    QLibrary shell32(QStringLiteral("shell32"));
+    typedef HRESULT (WINAPI *SHGetPropertyStoreForWindowFn)(HWND, REFIID, void**);
+    SHGetPropertyStoreForWindowFn getPropStore =
+        reinterpret_cast<SHGetPropertyStoreForWindowFn>(shell32.resolve("SHGetPropertyStoreForWindow"));
+    if(getPropStore != nullptr) {
+        static const GUID kIidPropertyStore = {
+            0x886d8eeb, 0x8cf2, 0x4446, { 0x8d, 0x02, 0xcd, 0xba, 0x1d, 0xbd, 0xcf, 0x99 }
+        };
+        IPropertyStore *store = nullptr;
+        if(SUCCEEDED(getPropStore(hwnd, kIidPropertyStore, reinterpret_cast<void**>(&store))) && store != nullptr) {
+            static const GUID kFmtAppUserModel = {
+                0x9F4C2855, 0x9F79, 0x4B39, { 0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3 }
+            };
+            const PROPERTYKEY kPkeyRelaunchCmd     = { kFmtAppUserModel, 2 };
+            const PROPERTYKEY kPkeyRelaunchIcon    = { kFmtAppUserModel, 3 };
+            const PROPERTYKEY kPkeyRelaunchDisplay = { kFmtAppUserModel, 4 };
+            const PROPERTYKEY kPkeyAppUserModelId  = { kFmtAppUserModel, 5 };
+
+            auto setPropString = [](IPropertyStore *s, const PROPERTYKEY &pk, const QString &val) {
+                PROPVARIANT pv;
+                PropVariantInit(&pv);
+                const std::wstring w = val.toStdWString();
+                const size_t bytes = (w.size() + 1) * sizeof(wchar_t);
+                wchar_t *buf = static_cast<wchar_t*>(::CoTaskMemAlloc(bytes));
+                if(buf != nullptr) {
+                    std::memcpy(buf, w.c_str(), bytes);
+                    pv.vt = VT_LPWSTR;
+                    pv.pwszVal = buf;
+                    s->SetValue(pk, pv);
+                    ::CoTaskMemFree(buf);
+                }
+            };
+
+            const QString exePath = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+            setPropString(store, kPkeyAppUserModelId, QStringLiteral("FOSTerm.App.") + styleKey);
+            setPropString(store, kPkeyRelaunchIcon, icoPath + QStringLiteral(",0"));
+            setPropString(store, kPkeyRelaunchDisplay, QStringLiteral("FOSTerm"));
+            setPropString(store, kPkeyRelaunchCmd, QStringLiteral("\"") + exePath + QStringLiteral("\""));
+            store->Commit();
+            store->Release();
+        }
+    }
+
+    m_lastWinIconStyle = styleKey;
+#else
+    Q_UNUSED(force);
+#endif
 }
 
 void QWoMainWindow::changeEvent(QEvent *event)
@@ -3190,12 +3305,13 @@ void QWoMainWindow::initTabShortcuts()
 
 void QWoMainWindow::applyGlobalInputPreferences()
 {
-    const QIcon appIcon(QWoSetting::appIconResourcePath());
+    const QIcon appIcon = QWoSetting::appWindowIcon();
     QApplication::setWindowIcon(appIcon);
     setWindowIcon(appIcon);
     if(m_notifyTrayIcon) {
         m_notifyTrayIcon->setIcon(appIcon);
     }
+    applyWindowsAppIcon(true);
     m_tabHoverSwitchDelayMs = QWoSetting::tabHoverSwitchDelayMs();
     if(m_tabHoverSwitchDelayMs <= 0) {
         cancelTabHoverSwitch();

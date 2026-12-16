@@ -27,9 +27,12 @@
         <file>qml/MoAboutView.qml</file>
         <file>qml/MoLanguageView.qml</file>
         <file>qml/MoSystemInformation.qml</file>
+        <file>resource/woterm.ico</file>
         <file>resource/images/woterm.png</file>
         <file>resource/images/appicon_eclipse.png</file>
+        <file>resource/images/appicon_eclipse.ico</file>
         <file>resource/images/appicon_warp.png</file>
+        <file>resource/images/appicon_warp.ico</file>
         <file>resource/images/woterm2.png</file>
         <file>resource/images/woterm3.png</file>
         <file>resource/images/woterm4.png</file>
