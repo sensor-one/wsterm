@@ -14,6 +14,7 @@
 
 #include "qwosetting.h"
 #include "qwotheme.h"
+#include "qwocommandhistory.h"
 #include "qwosessionttyproperty.h"
 #include "qwoquickcommandbar.h"
 #include "qwomainwindow.h"
@@ -218,6 +219,25 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
             tr("Automatically colorizes plain uncolored terminal output (dates, times, IP/MAC addresses, URLs, paths, ERROR/WARN/OK keywords) while leaving server ANSI colors and full-screen TUI apps untouched. Takes effect immediately."));
         m_chkOutputHighlight->setChecked(QWoSetting::outputHighlightEnabled());
         tdLay->addWidget(m_chkOutputHighlight);
+
+        QHBoxLayout *acRow = new QHBoxLayout();
+        acRow->setSpacing(8);
+        m_chkAutoComplete = new QCheckBox(
+            tr("Enable terminal command auto-completion popup (Tab to complete, Enter to run)"),
+            grpTermDisplay);
+        m_chkAutoComplete->setToolTip(
+            tr("Learns frequently executed shell commands and shows a cursor-following suggestion popup as you type (skips passwords and full-screen TUI apps). Takes effect immediately."));
+        m_chkAutoComplete->setChecked(QWoSetting::termAutoCompleteEnabled());
+        acRow->addWidget(m_chkAutoComplete, 1);
+        QPushButton *btnClearAcHist = new QPushButton(tr("Clear History"), grpTermDisplay);
+        btnClearAcHist->setToolTip(tr("Clear all learned terminal command history used by auto-completion"));
+        QObject::connect(btnClearAcHist, &QPushButton::clicked, this, [this]() {
+            QWoCommandHistory::instance()->clear();
+            QKxMessageBox::information(this, tr("Information"), tr("Learned command history has been cleared."));
+        });
+        acRow->addWidget(btnClearAcHist);
+        tdLay->addLayout(acRow);
+
         lay->addWidget(grpTermDisplay);
 
         QGroupBox *grpSftpOpt = new QGroupBox(tr("SFTP Side Panel"), tabGeneral);
@@ -541,6 +561,9 @@ void QWoSystemOptionDialog::onButtonSaveClicked()
 {
     if(m_chkOutputHighlight) {
         QWoSetting::setOutputHighlightEnabled(m_chkOutputHighlight->isChecked());
+    }
+    if(m_chkAutoComplete) {
+        QWoSetting::setTermAutoCompleteEnabled(m_chkAutoComplete->isChecked());
     }
     if(m_radRightClickPaste) {
         QWoSetting::setRightClickDirectPaste(m_radRightClickPaste->isChecked());

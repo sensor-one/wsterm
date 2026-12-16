@@ -1633,6 +1633,91 @@ QString QKxTermItem::currentCursorLineText() const
     return out.trimmed();
 }
 
+bool QKxTermItem::currentCursorLineParts(QString *beforeCursor, QString *afterCursor) const
+{
+    if(beforeCursor) {
+        beforeCursor->clear();
+    }
+    if(afterCursor) {
+        afterCursor->clear();
+    }
+    if(!m_vte || m_vte->isAltScreen()) {
+        return false;
+    }
+    QKxScreen *scr = m_vte->screen();
+    if(!scr) {
+        return false;
+    }
+    const TermCursor cur = scr->cursor();
+    if(cur.y < 0 || cur.y >= scr->rows() || cur.x < 0) {
+        return false;
+    }
+    const int histOffset = scr->history() ? scr->history()->lineCount() : 0;
+    const int totalRows = histOffset + scr->rows();
+    const int curAbsRow = histOffset + cur.y;
+
+    int startAbsRow = curAbsRow;
+    while(startAbsRow > histOffset) {
+        const TermLine tl = scr->lineAt(startAbsRow);
+        if(!tl.cs.isEmpty() && tl.cs.at(0).wrap) {
+            startAbsRow--;
+        }else{
+            break;
+        }
+    }
+
+    int endAbsRow = curAbsRow;
+    while(endAbsRow + 1 < totalRows) {
+        const TermLine nextTl = scr->lineAt(endAbsRow + 1);
+        if(!nextTl.cs.isEmpty() && nextTl.cs.at(0).wrap) {
+            endAbsRow++;
+        }else{
+            break;
+        }
+    }
+
+    QString before;
+    QString after;
+    for(int r = startAbsRow; r <= endAbsRow; ++r) {
+        const TermLine tl = scr->lineAt(r);
+        for(int i = 0; i < tl.cs.size(); ++i) {
+            const TermChar &tc = tl.cs.at(i);
+            if(tc.count > 0 && tc.c != 0) {
+                if(r < curAbsRow || (r == curAbsRow && i < cur.x)) {
+                    tc.appendTo(before);
+                }else{
+                    tc.appendTo(after);
+                }
+            }
+        }
+    }
+    if(beforeCursor) {
+        *beforeCursor = before;
+    }
+    if(afterCursor) {
+        *afterCursor = after;
+    }
+    return true;
+}
+
+QRect QKxTermItem::cursorViewportRect() const
+{
+    if(!m_view || !m_vte || m_vte->isAltScreen()) {
+        return QRect();
+    }
+    const QPoint pt = m_view->cursorToScreenPosition();
+    const int rowH = qMax(1, m_fontHeight + m_spaceLine + m_lineWidth);
+    const int colW = qMax(1, m_fontWidth);
+    if(pt.x() < 0 || pt.y() < 0) {
+        return QRect();
+    }
+    const QRect rc(pt.x() * colW, pt.y() * rowH, colW, rowH);
+    if(!rect().intersects(rc)) {
+        return QRect();
+    }
+    return rc;
+}
+
 QStringList QKxTermItem::recentPrimaryLines(int maxLogicalLines) const
 {
     QStringList result;

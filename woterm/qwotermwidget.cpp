@@ -22,6 +22,9 @@
 #include "qwoloadingwidget.h"
 #include "qwofloatwindow.h"
 #include "qwomainwindow.h"
+#include "qwocommanddispatch.h"
+#include "qwocommandhistory.h"
+#include "qwotermautocompletepopup.h"
 #include "qwoshowerwidget.h"
 #include "qwoshower.h"
 #include "qkxmessagebox.h"
@@ -43,6 +46,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QDateTime>
+#include <QKeyEvent>
 #include <QDir>
 #include <QFile>
 #include <QFontDatabase>
@@ -59,6 +63,8 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
     , m_bexit(false)
     , m_rkeyMode(ERKM_NotDefined)
     , m_selectCopy(true)
+    , m_acEnabled(QWoSetting::termAutoCompleteEnabled())
+    , m_acPendingProbe(false)
     , m_ttype(ttype)
 {
     static int idx = 0;
@@ -96,8 +102,15 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
             mw->handleTerminalNotification(findTermImpl(), title, body);
         }
     });
+    m_acTimer = new QTimer(this);
+    m_acTimer->setSingleShot(true);
+    QObject::connect(m_acTimer, SIGNAL(timeout()), this, SLOT(onAutoCompleteTimeout()));
+
     QObject::connect((QKxTermItem*)m_term, &QKxTermItem::outputArrived, this, [=]() {
         notifyOutputActivity();
+        if(m_acPendingProbe && m_acTimer) {
+            m_acTimer->start(25);
+        }
     });
 }
 
@@ -227,6 +240,10 @@ void QWoTermWidget::applyGlobalInputPreferences()
 {
     m_rkeyMode = QWoSetting::rightClickDirectPaste() ? ERKM_DirectPaste : ERKM_NotDefined;
     m_selectCopy = QWoSetting::autoCopyOnSelect();
+    m_acEnabled = QWoSetting::termAutoCompleteEnabled();
+    if(!m_acEnabled) {
+        hideAutoCompletePopup();
+    }
     if(m_term) {
         m_term->setPasteShortcut(QWoSetting::customShortcut("termPaste"));
         m_term->setCopyShortcut(QWoSetting::customShortcut("termCopy"));
@@ -488,9 +505,10 @@ void QWoTermWidget::closeEvent(QCloseEvent *event)
 }
 
 void QWoTermWidget::resizeEvent(QResizeEvent *event)
-{    
+{
     QKxTermWidget::resizeEvent(event);
     m_loading->setGeometry(0, 0, width(), height());
+    hideAutoCompletePopup();
 }
 
 bool QWoTermWidget::event(QEvent *ev)
@@ -910,10 +928,176 @@ bool QWoTermWidget::handleRightClickAction(QContextMenuEvent *ev)
     return copyWhenOverSelectionText(ev->pos(), m_rkeyMode == ERKM_CopyPaste);
 }
 
+void QWoTermWidget::captureCurrentCommandLine()
+{
+    if(m_term == nullptr || m_term->isAltScreen() || m_term->readOnly()) {
+        return;
+    }
+    const EConnectionState st = connectionState();
+    if(st == ECS_Disconnected || st == ECS_Connecting) {
+        return;
+    }
+    const QString line = m_term->currentCursorLineText();
+    bool hasLeadingSpace = false;
+    const QString cmd = WoCommandHistoryUtil::extractTypedCommand(line, &hasLeadingSpace);
+    if(!hasLeadingSpace && !cmd.trimmed().isEmpty()) {
+        QWoCommandHistory::instance()->recordCommand(cmd, m_target);
+    }
+}
+
+void QWoTermWidget::hideAutoCompletePopup()
+{
+    m_acPendingProbe = false;
+    if(m_acTimer && m_acTimer->isActive()) {
+        m_acTimer->stop();
+    }
+    if(m_acPopup && m_acPopup->isVisible()) {
+        m_acPopup->hide();
+    }
+}
+
+void QWoTermWidget::onAutoCompleteTimeout()
+{
+    m_acPendingProbe = false;
+    if(!m_acEnabled || m_term == nullptr || !m_term->hasFocus()
+       || m_term->isAltScreen() || m_term->readOnly()) {
+        hideAutoCompletePopup();
+        return;
+    }
+    const EConnectionState st = connectionState();
+    if(st == ECS_Disconnected || st == ECS_Connecting) {
+        hideAutoCompletePopup();
+        return;
+    }
+    QString beforeCursor;
+    QString afterCursor;
+    if(!m_term->currentCursorLineParts(&beforeCursor, &afterCursor)) {
+        hideAutoCompletePopup();
+        return;
+    }
+    if(!afterCursor.trimmed().isEmpty()) {
+        hideAutoCompletePopup();
+        return;
+    }
+    bool hasLeadingSpace = false;
+    const QString typed = WoCommandHistoryUtil::extractTypedCommand(beforeCursor, &hasLeadingSpace);
+    if(hasLeadingSpace || typed.size() < 2) {
+        hideAutoCompletePopup();
+        return;
+    }
+    const QList<WoCommandSuggestion> items = QWoCommandHistory::instance()->suggest(typed, m_target, 8);
+    if(items.isEmpty()) {
+        hideAutoCompletePopup();
+        return;
+    }
+    const QRect curLocal = m_term->cursorViewportRect();
+    if(!curLocal.isValid()) {
+        hideAutoCompletePopup();
+        return;
+    }
+    if(m_acPopup == nullptr) {
+        m_acPopup = new QWoTermAutoCompletePopup(this);
+        QObject::connect(m_acPopup, &QWoTermAutoCompletePopup::suggestionAccepted,
+                         this, &QWoTermWidget::onAutoCompleteAccepted);
+    }
+    const QRect anchorGlobal(m_term->mapToGlobal(curLocal.topLeft()), curLocal.size());
+    m_acPopup->showSuggestions(items, typed, anchorGlobal);
+}
+
+void QWoTermWidget::onAutoCompleteAccepted(const QString &command, bool execute)
+{
+    if(command.isEmpty() || m_term == nullptr || m_term->isAltScreen() || m_term->readOnly()) {
+        hideAutoCompletePopup();
+        return;
+    }
+    QString livePrefix = m_acPopup ? m_acPopup->typedPrefix() : QString();
+    QString beforeCursor;
+    QString afterCursor;
+    if(m_term->currentCursorLineParts(&beforeCursor, &afterCursor) && afterCursor.trimmed().isEmpty()) {
+        bool hasLead = false;
+        const QString extracted = WoCommandHistoryUtil::extractTypedCommand(beforeCursor, &hasLead);
+        if(!hasLead && !extracted.isEmpty() && command.startsWith(extracted, Qt::CaseSensitive)) {
+            livePrefix = extracted;
+        }
+    }
+    hideAutoCompletePopup();
+
+    if(!command.startsWith(livePrefix, Qt::CaseSensitive)) {
+        return;
+    }
+    QString payload = command.mid(livePrefix.size());
+    if(execute) {
+        payload.append(QLatin1Char('\r'));
+        QWoCommandHistory::instance()->recordCommand(command, m_target);
+    }
+    if(!payload.isEmpty()) {
+        const QByteArray encoded = WoCommandDispatch::encodeForCodec(payload, currentTextCodec());
+        if(!encoded.isEmpty()) {
+            sendInput(encoded);
+        }
+    }
+    if(m_term) {
+        m_term->setFocus();
+    }
+}
+
 bool QWoTermWidget::eventFilter(QObject *obj, QEvent *ev)
 {
     QEvent::Type type = ev->type();
-    if(type == QEvent::FocusIn) {
+    if(type == QEvent::KeyPress && obj == m_term) {
+        QKeyEvent *ke = static_cast<QKeyEvent*>(ev);
+        const int key = ke->key();
+        const Qt::KeyboardModifiers mods = ke->modifiers()
+            & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+        const bool popupVis = (m_acPopup != nullptr && m_acPopup->isVisible());
+
+        if(popupVis) {
+            if(key == Qt::Key_Up && mods == Qt::NoModifier) {
+                m_acPopup->moveSelection(-1);
+                return true;
+            }
+            if(key == Qt::Key_Down && mods == Qt::NoModifier) {
+                m_acPopup->moveSelection(1);
+                return true;
+            }
+            if(key == Qt::Key_Escape && mods == Qt::NoModifier) {
+                hideAutoCompletePopup();
+                return true;
+            }
+            if(key == Qt::Key_Tab && mods == Qt::NoModifier) {
+                onAutoCompleteAccepted(m_acPopup->currentCommand(), false);
+                return true;
+            }
+            if((key == Qt::Key_Return || key == Qt::Key_Enter) && mods == Qt::NoModifier) {
+                onAutoCompleteAccepted(m_acPopup->currentCommand(), true);
+                return true;
+            }
+            if(key == Qt::Key_Left || key == Qt::Key_Right || key == Qt::Key_Home
+               || key == Qt::Key_End || key == Qt::Key_PageUp || key == Qt::Key_PageDown
+               || (mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) != Qt::NoModifier) {
+                hideAutoCompletePopup();
+            }
+        }else{
+            if((key == Qt::Key_Return || key == Qt::Key_Enter) && mods == Qt::NoModifier) {
+                captureCurrentCommandLine();
+            }
+        }
+
+        if(m_acEnabled && !m_term->isAltScreen() && !m_term->readOnly()) {
+            const bool isPlainPrintable =
+                ((mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) == Qt::NoModifier)
+                && !ke->text().isEmpty()
+                && ke->text().at(0).unicode() >= 0x20;
+            if(key == Qt::Key_Backspace || isPlainPrintable) {
+                m_acPendingProbe = true;
+                if(m_acTimer) {
+                    m_acTimer->start(75);
+                }
+            }else if(key == Qt::Key_Return || key == Qt::Key_Enter) {
+                hideAutoCompletePopup();
+            }
+        }
+    }else if(type == QEvent::FocusIn) {
         if(obj == m_term) {
             m_gsTermWidget = this;
             if(m_implementWidget) {
@@ -922,6 +1106,11 @@ bool QWoTermWidget::eventFilter(QObject *obj, QEvent *ev)
             if(QWoMainWindow *mw = QWoMainWindow::instance()) {
                 mw->onActiveTermFocusChanged();
             }
+        }
+    }else if(type == QEvent::FocusOut || type == QEvent::Hide
+             || type == QEvent::Wheel || type == QEvent::MouseButtonPress) {
+        if(obj == m_term) {
+            hideAutoCompletePopup();
         }
     }else if(type == QEvent::MouseButtonRelease) {
         if(obj == m_term && m_selectCopy) {

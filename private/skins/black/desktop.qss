@@ -1229,3 +1229,40 @@ QPlainTextEdit#commandInputEditor[broadcastMode="all"] {
     border: 1px solid #d29922;
     background-color: #241f16;
 }
+
+/* ===== Terminal Command Auto-Completion Popup ===== */
+QFrame#termAutoCompletePopup {
+    background-color: #252526;
+    border: 1px solid #454545;
+    border-radius: 5px;
+}
+
+QListWidget#termAutoCompleteList {
+    background-color: #252526;
+    color: #d4d4d4;
+    border: 0px;
+    outline: 0;
+    padding: 2px 0px;
+}
+
+QListWidget#termAutoCompleteList::item {
+    border: 0px;
+    padding: 0px;
+}
+
+QListWidget#termAutoCompleteList::item:hover {
+    background-color: #2a2d2e;
+}
+
+QListWidget#termAutoCompleteList::item:selected {
+    background-color: #094771;
+    color: #ffffff;
+}
+
+QLabel#termAutoCompleteHint {
+    background-color: #1e1e1e;
+    color: #8b949e;
+    border-top: 1px solid #333333;
+    padding: 0px 8px;
+    font-size: 11px;
+}

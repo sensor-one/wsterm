@@ -95,6 +95,8 @@ set(SOURCE_FILES
     qwoquickconnectdialog.cpp
     qwoquickcommandbar.cpp
     qwocommandinputwidget.cpp
+    qwocommandhistory.cpp
+    qwotermautocompletepopup.cpp
     qwosessionproperty.cpp
     qwosessionrdpproperty.cpp
     qwosessionvncproperty.cpp
@@ -288,6 +290,8 @@ set(HEADER_FILES
     qwoquickconnectdialog.h
     qwoquickcommandbar.h
     qwocommandinputwidget.h
+    qwocommandhistory.h
+    qwotermautocompletepopup.h
     qwocrtbuttonbarparser.h
     qwosessionproperty.h
     qwosessionrdpproperty.h

@@ -989,6 +989,16 @@ void QWoSetting::setOutputHighlightEnabled(bool on)
     QWoSetting::setValue("terminal/outputHighlight", on);
 }
 
+bool QWoSetting::termAutoCompleteEnabled()
+{
+    return QWoSetting::value("terminal/autoComplete", true).toBool();
+}
+
+void QWoSetting::setTermAutoCompleteEnabled(bool on)
+{
+    QWoSetting::setValue("terminal/autoComplete", on);
+}
+
 QStringList QWoSetting::windTermSidePanels(bool rightSide)
 {
     const QString key = rightSide ? QStringLiteral("windterm/rightPanels") : QStringLiteral("windterm/leftPanels");

@@ -62,6 +62,7 @@
 #include "qwoquickconnectwidget.h"
 #include "qwoquickcommandbar.h"
 #include "qwocommandinputwidget.h"
+#include "qwocommandhistory.h"
 
 #include "qwotermwidgetimpl.h"
 #include "qwosshtermwidgetimpl.h"
@@ -2247,6 +2248,13 @@ void QWoMainWindow::dispatchCommandInput(const QString &text, const QByteArray &
         }
         t->sendInput(encoded);
         ++sentCount;
+        if(!isRawBytes && !text.contains(QLatin1Char('\n'))) {
+            QString cleanCmd = text;
+            cleanCmd.remove(QLatin1Char('\r'));
+            if(!cleanCmd.trimmed().isEmpty()) {
+                QWoCommandHistory::instance()->recordCommand(cleanCmd, t->target());
+            }
+        }
     }
 
     if(outSentCount) {

@@ -894,3 +894,40 @@ QPlainTextEdit#commandInputEditor[broadcastMode="all"] {
     border: 1px solid #e0a82e;
     background-color: rgb(28, 28, 22);
 }
+
+/* ===== Terminal Command Auto-Completion Popup ===== */
+QFrame#termAutoCompletePopup {
+    background-color: rgb(8,26,56);
+    border: 1px solid rgb(52,102,168);
+    border-radius: 5px;
+}
+
+QListWidget#termAutoCompleteList {
+    background-color: rgb(8,26,56);
+    color: #e2e8f0;
+    border: 0px;
+    outline: 0;
+    padding: 2px 0px;
+}
+
+QListWidget#termAutoCompleteList::item {
+    border: 0px;
+    padding: 0px;
+}
+
+QListWidget#termAutoCompleteList::item:hover {
+    background-color: rgb(18,46,92);
+}
+
+QListWidget#termAutoCompleteList::item:selected {
+    background-color: rgb(25,84,158);
+    color: #ffffff;
+}
+
+QLabel#termAutoCompleteHint {
+    background-color: rgb(4,18,42);
+    color: #93c5fd;
+    border-top: 1px solid rgb(35,72,126);
+    padding: 0px 8px;
+    font-size: 11px;
+}

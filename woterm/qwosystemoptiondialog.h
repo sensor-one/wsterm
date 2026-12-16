@@ -53,6 +53,7 @@ private:
     QString m_result;
 
     QPointer<QCheckBox> m_chkOutputHighlight;
+    QPointer<QCheckBox> m_chkAutoComplete;
     QPointer<QRadioButton> m_radRightClickMenu;
     QPointer<QRadioButton> m_radRightClickPaste;
     QPointer<QRadioButton> m_radTuiPasteMiddleMenu;

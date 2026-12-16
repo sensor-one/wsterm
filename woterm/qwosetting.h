@@ -196,6 +196,8 @@ public:
     static QIcon appWindowIcon(const QString& style = QString());
     static bool outputHighlightEnabled();
     static void setOutputHighlightEnabled(bool on);
+    static bool termAutoCompleteEnabled();
+    static void setTermAutoCompleteEnabled(bool on);
     static QStringList windTermSidePanels(bool rightSide);
     static void setWindTermSidePanels(bool rightSide, const QStringList& panels);
     static QString windTermActiveSidePanel(bool rightSide);

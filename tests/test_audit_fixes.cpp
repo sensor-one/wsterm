@@ -7,6 +7,7 @@
 
 #include "qkxtermitem.h"
 #include "qwocommanddispatch.h"
+#include "qwocommandhistory.h"
 
 static int g_pass = 0;
 static int g_fail = 0;
@@ -211,6 +212,72 @@ int main(int argc, char **argv)
             "a\nb", false, QStringLiteral("lf"), false, false);
         check(single.size() == 1 && single.at(0) == "a\nb",
               "prepareCommandChunks combines lines with LF and honors appendEnter=false");
+    }
+
+    // 8. Terminal Auto-Completion history helpers: prompt stripping, password/secret filtering, ranking
+    {
+        bool leadSpace = false;
+        check(WoCommandHistoryUtil::extractTypedCommand("root@srv:/var/log# docker ", &leadSpace) == "docker "
+                  && !leadSpace,
+              "extractTypedCommand strips classic prompt and preserves trailing space");
+        check(WoCommandHistoryUtil::extractTypedCommand("[root@rocky9 home]# systemctl status nginx", &leadSpace)
+                  == "systemctl status nginx" && !leadSpace,
+              "extractTypedCommand handles Rocky bracket prompt");
+        check(WoCommandHistoryUtil::extractTypedCommand(
+                  QString::fromUtf8("\xEE\x82\xB6\xEF\x85\xBC skdong \xEE\x82\xB0 ~ \xEE\x82\xB4 > git status"), &leadSpace)
+                  == "git status" && !leadSpace,
+              "extractTypedCommand handles Starship Powerline prompt");
+        check(WoCommandHistoryUtil::extractTypedCommand("root@srv:~#  secret cmd", &leadSpace) == " secret cmd"
+                  && leadSpace,
+              "extractTypedCommand detects bash ignorespace leading space");
+        check(WoCommandHistoryUtil::extractTypedCommand("[sudo] password for root: ", &leadSpace).isEmpty(),
+              "extractTypedCommand rejects sudo password prompt");
+
+        check(WoCommandHistoryUtil::isSensitiveOrIgnoredCommand("y"),
+              "isSensitiveOrIgnoredCommand ignores single-character input");
+        check(WoCommandHistoryUtil::isSensitiveOrIgnoredCommand("export DB_PASSWORD=12345"),
+              "isSensitiveOrIgnoredCommand filters PASSWORD= assignments");
+        check(WoCommandHistoryUtil::isSensitiveOrIgnoredCommand("mysql -uroot -pSecret123"),
+              "isSensitiveOrIgnoredCommand filters mysql inline -p password");
+        check(!WoCommandHistoryUtil::isSensitiveOrIgnoredCommand("docker ps -a"),
+              "isSensitiveOrIgnoredCommand accepts normal commands");
+
+        QList<WoCommandHistoryEntry> entries;
+        WoCommandHistoryEntry e1;
+        e1.command = QStringLiteral("docker logs -f app");
+        e1.count = 3;
+        e1.lastUsed = 1000;
+        e1.sessions << QStringLiteral("prod-1");
+        WoCommandHistoryEntry e2;
+        e2.command = QStringLiteral("docker ps -a");
+        e2.count = 20;
+        e2.lastUsed = 1000;
+        e2.sessions << QStringLiteral("other-host");
+        WoCommandHistoryEntry e3;
+        e3.command = QStringLiteral("docker");
+        e3.count = 50;
+        e3.lastUsed = 1000;
+        e3.sessions << QStringLiteral("prod-1");
+        entries << e1 << e2 << e3;
+        QList<WoCommandSuggestion> sugs = WoCommandHistoryUtil::filterAndRankSuggestions(
+            entries, "docker", "prod-1", 1000, 8);
+        check(sugs.size() == 2
+                  && sugs.at(0).command == "docker logs -f app" && sugs.at(0).fromCurrentSession
+                  && sugs.at(1).command == "docker ps -a" && !sugs.at(1).fromCurrentSession,
+              "filterAndRankSuggestions prioritizes current session and skips exact-length match");
+
+        // Primary-screen cursor split helper
+        QKxTermItem term;
+        term.resize(800, 400);
+        term.parse("\033[2J\033[Hroot@box:~# docker ps");
+        QString before, after;
+        check(term.currentCursorLineParts(&before, &after)
+                  && before == "root@box:~# docker ps" && after.isEmpty(),
+              "currentCursorLineParts splits primary screen line at cursor");
+        term.parse("\033[3D"); // move cursor left 3 cols ("ps" + space)
+        check(term.currentCursorLineParts(&before, &after)
+                  && before == "root@box:~# docker" && after == " ps",
+              "currentCursorLineParts detects non-empty text after cursor");
     }
 
     std::printf("test_audit_fixes: %d passed, %d failed\n", g_pass, g_fail);

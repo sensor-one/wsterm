@@ -24,6 +24,8 @@ class QLabel;
 
 class QWoTermWidget;
 class QWoLoadingWidget;
+class QWoTermAutoCompletePopup;
+class QTimer;
 class QKxBackgroundImageRender;
 class QWoShowerWidget;
 
@@ -138,8 +140,12 @@ protected slots:
     void onStopOutputHistoryFile();
     void onFloatThisTab();
     void onTimeoutToSelectCopy();
+    void onAutoCompleteTimeout();
+    void onAutoCompleteAccepted(const QString &command, bool execute);
 private:
     void resetProperty(QVariantMap data, bool force=false);
+    void captureCurrentCommandLine();
+    void hideAutoCompletePopup();
 
     QWoTermWidgetImpl *findTermImpl();
     Q_INVOKABLE void addToTermImpl();
@@ -158,6 +164,10 @@ protected:
     bool m_bexit;
     ERightKeyMode m_rkeyMode;
     bool m_selectCopy;
+    bool m_acEnabled;
+    bool m_acPendingProbe;
+    QPointer<QTimer> m_acTimer;
+    QPointer<QWoTermAutoCompletePopup> m_acPopup;
     ETermType m_ttype;
 
     static QList<QPointer<QWoTermWidget>> m_gsTermsAll;

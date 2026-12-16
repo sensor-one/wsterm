@@ -12447,6 +12447,30 @@ Make sure the corresponding SSH session is open and at a shell prompt.</source>
         <translation>自动为无色的纯文本终端输出着色（日期时间、IP/MAC 地址、URL、路径、ERROR/WARN/OK 关键词），保留服务器原有 ANSI 颜色，并在全屏 TUI 应用中自动跳过，立即生效。</translation>
     </message>
     <message>
+        <source>Enable terminal command auto-completion popup (Tab to complete, Enter to run)</source>
+        <translation>启用终端命令自动联想补全浮窗（Tab 补全，Enter 执行）</translation>
+    </message>
+    <message>
+        <source>Learns frequently executed shell commands and shows a cursor-following suggestion popup as you type (skips passwords and full-screen TUI apps). Takes effect immediately.</source>
+        <translation>自动记忆常用终端命令，输入时在光标下方弹出跟随联想浮窗（自动避让密码输入和全屏 TUI 应用），立即生效。</translation>
+    </message>
+    <message>
+        <source>Clear History</source>
+        <translation>清空历史</translation>
+    </message>
+    <message>
+        <source>Clear all learned terminal command history used by auto-completion</source>
+        <translation>清空自动补全记忆库中记录的所有终端命令历史</translation>
+    </message>
+    <message>
+        <source>Learned command history has been cleared.</source>
+        <translation>已清空命令自动补全历史记录。</translation>
+    </message>
+    <message>
+        <source>Information</source>
+        <translation>提示</translation>
+    </message>
+    <message>
         <location filename="../../woterm/qwosystemoptiondialog.ui" line="14"/>
         <source>Dialog</source>
         <translation>对话框</translation>
@@ -13658,6 +13682,13 @@ Tip: Setting Terminal Copy to Ctrl+C smartly copies when text is selected and se
     <message>
         <source>Hex payload must have an even number of hex digits</source>
         <translation>十六进制字符个数必须为偶数</translation>
+    </message>
+</context>
+<context>
+    <name>QWoTermAutoCompletePopup</name>
+    <message>
+        <source>Tab: Complete  Enter: Run  Esc: Close</source>
+        <translation>Tab 补全  Enter 执行  Esc 关闭</translation>
     </message>
 </context>
 </TS>
