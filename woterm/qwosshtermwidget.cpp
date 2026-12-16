@@ -58,6 +58,10 @@ QWoSshTermWidget::QWoSshTermWidget(const QString& target, int gid, QWidget *pare
     QObject::connect(m_modem, SIGNAL(statusArrived(QByteArray)), this, SLOT(onZmodemStatusArrived(QByteArray)));
     QObject::connect(m_modem, SIGNAL(finished()), this, SLOT(onZmodemFinished()));
 
+    m_promptPathTimer = new QTimer(this);
+    m_promptPathTimer->setSingleShot(true);
+    m_promptPathTimer->setInterval(120);
+    QObject::connect(m_promptPathTimer, SIGNAL(timeout()), this, SLOT(onProbePromptPath()));
 
     QMetaObject::invokeMethod(this, "reconnect", Qt::QueuedConnection);
 }
@@ -96,11 +100,12 @@ QWoTermWidget::EConnectionState QWoSshTermWidget::connectionState() const
 
 QString QWoSshTermWidget::currentRemotePath() const
 {
-    QString cursorLine;
+    QStringList recentLines;
     if(m_term) {
-        cursorLine = m_term->currentCursorLineText();
+        recentLines = m_term->recentPrimaryLines(12);
     }
-    return SshPathResolver::selectBestRemotePath(m_lastActivePath, cursorLine);
+    const QString cached = m_lastPromptPath.isEmpty() ? m_lastActivePath : m_lastPromptPath;
+    return SshPathResolver::resolvePathFromScreenLines(cached, recentLines);
 }
 
 void QWoSshTermWidget::stop()
@@ -162,6 +167,9 @@ void QWoSshTermWidget::onDataArrived(const QByteArray &buf)
                 QMetaObject::invokeMethod(this, "onZmodemRecv", Qt::QueuedConnection, Q_ARG(bool, false));
             }else if(err == 1) {
                 QMetaObject::invokeMethod(this, "onZmodemSend", Qt::QueuedConnection, Q_ARG(bool, false));
+            }
+            if(m_promptPathTimer && (buf.contains('\n') || buf.contains('\r'))) {
+                m_promptPathTimer->start();
             }
         }
 
@@ -244,7 +252,28 @@ void QWoSshTermWidget::onRestoreLastPath()
 
 void QWoSshTermWidget::onActivePathArrived(const QString &path)
 {
-    m_lastActivePath = path;
+    const QString clean = SshPathResolver::sanitizeRemotePath(path);
+    if(!clean.isEmpty()) {
+        m_lastActivePath = clean;
+    }else{
+        m_lastActivePath = path;
+    }
+    // Authoritative OSC path supersedes any screen-guessed prompt path
+    m_lastPromptPath.clear();
+}
+
+void QWoSshTermWidget::onProbePromptPath()
+{
+    if(m_term == nullptr || m_term->isAltScreen() || m_stateConnected != ESC_Connected) {
+        return;
+    }
+    const QString known = m_lastPromptPath.isEmpty() ? m_lastActivePath : m_lastPromptPath;
+    const QString detected = currentRemotePath();
+    if(!detected.isEmpty() && detected != known) {
+        // Keep screen guesses separate from m_lastActivePath (used to restore the directory on reconnect)
+        m_lastPromptPath = detected;
+        emit activePathArrived(detected);
+    }
 }
 
 void QWoSshTermWidget::onPasteFromClipboard()

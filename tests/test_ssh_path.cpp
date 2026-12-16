@@ -42,6 +42,46 @@ int main(int argc, char **argv)
           "Non-prompt line returns empty");
     check(SshPathResolver::parsePromptLinePath("user@host:~/.../foo$ ").isEmpty(),
           "Truncated ellipsis prompt path is rejected");
+    check(SshPathResolver::parsePromptLinePath(
+              QString::fromUtf8("\xEE\x82\xB6\xEF\x85\xBC skdong \xEE\x82\xB0 ~ \xEE\x82\xB0 \xEF\x80\x97 11:04 \xEE\x82\xB4 > ")) == "~",
+          "Starship Powerline pill prompt at home");
+    check(SshPathResolver::parsePromptLinePath(
+              QString::fromUtf8("\xEE\x82\xB6\xEF\x85\xBC skdong \xEE\x82\xB0 /var/log/my app \xEE\x82\xB0 \xEF\x80\x97 11:04 \xEE\x82\xB4 \xE2\x9D\xAF ls -la")) == "/var/log/my app",
+          "Starship Powerline pill prompt with spaces in path and typed command");
+    check(SshPathResolver::parsePromptLinePath("skdong ~/work/repo 11:04 > ") == "~/work/repo",
+          "Plain ASCII Starship prompt with timestamp");
+    check(SshPathResolver::parsePromptLinePath("echo /etc/passwd > /dev/null").isEmpty(),
+          "Shell redirection line is not mistaken for prompt");
+
+    // 1b. Rocky/RHEL short \W basename prompt + screen `cd` history cross-verification
+    check(SshPathResolver::parsePromptShortBasename("[root@host-10-190-127-33 home]# ") == "home",
+          "Rocky/RHEL bracketed short basename extracted");
+    check(SshPathResolver::resolvePathFromScreenLines(
+              QString(),
+              QStringList() << "[root@host-10-190-127-33 ~]# cd /home"
+                            << "[root@host-10-190-127-33 home]# ") == "/home",
+          "Rocky Bash \\W prompt resolves absolute cd /home");
+    check(SshPathResolver::resolvePathFromScreenLines(
+              QStringLiteral("/home"),
+              QStringList() << "[root@host-10-190-127-33 home]# cd skdong/work"
+                            << "[root@host-10-190-127-33 work]# ") == "/home/skdong/work",
+          "Rocky Bash \\W prompt resolves relative cd from cached path");
+    check(SshPathResolver::resolvePathFromScreenLines(
+              QStringLiteral("/home"),
+              QStringList() << "[root@host-10-190-127-33 home]# cd /nonexistent"
+                            << "-bash: cd: /nonexistent: No such file or directory"
+                            << "[root@host-10-190-127-33 home]# ") == "/home",
+          "Failed cd rejected via basename mismatch; keeps cached /home");
+    check(SshPathResolver::resolvePathFromScreenLines(
+              QStringLiteral("/home/skdong"),
+              QStringList() << "[root@host-10-190-127-33 home]# cd skdong"
+                            << "[root@host-10-190-127-33 skdong]# ls"
+                            << "[root@host-10-190-127-33 skdong]# ") == "/home/skdong",
+          "Already-applied historical relative cd is not re-applied");
+    check(SshPathResolver::applyCdTarget(QStringLiteral("/home"), QString(), QStringLiteral("~bob")).isEmpty(),
+          "cd ~user is not resolved as a relative path");
+    check(SshPathResolver::applyCdTarget(QStringLiteral("/home"), QString(), QStringLiteral("~/src")) == "~/src",
+          "cd ~/dir still resolves under home");
 
     // 2. Live prompt vs cached OSC fallback selection
     check(SshPathResolver::selectBestRemotePath("~/old", "root@srv:/etc/systemd# ") == "/etc/systemd",
@@ -68,7 +108,29 @@ int main(int argc, char **argv)
         check(lastPath == "/etc/nginx",
               "OSC 7 with ST terminator strips trailing slash");
 
-        // Cursor line reading on primary screen
+        // OSC 0 title with escaped tilde from RHEL/Rocky Bash 5.x and bare path title
+        term.parse("\033]0;root@rocky9:\\~/work\007");
+        check(lastPath == "~/work",
+              "OSC 0 title normalizes escaped backslash-tilde");
+        term.parse("\033]0;/var/log/nginx\007");
+        check(lastPath == "/var/log/nginx",
+              "OSC 0 bare absolute path title is accepted");
+
+        // Cursor line + recentPrimaryLines reading on primary screen
+        term.parse("\033[2J\033[H[root@rocky9 ~]# cd /opt/deploy\r\n[root@rocky9 deploy]# ");
+        QStringList recent = term.recentPrimaryLines(6);
+        check(SshPathResolver::resolvePathFromScreenLines(QString(), recent) == "/opt/deploy",
+              "recentPrimaryLines + resolvePathFromScreenLines resolves Rocky short prompt");
+
+        // DECCKM (application cursor keys) is kept on by zsh/oh-my-zsh at an idle prompt;
+        // primary screen reading must still work there.
+        term.parse("\033[?1h\033[2J\033[Hskdong ~/work/repo 11:04 > ");
+        check(SshPathResolver::resolvePathFromScreenLines(QString(), term.recentPrimaryLines(6)) == "~/work/repo",
+              "recentPrimaryLines still reads primary screen while DECCKM is enabled (zsh)");
+        check(SshPathResolver::parsePromptLinePath(term.currentCursorLineText()) == "~/work/repo",
+              "currentCursorLineText still reads primary screen while DECCKM is enabled (zsh)");
+        term.parse("\033[?1l");
+
         term.parse("\033[2J\033[Hroot@box:/opt/deploy# ");
         QString curLine = term.currentCursorLineText();
         check(SshPathResolver::parsePromptLinePath(curLine) == "/opt/deploy",

@@ -11835,6 +11835,14 @@ Make sure the corresponding SSH session is open and at a shell prompt.</source>
         <source>SFTP synced to SSH directory: %1</source>
         <translation>SFTP 已同步至 SSH 目录：%1</translation>
     </message>
+    <message>
+        <source>SFTP directory auto-sync disabled</source>
+        <translation>已关闭 SFTP 目录自动同步</translation>
+    </message>
+    <message>
+        <source>SFTP auto-sync enabled; waiting for SSH directory update...</source>
+        <translation>已开启 SFTP 目录自动同步，等待终端目录更新...</translation>
+    </message>
 </context>
 <context>
     <name>QWoSftpWidgetImpl</name>
@@ -13401,48 +13409,192 @@ Tip: Setting Terminal Copy to Ctrl+C smartly copies when text is selected and se
 <context>
     <name>QWoCommandInputWidget</name>
     <message>
-        <source>Current Terminal</source>
+        <source>Current</source>
         <translation>当前终端</translation>
     </message>
     <message>
-        <source>Current Tab (All Panes)</source>
-        <translation>当前标签全部分屏</translation>
+        <source>Send to current active terminal</source>
+        <translation>发送到当前活动终端</translation>
     </message>
     <message>
-        <source>All Open Tabs</source>
-        <translation>所有打开标签页</translation>
+        <source>Tab Panes</source>
+        <translation>全部分屏</translation>
     </message>
     <message>
-        <source>Choose which terminal(s) receive the command</source>
-        <translation>选择接收命令的目标终端范围</translation>
+        <source>Send to all split panes in current tab</source>
+        <translation>发送到当前标签页的全部分屏</translation>
     </message>
     <message>
-        <source>Ctrl+Enter: Send</source>
-        <translation>Ctrl+Enter 发送</translation>
+        <source>All Tabs</source>
+        <translation>所有标签</translation>
     </message>
     <message>
-        <source>Enter: Send</source>
-        <translation>Enter 发送</translation>
+        <source>Broadcast to all open terminal tabs</source>
+        <translation>广播发送到所有已打开的终端标签页</translation>
     </message>
     <message>
-        <source>Choose shortcut to send command from the draft box</source>
-        <translation>选择输入框的发送快捷键方式</translation>
+        <source>Text</source>
+        <translation>文本</translation>
+    </message>
+    <message>
+        <source>Send command as text</source>
+        <translation>以文本模式发送命令</translation>
+    </message>
+    <message>
+        <source>Hex</source>
+        <translation>HEX</translation>
+    </message>
+    <message>
+        <source>Send raw hexadecimal bytes (e.g. 03 or AA 55 0D 0A)</source>
+        <translation>发送原始十六进制字节流（例如 03 或 AA 55 0D 0A）</translation>
+    </message>
+    <message>
+        <source>Interval between repeated sends (seconds)</source>
+        <translation>定时发送的时间间隔（秒）</translation>
+    </message>
+    <message>
+        <source>Repeat count (0 = infinite)</source>
+        <translation>重复发送次数（0 表示无限循环）</translation>
+    </message>
+    <message>
+        <source>Timed Send</source>
+        <translation>定时发送</translation>
+    </message>
+    <message>
+        <source>Stop Timed</source>
+        <translation>停止定时</translation>
+    </message>
+    <message>
+        <source>Start or stop periodic timed sending</source>
+        <translation>启动或停止定时循环发送</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <translation>选项</translation>
+    </message>
+    <message>
+        <source>Configure send shortcut, line ending, line delay, escapes, and quick commands</source>
+        <translation>配置发送快捷键、换行符、逐行延时、转义字符与存为快捷命令</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>停止</translation>
+    </message>
+    <message>
+        <source>Send Shortcut</source>
+        <translation>发送快捷键</translation>
+    </message>
+    <message>
+        <source>Ctrl+Enter to send (Enter for new line)</source>
+        <translation>Ctrl+Enter 发送（Enter 换行）</translation>
+    </message>
+    <message>
+        <source>Enter to send (Shift+Enter for new line)</source>
+        <translation>Enter 发送（Shift+Enter 换行）</translation>
     </message>
     <message>
         <source>Append Enter</source>
         <translation>自动回车</translation>
     </message>
     <message>
-        <source>Automatically append a carriage return (Enter) when sending</source>
-        <translation>发送时在命令末尾自动附带回车执行</translation>
-    </message>
-    <message>
         <source>Clear After Send</source>
         <translation>发送后清空</translation>
     </message>
     <message>
-        <source>Clear the draft box after sending</source>
-        <translation>发送完成后自动清空输入框内容</translation>
+        <source>Parse Escape Sequences (\r, \n, \t, \e, \x00-\x7F)</source>
+        <translation>解析转义字符（\r、\n、\t、\e、\x00-\x7F）</translation>
+    </message>
+    <message>
+        <source>Line Ending</source>
+        <translation>换行符</translation>
+    </message>
+    <message>
+        <source>CR (\r) - Default</source>
+        <translation>CR (\r) - 默认</translation>
+    </message>
+    <message>
+        <source>LF (\n)</source>
+        <translation>LF (\n)</translation>
+    </message>
+    <message>
+        <source>CRLF (\r\n)</source>
+        <translation>CRLF (\r\n)</translation>
+    </message>
+    <message>
+        <source>Line Delay (%1 ms)</source>
+        <translation>逐行延时（%1 毫秒）</translation>
+    </message>
+    <message>
+        <source>Line Delay (Off)</source>
+        <translation>逐行延时（关闭）</translation>
+    </message>
+    <message>
+        <source>Off (send all at once)</source>
+        <translation>关闭（一次性发送）</translation>
+    </message>
+    <message>
+        <source>%1 ms per line</source>
+        <translation>每行间隔 %1 毫秒</translation>
+    </message>
+    <message>
+        <source>Custom Delay...</source>
+        <translation>自定义延时...</translation>
+    </message>
+    <message>
+        <source>Line-by-Line Delay</source>
+        <translation>逐行延时设置</translation>
+    </message>
+    <message>
+        <source>Delay between lines (milliseconds, 0 = off):</source>
+        <translation>每行之间的发送间隔（毫秒，0 表示关闭）：</translation>
+    </message>
+    <message>
+        <source>Save Draft as Quick Command...</source>
+        <translation>将草稿存为快捷命令...</translation>
+    </message>
+    <message>
+        <source>Invalid Hex input: %1</source>
+        <translation>十六进制输入无效：%1</translation>
+    </message>
+    <message>
+        <source>Timed send stopped because no connected terminal accepted the command</source>
+        <translation>定时发送已自动停止：当前没有已连接的终端接收命令</translation>
+    </message>
+    <message>
+        <source>Timed send finished (%1 / %1)</source>
+        <translation>定时发送已完成（共 %1 次）</translation>
+    </message>
+    <message>
+        <source>Enter a command before starting timed send</source>
+        <translation>请先输入要定时发送的内容</translation>
+    </message>
+    <message>
+        <source>Timed send running (%1 sent) - sending line %2 / %3...</source>
+        <translation>定时发送中（已发 %1 次）— 正在发送第 %2 / %3 行...</translation>
+    </message>
+    <message>
+        <source>Timed send running (%1 sent) - next in %2s</source>
+        <translation>定时发送中（已发 %1 次）— %2 秒后再次发送</translation>
+    </message>
+    <message>
+        <source>Sending line %1 / %2 (delay %3 ms)...</source>
+        <translation>正在逐行发送第 %1 / %2 行（间隔 %3 毫秒）...</translation>
+    </message>
+    <message>
+        <source>Hex bytes (e.g. 03 or AA 55 01 0D 0A) - press Enter to send, Esc to return</source>
+        <translation>输入十六进制字节（如 03 或 AA 55 01 0D 0A）— Enter 发送，Esc 返回终端</translation>
+    </message>
+    <message>
+        <source>Hex bytes (e.g. 03 or AA 55 01 0D 0A) - press Ctrl+Enter to send, Esc to return</source>
+        <translation>输入十六进制字节（如 03 或 AA 55 01 0D 0A）— Ctrl+Enter 发送，Esc 返回终端</translation>
+    </message>
+    <message>
+        <source> [Line delay: %1ms]</source>
+        <translation> [逐行延时：%1ms]</translation>
+    </message>
+    <message>
+        <source> [Escapes ON]</source>
+        <translation> [转义已开启]</translation>
     </message>
     <message>
         <source>History</source>
@@ -13491,6 +13643,21 @@ Tip: Setting Terminal Copy to Ctrl+C smartly copies when text is selected and se
     <message>
         <source>Send command to target terminal (Ctrl+Enter)</source>
         <translation>发送命令到目标终端 (Ctrl+Enter)</translation>
+    </message>
+</context>
+<context>
+    <name>WoCommandDispatch</name>
+    <message>
+        <source>Invalid hex character &apos;%1&apos;</source>
+        <translation>无效的十六进制字符 &apos;%1&apos;</translation>
+    </message>
+    <message>
+        <source>Empty hex payload</source>
+        <translation>十六进制内容为空</translation>
+    </message>
+    <message>
+        <source>Hex payload must have an even number of hex digits</source>
+        <translation>十六进制字符个数必须为偶数</translation>
     </message>
 </context>
 </TS>

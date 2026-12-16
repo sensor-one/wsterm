@@ -70,6 +70,7 @@ public:
 
 public slots:
     void openAddDialog();
+    void openAddDialogWithPreset(const QString& command, bool appendEnter = true, bool parseEscapes = true);
     void openManageDialog();
 
 signals:

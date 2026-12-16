@@ -8,9 +8,11 @@
 #pragma once
 
 #include <QByteArray>
+#include <QCoreApplication>
 #include <QList>
 #include <QPointer>
 #include <QString>
+#include <QStringList>
 #include <QTextCodec>
 #include <QVariantMap>
 
@@ -25,6 +27,189 @@ inline QByteArray encodeForCodec(const QString &text, const QString &codecName)
         }
     }
     return text.toUtf8();
+}
+
+inline int hexDigitValue(QChar ch)
+{
+    const ushort u = ch.unicode();
+    if(u >= '0' && u <= '9') {
+        return u - '0';
+    }
+    if(u >= 'a' && u <= 'f') {
+        return 10 + (u - 'a');
+    }
+    if(u >= 'A' && u <= 'F') {
+        return 10 + (u - 'A');
+    }
+    return -1;
+}
+
+// Parses hex string like "AA 55 01 0D 0A", "0x03", "1b5b41", "aa,bb:cc" into raw bytes.
+inline bool parseHexString(const QString &input, QByteArray *outBytes, QString *outError = nullptr)
+{
+    if(outBytes) {
+        outBytes->clear();
+    }
+    QString digits;
+    digits.reserve(input.size());
+    const int n = input.size();
+    for(int i = 0; i < n; ++i) {
+        const QChar c = input.at(i);
+        if(c.isSpace() || c == QLatin1Char(',') || c == QLatin1Char(':') || c == QLatin1Char('-')) {
+            continue;
+        }
+        // Allow optional "0x" / "0X" prefix
+        if(c == QLatin1Char('0') && i + 1 < n
+           && (input.at(i + 1) == QLatin1Char('x') || input.at(i + 1) == QLatin1Char('X'))) {
+            ++i;
+            continue;
+        }
+        if(hexDigitValue(c) < 0) {
+            if(outError) {
+                *outError = QCoreApplication::translate("WoCommandDispatch", "Invalid hex character '%1'").arg(c);
+            }
+            return false;
+        }
+        digits.append(c);
+    }
+    if(digits.isEmpty()) {
+        if(outError) {
+            *outError = QCoreApplication::translate("WoCommandDispatch", "Empty hex payload");
+        }
+        return false;
+    }
+    if((digits.size() % 2) != 0) {
+        if(outError) {
+            *outError = QCoreApplication::translate("WoCommandDispatch", "Hex payload must have an even number of hex digits");
+        }
+        return false;
+    }
+    QByteArray result;
+    result.reserve(digits.size() / 2);
+    for(int i = 0; i < digits.size(); i += 2) {
+        const int hi = hexDigitValue(digits.at(i));
+        const int lo = hexDigitValue(digits.at(i + 1));
+        result.append(static_cast<char>((hi << 4) | lo));
+    }
+    if(outBytes) {
+        *outBytes = result;
+    }
+    return true;
+}
+
+inline QString unescapeCommandText(const QString &input)
+{
+    QString out;
+    out.reserve(input.size());
+    const int n = input.size();
+    for(int i = 0; i < n; ++i) {
+        const QChar c = input.at(i);
+        if(c == QLatin1Char('\\') && i + 1 < n) {
+            const QChar next = input.at(i + 1);
+            if(next == QLatin1Char('r')) {
+                out.append(QLatin1Char('\r'));
+                ++i;
+                continue;
+            }
+            if(next == QLatin1Char('n')) {
+                out.append(QLatin1Char('\n'));
+                ++i;
+                continue;
+            }
+            if(next == QLatin1Char('t')) {
+                out.append(QLatin1Char('\t'));
+                ++i;
+                continue;
+            }
+            if(next == QLatin1Char('e')) {
+                out.append(QChar(0x1B));
+                ++i;
+                continue;
+            }
+            if(next == QLatin1Char('\\')) {
+                out.append(QLatin1Char('\\'));
+                ++i;
+                continue;
+            }
+            if((next == QLatin1Char('x') || next == QLatin1Char('X')) && i + 3 < n) {
+                const int hi = hexDigitValue(input.at(i + 2));
+                const int lo = hexDigitValue(input.at(i + 3));
+                // Only 7-bit ASCII: higher values would be re-encoded by the terminal codec
+                // (e.g. UTF-8 C2 AA) instead of being sent as a raw byte; use Hex mode for that.
+                if(hi >= 0 && hi <= 7 && lo >= 0) {
+                    out.append(QChar((hi << 4) | lo));
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.append(c);
+    }
+    return out;
+}
+
+inline QString lineEndingString(const QString &mode)
+{
+    if(mode == QLatin1String("lf")) {
+        return QStringLiteral("\n");
+    }
+    if(mode == QLatin1String("crlf")) {
+        return QStringLiteral("\r\n");
+    }
+    return QStringLiteral("\r");
+}
+
+inline QStringList prepareCommandChunks(const QString &rawText,
+                                        bool appendEnter,
+                                        const QString &lineEndingMode,
+                                        bool parseEscapes,
+                                        bool splitByLine)
+{
+    if(rawText.isEmpty()) {
+        return QStringList();
+    }
+    QString normalized = rawText;
+    normalized.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    normalized.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+
+    const QString eol = lineEndingString(lineEndingMode);
+    QStringList lines = normalized.split(QLatin1Char('\n'));
+    if(appendEnter && lines.size() > 1 && lines.last().isEmpty()) {
+        lines.removeLast();
+    }
+
+    if(splitByLine && lines.size() > 1) {
+        QStringList chunks;
+        chunks.reserve(lines.size());
+        for(int i = 0; i < lines.size(); ++i) {
+            QString piece = parseEscapes ? unescapeCommandText(lines.at(i)) : lines.at(i);
+            const bool isLast = (i == lines.size() - 1);
+            if(!isLast || appendEnter) {
+                if(!piece.endsWith(eol)) {
+                    piece.append(eol);
+                }
+            }
+            if(!piece.isEmpty()) {
+                chunks.append(piece);
+            }
+        }
+        return chunks;
+    }
+
+    QString combined;
+    for(int i = 0; i < lines.size(); ++i) {
+        if(i > 0) {
+            combined.append(eol);
+        }
+        combined.append(parseEscapes ? unescapeCommandText(lines.at(i)) : lines.at(i));
+    }
+    if(appendEnter && !combined.endsWith(eol)) {
+        combined.append(eol);
+    }
+    if(combined.isEmpty()) {
+        return QStringList();
+    }
+    return QStringList() << combined;
 }
 
 // Resolves the single active pane inside a tab without falling back blindly to terms.first()

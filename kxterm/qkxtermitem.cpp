@@ -1598,7 +1598,7 @@ void QKxTermItem::onSelectClickTimeout()
 
 QString QKxTermItem::currentCursorLineText() const
 {
-    if(!m_vte || m_vte->appMode()) {
+    if(!m_vte || m_vte->isAltScreen()) {
         return QString();
     }
     QKxScreen *scr = m_vte->screen();
@@ -1633,42 +1633,94 @@ QString QKxTermItem::currentCursorLineText() const
     return out.trimmed();
 }
 
-void QKxTermItem::onGuessActivePathChanged(const QString &path)
+QStringList QKxTermItem::recentPrimaryLines(int maxLogicalLines) const
 {
-    int idx = path.indexOf(":~");
-    if(idx < 0) {
-        idx = path.indexOf(":/");
-        if(idx < 0) {
-            idx = path.indexOf(':');
-            if(idx < 0) {
-                return;
-            }
-            bool ok = false;
-            for(int i = idx+1; i < path.length(); i++) {
-                QChar c = path.at(i);
-                if(path.at(i) == QChar::Space) {
-                    continue;
-                }
-                if(!(c == '/' || c== '~')) {
-                    return;
-                }
-                idx = i;
-                ok = true;
+    QStringList result;
+    // Only skip the alternate screen (vim/top/less). DECCKM alone must not block reading:
+    // zsh (e.g. oh-my-zsh zle-line-init "echoti smkx") keeps it enabled at an idle prompt.
+    if(maxLogicalLines <= 0 || !m_vte || m_vte->isAltScreen()) {
+        return result;
+    }
+    QKxScreen *scr = m_vte->screen();
+    if(!scr) {
+        return result;
+    }
+    const TermCursor cur = scr->cursor();
+    if(cur.y < 0 || cur.y >= scr->rows()) {
+        return result;
+    }
+    const int histOffset = scr->history() ? scr->history()->lineCount() : 0;
+    const int minAbsRow = qMax(0, histOffset + cur.y - (maxLogicalLines * 4));
+    int endRow = histOffset + cur.y;
+
+    QStringList reversed;
+    while(endRow >= minAbsRow && reversed.size() < maxLogicalLines) {
+        int startRow = endRow;
+        while(startRow > minAbsRow) {
+            const TermLine tl = scr->lineAt(startRow);
+            if(!tl.cs.isEmpty() && tl.cs.at(0).wrap) {
+                startRow--;
+            }else{
                 break;
             }
-            if(!ok) {
-                return;
-            }
-        }else{
-            idx += 1;
         }
-    }else{
-        idx += 1;
+        QString out;
+        for(int r = startRow; r <= endRow; ++r) {
+            const TermLine tl = scr->lineAt(r);
+            for(int i = 0; i < tl.cs.size(); ++i) {
+                const TermChar &tc = tl.cs.at(i);
+                if(tc.count > 0 && tc.c != 0) {
+                    tc.appendTo(out);
+                }
+            }
+        }
+        reversed.append(out.trimmed());
+        endRow = startRow - 1;
     }
-    if(idx < 0) {
+    for(int i = reversed.size() - 1; i >= 0; --i) {
+        result.append(reversed.at(i));
+    }
+    return result;
+}
+
+void QKxTermItem::onGuessActivePathChanged(const QString &path)
+{
+    const QString trimmed = path.trimmed();
+    if(trimmed.isEmpty()) {
         return;
     }
-    QString pathAct = path.mid(idx);
+    QString pathAct;
+    int idx = trimmed.indexOf(QStringLiteral(":\\~"));
+    if(idx >= 0) {
+        // Bash 5.x RHEL/Rocky /etc/bashrc can emit "user@host:\~" or "user@host:\~/dir"
+        pathAct = trimmed.mid(idx + 2);
+    }else if((idx = trimmed.indexOf(QStringLiteral(":~"))) >= 0) {
+        pathAct = trimmed.mid(idx + 1);
+    }else if((idx = trimmed.indexOf(QStringLiteral(":/"))) >= 0) {
+        pathAct = trimmed.mid(idx + 1);
+    }else if((idx = trimmed.indexOf(QLatin1Char(':'))) >= 0) {
+        int pos = idx + 1;
+        while(pos < trimmed.length() && trimmed.at(pos) == QChar::Space) {
+            ++pos;
+        }
+        if(pos < trimmed.length() && trimmed.at(pos) == QLatin1Char('\\')
+           && pos + 1 < trimmed.length() && trimmed.at(pos + 1) == QLatin1Char('~')) {
+            ++pos;
+        }
+        if(pos < trimmed.length() && (trimmed.at(pos) == QLatin1Char('/') || trimmed.at(pos) == QLatin1Char('~'))) {
+            pathAct = trimmed.mid(pos);
+        }
+    }else if(trimmed == QStringLiteral("~") || trimmed.startsWith(QStringLiteral("~/"))
+             || trimmed.startsWith(QLatin1Char('/'))) {
+        // Bare path title (e.g. zsh / starship title set directly to working directory)
+        pathAct = trimmed;
+    }else if(trimmed == QStringLiteral("\\~") || trimmed.startsWith(QStringLiteral("\\~/"))) {
+        pathAct = trimmed.mid(1);
+    }
+    pathAct = pathAct.trimmed();
+    if(pathAct.isEmpty()) {
+        return;
+    }
     emit activePathArrived(pathAct);
 }
 

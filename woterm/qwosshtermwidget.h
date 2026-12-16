@@ -21,6 +21,7 @@ class QWoSshShell;
 class QWoModem;
 class QShortCut;
 class QMessageBox;
+class QTimer;
 
 class QWoSshTermWidget : public QWoTermWidget
 {
@@ -55,6 +56,7 @@ private slots:
     void onCopyToClipboard();
     void onRestoreLastPath();
     void onActivePathArrived(const QString& path);
+    void onProbePromptPath();
     void onPasteFromClipboard();
     void onPasswordInputResult(const QString& pass, bool isSave);
     void onSessionReconnect();
@@ -99,5 +101,7 @@ private:
     QPointer<QShortCut> m_shortCutPaste;
     EStateConnect m_stateConnected;
     QString m_lastActivePath;
+    QString m_lastPromptPath;
     bool m_restoreLastActivePath;
+    QPointer<QTimer> m_promptPathTimer;
 };

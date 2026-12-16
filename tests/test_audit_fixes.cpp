@@ -181,6 +181,38 @@ int main(int argc, char **argv)
         check(rdp.value("noFontSmooth").toBool() == false, "P2-3: unified RDP font smooth default is enabled");
     }
 
+    // 7. Command Input Window helpers: Hex parser, escape unescaping, line endings & line-by-line chunking
+    {
+        QByteArray hexOut;
+        QString hexErr;
+        check(WoCommandDispatch::parseHexString("AA 55 01 0D 0A", &hexOut, &hexErr)
+                  && hexOut == QByteArray("\xAA\x55\x01\x0D\x0A", 5),
+              "parseHexString parses spaced hex bytes");
+        check(WoCommandDispatch::parseHexString("0x03,0x1b:5b-41", &hexOut, &hexErr)
+                  && hexOut == QByteArray("\x03\x1B\x5B\x41", 4),
+              "parseHexString accepts 0x prefix and common separators");
+        check(!WoCommandDispatch::parseHexString("A", &hexOut, &hexErr),
+              "parseHexString rejects odd hex digit count");
+        check(!WoCommandDispatch::parseHexString("GG 01", &hexOut, &hexErr),
+              "parseHexString rejects invalid hex character");
+
+        check(WoCommandDispatch::unescapeCommandText("echo hi\\r\\n\\t\\x03\\e\\\\")
+                  == QString::fromLatin1("echo hi\r\n\t\x03\x1B\\"),
+              "unescapeCommandText handles \\r, \\n, \\t, \\xHH, \\e, \\\\");
+        check(WoCommandDispatch::unescapeCommandText("a\\xAAb") == QString::fromLatin1("a\\xAAb"),
+              "unescapeCommandText leaves non-ASCII \\xHH (>= 0x80) untouched");
+
+        QStringList chunks = WoCommandDispatch::prepareCommandChunks(
+            "ls -la\npwd\n", true, QStringLiteral("crlf"), false, true);
+        check(chunks.size() == 2 && chunks.at(0) == "ls -la\r\n" && chunks.at(1) == "pwd\r\n",
+              "prepareCommandChunks splits multi-line input with CRLF without duplicate trailing enter");
+
+        QStringList single = WoCommandDispatch::prepareCommandChunks(
+            "a\nb", false, QStringLiteral("lf"), false, false);
+        check(single.size() == 1 && single.at(0) == "a\nb",
+              "prepareCommandChunks combines lines with LF and honors appendEnter=false");
+    }
+
     std::printf("test_audit_fixes: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

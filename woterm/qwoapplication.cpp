@@ -42,6 +42,8 @@
 #include <QJSEngine>
 #include <QQuickStyle>
 #include <QProcess>
+#include <QComboBox>
+#include <QStyledItemDelegate>
 
 QWoApplication::QWoApplication(int &argc, char **argv)
     : QApplication(argc, argv)
@@ -74,6 +76,16 @@ void QWoApplication::setWindowOpacity(QWidget *w)
 
 bool QWoApplication::notify(QObject *receiver, QEvent *ev)
 {
+    if(ev && ev->type() == QEvent::Polish) {
+        if(QComboBox *combo = qobject_cast<QComboBox*>(receiver)) {
+            if(!combo->property("_woStyledDelegate").toBool()) {
+                combo->setProperty("_woStyledDelegate", true);
+                if(qobject_cast<QStyledItemDelegate*>(combo->itemDelegate()) == nullptr) {
+                    combo->setItemDelegate(new QStyledItemDelegate(combo));
+                }
+            }
+        }
+    }
     return QApplication::notify(receiver, ev);
 }
 

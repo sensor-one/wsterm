@@ -914,8 +914,19 @@ bool QWoQuickCommandBar::showEditDialog(QuickCommandItem *item, bool isNew)
 
 void QWoQuickCommandBar::openAddDialog()
 {
+    openAddDialogWithPreset(QString(), true, true);
+}
+
+void QWoQuickCommandBar::openAddDialogWithPreset(const QString &command, bool appendEnter, bool parseEscapes)
+{
     QuickCommandItem it;
     it.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    it.command = command;
+    it.appendEnter = appendEnter;
+    it.parseEscapes = parseEscapes;
+    if(!command.trimmed().isEmpty()) {
+        it.label = command.section(QLatin1Char('\n'), 0, 0).trimmed().left(16);
+    }
     if(m_currentGroup != QStringLiteral("All")) {
         it.group = m_currentGroup;
     }

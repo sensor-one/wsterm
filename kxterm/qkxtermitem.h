@@ -236,6 +236,7 @@ public:
     Q_INVOKABLE void selectAll();
     Q_INVOKABLE QString copyAllText();
     Q_INVOKABLE QString currentCursorLineText() const;
+    Q_INVOKABLE QStringList recentPrimaryLines(int maxLogicalLines = 12) const;
     Q_INVOKABLE void tryToShowFindTool();
 
     void resetTermSize();

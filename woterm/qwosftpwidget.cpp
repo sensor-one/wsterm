@@ -2021,16 +2021,22 @@ void QWoSftpWidget::onRemoteLocateSshButtonClicked()
 
 void QWoSftpWidget::onRemoteFollowButtonClicked()
 {
+    QWoMainWindow *mw = QWoMainWindow::instance();
     QVariant v = ui->btnFollow->property(SYNC_FOLLOW_FLAG);
     if(v.toBool()) {
         ui->btnFollow->setProperty(SYNC_FOLLOW_FLAG, false);
         ui->btnFollow->setIcon(QIcon("../private/skins/black/select2.png"));
         ui->btnFollow->setToolTip(tr("The directory is out of sync with the terminal."));
+        if(mw) {
+            mw->showTemporaryStatus(tr("SFTP directory auto-sync disabled"), 2000);
+        }
     }else{
         ui->btnFollow->setProperty(SYNC_FOLLOW_FLAG, true);
         ui->btnFollow->setIcon(QIcon("../private/skins/black/select4.png"));
         ui->btnFollow->setToolTip(tr("Keep the directory synchronized with the terminal."));
-        locateSshCurrentPath(true);
+        if(!locateSshCurrentPath(true) && mw) {
+            mw->showTemporaryStatus(tr("SFTP auto-sync enabled; waiting for SSH directory update..."), 2500);
+        }
     }
 }
 

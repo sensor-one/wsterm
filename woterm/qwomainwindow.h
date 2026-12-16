@@ -131,6 +131,10 @@ private slots:
     void onToggleQuickCommandBar(bool visible);
     void onToggleCommandInput(bool visible);
     void onSendCommandInput(const QString& text, int targetMode, int *outSentCount = nullptr);
+    void onSendCommandRawBytes(const QByteArray& rawBytes, int targetMode, int *outSentCount = nullptr);
+    void onSaveCommandInputAsQuickCommand(const QString& command, bool appendEnter, bool parseEscapes);
+    void onLockCommandInputTargets(int targetMode, int *outCount);
+    void onUnlockCommandInputTargets();
 
     void onPlaybookButtonClicked();
     void onPlaybookAssistButtonClicked(QToolButton* btn);
@@ -225,6 +229,8 @@ private:
     void initToolBar();
     void initStatusBar();
     void initTabShortcuts();
+    void dispatchCommandInput(const QString& text, const QByteArray& rawBytes, bool isRawBytes, int targetMode, int *outSentCount);
+    QList<QPointer<QWoTermWidget>> collectCommandInputTargets(int targetMode, bool *outAmbiguous);
     void applyCustomShortcuts();
     void applyGlobalInputPreferences();
     void applyThemeWindowSurface();
@@ -331,6 +337,8 @@ private:
     QPointer<QAction> m_actFullScreen;
     QPointer<QSplitter> m_centralSplitter;
     QPointer<QWoCommandInputWidget> m_cmdInputWidget;
+    QList<QPointer<QWoTermWidget>> m_cmdInputLockedTargets;
+    bool m_cmdInputTargetsLocked = false;
     QPointer<QWoQuickCommandBar> m_quickCmdBar;
     QMap<QString, QList<QPointer<QToolButton>>> m_statusQuickButtons;
     QPointer<QLabel> m_lblStatusTab;

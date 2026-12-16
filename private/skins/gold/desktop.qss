@@ -192,6 +192,11 @@ QComboBox QAbstractItemView {
      border: 1px solid rgb(100,100,100);
 }
 
+QComboBox QAbstractItemView::item {
+     min-height: 26px;
+     padding: 3px 10px;
+}
+
 QComboBox::item:selected {
      selection-background-color: #CD9B1D;
      color: white;
@@ -737,28 +742,85 @@ QWidget#commandInputPanel {
     border-top: 1px solid rgb(150, 115, 24);
 }
 
-QComboBox#commandInputCombo {
-    background-color: rgb(70, 52, 10);
-    border: 1px solid rgb(165, 125, 28);
-    border-radius: 3px;
-    padding: 0px 6px;
-    min-height: 22px;
-    max-height: 22px;
+QFrame#commandInputSegGroup,
+QFrame#commandInputTimedGroup {
+    background-color: transparent;
+    border: 0px;
+}
+
+QToolButton#commandInputSegBtn {
+    background-color: rgb(105, 80, 16);
+    border: 1px solid #CD9B1D;
+    padding: 0px 10px;
     color: #fffbe6;
     font-size: 12px;
 }
 
-QCheckBox#commandInputCheck {
+QToolButton#commandInputSegBtn[segPos="left"] {
+    border-top-left-radius: 4px;
+    border-bottom-left-radius: 4px;
+}
+
+QToolButton#commandInputSegBtn[segPos="mid"] {
+    border-left: 0px;
+    border-radius: 0px;
+}
+
+QToolButton#commandInputSegBtn[segPos="right"] {
+    border-left: 0px;
+    border-top-right-radius: 4px;
+    border-bottom-right-radius: 4px;
+}
+
+QToolButton#commandInputSegBtn:hover {
+    background-color: rgb(135, 102, 22);
+    color: #ffffff;
+}
+
+QToolButton#commandInputSegBtn:checked {
+    background-color: #c99212;
+    border-color: #f0c446;
+    color: #ffffff;
+    font-weight: 600;
+}
+
+QToolButton#commandInputSegBtn[scopeLevel="all"]:checked {
+    background-color: #b5451b;
+    border-color: #ff9f43;
+    color: #ffffff;
+}
+
+QDoubleSpinBox#commandInputSpin,
+QSpinBox#commandInputSpin {
+    background-color: rgb(70, 52, 10);
+    border: 1px solid rgb(165, 125, 28);
+    border-radius: 4px;
+    padding: 0px 5px;
     color: #fffbe6;
     font-size: 12px;
-    spacing: 4px;
+}
+
+QToolButton#commandInputTimedBtn {
+    background-color: rgb(118, 90, 20);
+    border: 1px solid #CD9B1D;
+    border-radius: 4px;
+    padding: 0px 9px;
+    color: #fffbe6;
+    font-size: 12px;
+}
+
+QToolButton#commandInputTimedBtn:checked {
+    background-color: #a62626;
+    border-color: #d94c4c;
+    color: #ffffff;
+    font-weight: 600;
 }
 
 QToolButton#commandInputActionBtn {
     background-color: rgb(118, 90, 20);
     border: 1px solid #CD9B1D;
-    border-radius: 3px;
-    padding: 0px 6px;
+    border-radius: 4px;
+    padding: 0px 8px;
     color: #fffbe6;
     font-size: 12px;
 }
@@ -771,8 +833,8 @@ QToolButton#commandInputActionBtn:hover {
 QPushButton#commandInputSendBtn {
     background-color: #b8860b;
     border: 1px solid #e6b83a;
-    border-radius: 3px;
-    padding: 0px 12px;
+    border-radius: 4px;
+    padding: 0px 14px;
     color: #ffffff;
     font-size: 12px;
     font-weight: 600;
@@ -780,6 +842,29 @@ QPushButton#commandInputSendBtn {
 
 QPushButton#commandInputSendBtn:hover {
     background-color: #cf9a14;
+}
+
+QWidget#commandInputStatusBanner {
+    background-color: rgb(62, 46, 8);
+    border: 1px solid #e6b83a;
+    border-radius: 3px;
+}
+
+QLabel#commandInputStatusLabel {
+    background: transparent;
+    color: #fffbe6;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QToolButton#commandInputStopBtn {
+    background-color: #a62626;
+    border: 1px solid #d94c4c;
+    border-radius: 3px;
+    padding: 0px 8px;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 600;
 }
 
 QPlainTextEdit#commandInputEditor {

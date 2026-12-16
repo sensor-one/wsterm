@@ -601,6 +601,16 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     m_centralSplitter->setStretchFactor(1, 0);
     QObject::connect(m_cmdInputWidget, &QWoCommandInputWidget::sendCommandRequested,
                      this, &QWoMainWindow::onSendCommandInput);
+    QObject::connect(m_cmdInputWidget, &QWoCommandInputWidget::sendRawBytesRequested,
+                     this, &QWoMainWindow::onSendCommandRawBytes);
+    QObject::connect(m_cmdInputWidget, &QWoCommandInputWidget::saveAsQuickCommandRequested,
+                     this, &QWoMainWindow::onSaveCommandInputAsQuickCommand);
+    QObject::connect(m_cmdInputWidget, &QWoCommandInputWidget::statusHintRequested,
+                     this, &QWoMainWindow::showTemporaryStatus);
+    QObject::connect(m_cmdInputWidget, &QWoCommandInputWidget::lockTargetsRequested,
+                     this, &QWoMainWindow::onLockCommandInputTargets);
+    QObject::connect(m_cmdInputWidget, &QWoCommandInputWidget::unlockTargetsRequested,
+                     this, &QWoMainWindow::onUnlockCommandInputTargets);
     QObject::connect(m_cmdInputWidget, &QWoCommandInputWidget::focusTerminalRequested,
                      this, &QWoMainWindow::focusActiveTabContent);
     QObject::connect(m_cmdInputWidget, &QWoCommandInputWidget::closeRequested, this, [=]() {
@@ -1993,10 +2003,102 @@ void QWoMainWindow::onToggleCommandInput(bool visible)
 
 void QWoMainWindow::onSendCommandInput(const QString &text, int targetMode, int *outSentCount)
 {
+    dispatchCommandInput(text, QByteArray(), false, targetMode, outSentCount);
+}
+
+void QWoMainWindow::onSendCommandRawBytes(const QByteArray &rawBytes, int targetMode, int *outSentCount)
+{
+    dispatchCommandInput(QString(), rawBytes, true, targetMode, outSentCount);
+}
+
+void QWoMainWindow::onSaveCommandInputAsQuickCommand(const QString &command, bool appendEnter, bool parseEscapes)
+{
+    if(m_quickCmdBar) {
+        if(!m_quickCmdBar->isVisible()) {
+            onToggleQuickCommandBar(true);
+        }
+        m_quickCmdBar->openAddDialogWithPreset(command, appendEnter, parseEscapes);
+    }
+}
+
+QList<QPointer<QWoTermWidget>> QWoMainWindow::collectCommandInputTargets(int targetMode, bool *outAmbiguous)
+{
+    QList<QPointer<QWoTermWidget>> targets;
+    if(outAmbiguous) {
+        *outAmbiguous = false;
+    }
+
+    auto collectFromWidget = [&](QWidget *w, bool allPanes) {
+        if(w == nullptr) {
+            return;
+        }
+        if(QWoTermWidgetImpl *impl = qobject_cast<QWoTermWidgetImpl*>(w)) {
+            QList<QPointer<QWoTermWidget>> terms = impl->termAll();
+            if(terms.isEmpty()) {
+                return;
+            }
+            if(allPanes) {
+                for(int i = 0; i < terms.size(); ++i) {
+                    if(terms.at(i)) {
+                        targets.append(terms.at(i));
+                    }
+                }
+            }else{
+                QWoTermWidget *target = WoCommandDispatch::resolveSinglePaneTarget(
+                    terms,
+                    qobject_cast<QWoTermWidget*>(impl->lastFocusWidget()),
+                    QWoTermWidget::lastFocusTermWidget());
+                if(target != nullptr) {
+                    targets.append(QPointer<QWoTermWidget>(target));
+                }else if(outAmbiguous) {
+                    *outAmbiguous = true;
+                }
+            }
+            return;
+        }
+        if(QWoTermWidget *tw = w->findChild<QWoTermWidget*>()) {
+            targets.append(QPointer<QWoTermWidget>(tw));
+        }
+    };
+
+    if(targetMode == static_cast<int>(QWoCommandInputWidget::TargetAllTabs)) {
+        if(m_shower) {
+            for(int i = 0; i < m_shower->count(); ++i) {
+                collectFromWidget(m_shower->widget(i), true);
+            }
+        }
+        return targets;
+    }
+    const bool allPanes = (targetMode == static_cast<int>(QWoCommandInputWidget::TargetCurrentTabPanes));
+    collectFromWidget(activeShowerWidget(), allPanes);
+    return targets;
+}
+
+void QWoMainWindow::onLockCommandInputTargets(int targetMode, int *outCount)
+{
+    bool ambiguous = false;
+    m_cmdInputLockedTargets = collectCommandInputTargets(targetMode, &ambiguous);
+    m_cmdInputTargetsLocked = !m_cmdInputLockedTargets.isEmpty();
+    if(outCount) {
+        *outCount = m_cmdInputLockedTargets.size();
+    }
+    if(!m_cmdInputTargetsLocked) {
+        m_cmdInputLockedTargets.clear();
+    }
+}
+
+void QWoMainWindow::onUnlockCommandInputTargets()
+{
+    m_cmdInputTargetsLocked = false;
+    m_cmdInputLockedTargets.clear();
+}
+
+void QWoMainWindow::dispatchCommandInput(const QString &text, const QByteArray &rawBytes, bool isRawBytes, int targetMode, int *outSentCount)
+{
     if(outSentCount) {
         *outSentCount = 0;
     }
-    if(text.isEmpty()) {
+    if(isRawBytes ? rawBytes.isEmpty() : text.isEmpty()) {
         return;
     }
 
@@ -2019,65 +2121,35 @@ void QWoMainWindow::onSendCommandInput(const QString &text, int targetMode, int 
         return true;
     };
 
-    auto dispatchToTerm = [&](QWoTermWidget *t) {
-        if(t == nullptr) {
-            return;
-        }
-        if(!isTerminalReady(t)) {
+    // Timed / line-by-line runs use the targets captured at start, so switching tabs or
+    // focus mid-run never redirects the remaining commands into another session.
+    const QList<QPointer<QWoTermWidget>> targets = m_cmdInputTargetsLocked
+        ? m_cmdInputLockedTargets
+        : collectCommandInputTargets(targetMode, &ambiguousPane);
+
+    for(int i = 0; i < targets.size(); ++i) {
+        QWoTermWidget *t = targets.at(i);
+        if(t == nullptr || !isTerminalReady(t)) {
+            // Closed (null) or disconnected/read-only targets are skipped
             ++skippedCount;
-            return;
+            continue;
         }
-        const QByteArray encoded = QWoCommandInputWidget::encodeForCodec(text, t->currentTextCodec());
+        const QByteArray encoded = isRawBytes
+            ? rawBytes
+            : QWoCommandInputWidget::encodeForCodec(text, t->currentTextCodec());
         if(encoded.isEmpty()) {
             ++skippedCount;
-            return;
+            continue;
         }
         t->sendInput(encoded);
         ++sentCount;
-    };
+    }
 
-    auto sendToWidget = [&](QWidget *w, bool allPanes) {
-        if(w == nullptr) {
-            return;
-        }
-        if(QWoTermWidgetImpl *impl = qobject_cast<QWoTermWidgetImpl*>(w)) {
-            QList<QPointer<QWoTermWidget>> terms = impl->termAll();
-            if(terms.isEmpty()) {
-                return;
-            }
-            if(allPanes) {
-                for(int i = 0; i < terms.size(); ++i) {
-                    if(QWoTermWidget *t = terms.at(i)) {
-                        dispatchToTerm(t);
-                    }
-                }
-            }else{
-                QWoTermWidget *target = WoCommandDispatch::resolveSinglePaneTarget(
-                    terms,
-                    qobject_cast<QWoTermWidget*>(impl->lastFocusWidget()),
-                    QWoTermWidget::lastFocusTermWidget());
-                if(target != nullptr) {
-                    dispatchToTerm(target);
-                }else{
-                    ambiguousPane = true;
-                }
-            }
-            return;
-        }
-        if(QWoTermWidget *tw = w->findChild<QWoTermWidget*>()) {
-            dispatchToTerm(tw);
-        }
-    };
+    if(outSentCount) {
+        *outSentCount = sentCount;
+    }
 
     if(targetMode == static_cast<int>(QWoCommandInputWidget::TargetAllTabs)) {
-        if(m_shower) {
-            for(int i = 0; i < m_shower->count(); ++i) {
-                sendToWidget(m_shower->widget(i), true);
-            }
-        }
-        if(outSentCount) {
-            *outSentCount = sentCount;
-        }
         if(sentCount > 0 && skippedCount > 0) {
             showTemporaryStatus(
                 tr("Broadcast command to %1 terminal(s) (%2 disconnected/skipped)").arg(sentCount).arg(skippedCount),
@@ -2094,12 +2166,7 @@ void QWoMainWindow::onSendCommandInput(const QString &text, int targetMode, int 
         return;
     }
 
-    QWoShowerWidget *activeW = activeShowerWidget();
-    bool allPanes = (targetMode == static_cast<int>(QWoCommandInputWidget::TargetCurrentTabPanes));
-    sendToWidget(activeW, allPanes);
-    if(outSentCount) {
-        *outSentCount = sentCount;
-    }
+    const bool allPanes = (targetMode == static_cast<int>(QWoCommandInputWidget::TargetCurrentTabPanes));
     if(ambiguousPane) {
         showTemporaryStatus(tr("Cannot determine active pane in current tab; click a terminal pane first."), 2600);
     }else if(sentCount == 0 && skippedCount > 0) {
