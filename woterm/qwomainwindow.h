@@ -64,6 +64,7 @@ public:
     void refreshLoggingStatus();
     void onActiveTermFocusChanged();
     void showTemporaryStatus(const QString& msg, int durationMs = 3000);
+    void applyWindowsAppIcon(bool force = false);
     void reloadQuickCommandBar(bool ensureVisible = false);
     QString resolveSshCurrentPath(const QString &target, int gid) const;
     void handleTerminalNotification(QWoShowerWidget *tabOwner, const QString& title, const QString& body);
@@ -234,7 +235,6 @@ private:
     void applyCustomShortcuts();
     void applyGlobalInputPreferences();
     void applyThemeWindowSurface();
-    void applyWindowsAppIcon(bool force = false);
     void initFlexibleSidebars();
     void updateSidebarChromeLabels();
     void updateSftpPanelActiveState();

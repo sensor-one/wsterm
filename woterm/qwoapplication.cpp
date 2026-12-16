@@ -110,6 +110,12 @@ QWidget *QWoMainApplication::mainWindow()
 void QWoMainApplication::init()
 {
     m_main = new QWoMainWindow();
+#ifdef Q_OS_WIN
+    // Create the native HWND and bind WM_SETICON + Shell PropertyStore before ShowWindow
+    // registers the window with Windows 10/11 Explorer taskbar.
+    m_main->winId();
+    m_main->applyWindowsAppIcon(false);
+#endif
     m_main->show();
     QMetaObject::invokeMethod(m_main, "onAppStart", Qt::QueuedConnection);
 }

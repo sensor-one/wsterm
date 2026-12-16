@@ -109,6 +109,7 @@
 #include <QPainterPath>
 #include <QPen>
 #include <QPixmap>
+#include <QImage>
 #include <QPaintEvent>
 #include <QShowEvent>
 #include <QStylePainter>
@@ -123,6 +124,7 @@
 #include <Windows.h>
 #include <ObjBase.h>
 #include <Propsys.h>
+#include <ShObjIdl.h>
 #include <QLibrary>
 #include <cstring>
 #include <string>
@@ -682,10 +684,24 @@ QWoMainWindow::~QWoMainWindow()
         m_winBgBrush = nullptr;
     }
     if(m_winBigIcon != nullptr) {
+        if(testAttribute(Qt::WA_WState_Created)) {
+            HWND hwnd = reinterpret_cast<HWND>(winId());
+            if(hwnd != nullptr
+               && reinterpret_cast<void*>(::GetClassLongPtrW(hwnd, GCLP_HICON)) == m_winBigIcon) {
+                ::SetClassLongPtrW(hwnd, GCLP_HICON, 0);
+            }
+        }
         ::DestroyIcon(reinterpret_cast<HICON>(m_winBigIcon));
         m_winBigIcon = nullptr;
     }
     if(m_winSmallIcon != nullptr) {
+        if(testAttribute(Qt::WA_WState_Created)) {
+            HWND hwnd = reinterpret_cast<HWND>(winId());
+            if(hwnd != nullptr
+               && reinterpret_cast<void*>(::GetClassLongPtrW(hwnd, GCLP_HICONSM)) == m_winSmallIcon) {
+                ::SetClassLongPtrW(hwnd, GCLP_HICONSM, 0);
+            }
+        }
         ::DestroyIcon(reinterpret_cast<HICON>(m_winSmallIcon));
         m_winSmallIcon = nullptr;
     }
@@ -802,23 +818,84 @@ void QWoMainWindow::applyWindowsAppIcon(bool force)
     }
 
     const QString icoPath = QWoSetting::ensureAppIconIcoFile(styleKey);
-    if(icoPath.isEmpty()) {
-        return;
-    }
 
-    const std::wstring icoW = icoPath.toStdWString();
     const int bigCx = ::GetSystemMetrics(SM_CXICON);
     const int bigCy = ::GetSystemMetrics(SM_CYICON);
     const int smCx = ::GetSystemMetrics(SM_CXSMICON);
     const int smCy = ::GetSystemMetrics(SM_CYSMICON);
+    const int reqBigCx = bigCx > 0 ? bigCx : 32;
+    const int reqBigCy = bigCy > 0 ? bigCy : 32;
+    const int reqSmCx = smCx > 0 ? smCx : 16;
+    const int reqSmCy = smCy > 0 ? smCy : 16;
 
-    HICON newBig = reinterpret_cast<HICON>(
-        ::LoadImageW(nullptr, icoW.c_str(), IMAGE_ICON, bigCx > 0 ? bigCx : 32, bigCy > 0 ? bigCy : 32, LR_LOADFROMFILE));
-    HICON newSmall = reinterpret_cast<HICON>(
-        ::LoadImageW(nullptr, icoW.c_str(), IMAGE_ICON, smCx > 0 ? smCx : 16, smCy > 0 ? smCy : 16, LR_LOADFROMFILE));
+    auto createHiconFallback = [&styleKey](int w, int h) -> HICON {
+        QImage img(QWoSetting::appIconResourcePath(styleKey));
+        if(img.isNull()) {
+            return nullptr;
+        }
+        QImage argb = img.scaled(w, h, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+                         .convertToFormat(QImage::Format_ARGB32);
+        BITMAPV5HEADER bi;
+        std::memset(&bi, 0, sizeof(bi));
+        bi.bV5Size = sizeof(BITMAPV5HEADER);
+        bi.bV5Width = argb.width();
+        bi.bV5Height = -argb.height(); // top-down DIB
+        bi.bV5Planes = 1;
+        bi.bV5BitCount = 32;
+        bi.bV5Compression = BI_BITFIELDS;
+        bi.bV5RedMask   = 0x00FF0000;
+        bi.bV5GreenMask = 0x0000FF00;
+        bi.bV5BlueMask  = 0x000000FF;
+        bi.bV5AlphaMask = 0xFF000000;
+
+        void *bits = nullptr;
+        HDC hdc = ::GetDC(nullptr);
+        HBITMAP hColor = ::CreateDIBSection(hdc, reinterpret_cast<BITMAPINFO*>(&bi), DIB_RGB_COLORS, &bits, nullptr, 0);
+        ::ReleaseDC(nullptr, hdc);
+        if(hColor == nullptr || bits == nullptr) {
+            if(hColor != nullptr) {
+                ::DeleteObject(hColor);
+            }
+            return nullptr;
+        }
+        for(int y = 0; y < argb.height(); ++y) {
+            std::memcpy(static_cast<uchar*>(bits) + y * argb.width() * 4,
+                        argb.constScanLine(y),
+                        static_cast<size_t>(argb.width() * 4));
+        }
+        HBITMAP hMask = ::CreateBitmap(argb.width(), argb.height(), 1, 1, nullptr);
+        ICONINFO ii;
+        std::memset(&ii, 0, sizeof(ii));
+        ii.fIcon = TRUE;
+        ii.hbmColor = hColor;
+        ii.hbmMask = hMask;
+        HICON hIcon = ::CreateIconIndirect(&ii);
+        ::DeleteObject(hColor);
+        if(hMask != nullptr) {
+            ::DeleteObject(hMask);
+        }
+        return hIcon;
+    };
+
+    HICON newBig = nullptr;
+    HICON newSmall = nullptr;
+    if(!icoPath.isEmpty()) {
+        const std::wstring icoW = icoPath.toStdWString();
+        newBig = reinterpret_cast<HICON>(
+            ::LoadImageW(nullptr, icoW.c_str(), IMAGE_ICON, reqBigCx, reqBigCy, LR_LOADFROMFILE));
+        newSmall = reinterpret_cast<HICON>(
+            ::LoadImageW(nullptr, icoW.c_str(), IMAGE_ICON, reqSmCx, reqSmCy, LR_LOADFROMFILE));
+    }
+    if(newBig == nullptr) {
+        newBig = createHiconFallback(reqBigCx, reqBigCy);
+    }
+    if(newSmall == nullptr) {
+        newSmall = createHiconFallback(reqSmCx, reqSmCy);
+    }
 
     if(newBig != nullptr) {
         ::SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(newBig));
+        ::SetClassLongPtrW(hwnd, GCLP_HICON, reinterpret_cast<LONG_PTR>(newBig));
         if(m_winBigIcon != nullptr) {
             ::DestroyIcon(reinterpret_cast<HICON>(m_winBigIcon));
         }
@@ -826,53 +903,80 @@ void QWoMainWindow::applyWindowsAppIcon(bool force)
     }
     if(newSmall != nullptr) {
         ::SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(newSmall));
+        ::SetClassLongPtrW(hwnd, GCLP_HICONSM, reinterpret_cast<LONG_PTR>(newSmall));
         if(m_winSmallIcon != nullptr) {
             ::DestroyIcon(reinterpret_cast<HICON>(m_winSmallIcon));
         }
         m_winSmallIcon = reinterpret_cast<void*>(newSmall);
     }
 
-    // Update Windows Shell taskbar properties so Win10/11 taskbar renders the selected .ico immediately
-    QLibrary shell32(QStringLiteral("shell32"));
-    typedef HRESULT (WINAPI *SHGetPropertyStoreForWindowFn)(HWND, REFIID, void**);
-    SHGetPropertyStoreForWindowFn getPropStore =
-        reinterpret_cast<SHGetPropertyStoreForWindowFn>(shell32.resolve("SHGetPropertyStoreForWindow"));
-    if(getPropStore != nullptr) {
-        static const GUID kIidPropertyStore = {
-            0x886d8eeb, 0x8cf2, 0x4446, { 0x8d, 0x02, 0xcd, 0xba, 0x1d, 0xbd, 0xcf, 0x99 }
+    // Update Windows Shell taskbar properties so Win10/11 taskbar renders the selected .ico
+    if(!icoPath.isEmpty()) {
+        QLibrary shell32(QStringLiteral("shell32"));
+        typedef HRESULT (WINAPI *SHGetPropertyStoreForWindowFn)(HWND, REFIID, void**);
+        SHGetPropertyStoreForWindowFn getPropStore =
+            reinterpret_cast<SHGetPropertyStoreForWindowFn>(shell32.resolve("SHGetPropertyStoreForWindow"));
+        if(getPropStore != nullptr) {
+            static const GUID kIidPropertyStore = {
+                0x886d8eeb, 0x8cf2, 0x4446, { 0x8d, 0x02, 0xcd, 0xba, 0x1d, 0xbd, 0xcf, 0x99 }
+            };
+            IPropertyStore *store = nullptr;
+            if(SUCCEEDED(getPropStore(hwnd, kIidPropertyStore, reinterpret_cast<void**>(&store))) && store != nullptr) {
+                static const GUID kFmtAppUserModel = {
+                    0x9F4C2855, 0x9F79, 0x4B39, { 0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3 }
+                };
+                const PROPERTYKEY kPkeyRelaunchCmd     = { kFmtAppUserModel, 2 };
+                const PROPERTYKEY kPkeyRelaunchIcon    = { kFmtAppUserModel, 3 };
+                const PROPERTYKEY kPkeyRelaunchDisplay = { kFmtAppUserModel, 4 };
+                const PROPERTYKEY kPkeyAppUserModelId  = { kFmtAppUserModel, 5 };
+
+                auto setPropString = [](IPropertyStore *s, const PROPERTYKEY &pk, const QString &val) {
+                    PROPVARIANT pv;
+                    PropVariantInit(&pv);
+                    const std::wstring w = val.toStdWString();
+                    const size_t bytes = (w.size() + 1) * sizeof(wchar_t);
+                    wchar_t *buf = static_cast<wchar_t*>(::CoTaskMemAlloc(bytes));
+                    if(buf != nullptr) {
+                        std::memcpy(buf, w.c_str(), bytes);
+                        pv.vt = VT_LPWSTR;
+                        pv.pwszVal = buf;
+                        s->SetValue(pk, pv);
+                        ::CoTaskMemFree(buf);
+                    }
+                };
+
+                const QString exePath = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+                setPropString(store, kPkeyAppUserModelId, QStringLiteral("FOSTerm.App.") + styleKey);
+                setPropString(store, kPkeyRelaunchIcon, icoPath + QStringLiteral(",0"));
+                setPropString(store, kPkeyRelaunchDisplay, QStringLiteral("FOSTerm"));
+                setPropString(store, kPkeyRelaunchCmd, QStringLiteral("\"") + exePath + QStringLiteral("\""));
+                store->Commit();
+                store->Release();
+            }
+        }
+    }
+
+    // On live icon switch while the window is already visible on the Windows 10/11 taskbar,
+    // Explorer caches the taskbar button icon; DeleteTab + AddTab forces an immediate reload.
+    if(force && isVisible()) {
+        static const GUID kClsidTaskbarList = {
+            0x56FDF344, 0xFD6D, 0x11d0, { 0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90 }
         };
-        IPropertyStore *store = nullptr;
-        if(SUCCEEDED(getPropStore(hwnd, kIidPropertyStore, reinterpret_cast<void**>(&store))) && store != nullptr) {
-            static const GUID kFmtAppUserModel = {
-                0x9F4C2855, 0x9F79, 0x4B39, { 0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3 }
-            };
-            const PROPERTYKEY kPkeyRelaunchCmd     = { kFmtAppUserModel, 2 };
-            const PROPERTYKEY kPkeyRelaunchIcon    = { kFmtAppUserModel, 3 };
-            const PROPERTYKEY kPkeyRelaunchDisplay = { kFmtAppUserModel, 4 };
-            const PROPERTYKEY kPkeyAppUserModelId  = { kFmtAppUserModel, 5 };
-
-            auto setPropString = [](IPropertyStore *s, const PROPERTYKEY &pk, const QString &val) {
-                PROPVARIANT pv;
-                PropVariantInit(&pv);
-                const std::wstring w = val.toStdWString();
-                const size_t bytes = (w.size() + 1) * sizeof(wchar_t);
-                wchar_t *buf = static_cast<wchar_t*>(::CoTaskMemAlloc(bytes));
-                if(buf != nullptr) {
-                    std::memcpy(buf, w.c_str(), bytes);
-                    pv.vt = VT_LPWSTR;
-                    pv.pwszVal = buf;
-                    s->SetValue(pk, pv);
-                    ::CoTaskMemFree(buf);
+        static const GUID kIidTaskbarList = {
+            0x56FDF342, 0xFD6D, 0x11d0, { 0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90 }
+        };
+        ITaskbarList *taskbar = nullptr;
+        HRESULT hr = ::CoCreateInstance(kClsidTaskbarList, nullptr, CLSCTX_INPROC_SERVER,
+                                        kIidTaskbarList, reinterpret_cast<void**>(&taskbar));
+        if(SUCCEEDED(hr) && taskbar != nullptr) {
+            if(SUCCEEDED(taskbar->HrInit())) {
+                taskbar->DeleteTab(hwnd);
+                taskbar->AddTab(hwnd);
+                if(isActiveWindow()) {
+                    taskbar->ActivateTab(hwnd);
                 }
-            };
-
-            const QString exePath = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
-            setPropString(store, kPkeyAppUserModelId, QStringLiteral("FOSTerm.App.") + styleKey);
-            setPropString(store, kPkeyRelaunchIcon, icoPath + QStringLiteral(",0"));
-            setPropString(store, kPkeyRelaunchDisplay, QStringLiteral("FOSTerm"));
-            setPropString(store, kPkeyRelaunchCmd, QStringLiteral("\"") + exePath + QStringLiteral("\""));
-            store->Commit();
-            store->Release();
+            }
+            taskbar->Release();
         }
     }
 

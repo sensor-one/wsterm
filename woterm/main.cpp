@@ -24,6 +24,16 @@
 #include <QQmlContext>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
+#ifdef Q_OS_WIN
+#include <QLibrary>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
+#endif
 
 #include "qkxcipher.h"
 
@@ -172,6 +182,15 @@ int main_pc_main(int argc, char *argv[])
     QApplication::setAttribute(Qt::AA_DisableWindowContextHelpButton);
     QApplication::setAttribute(Qt::AA_MacDontSwapCtrlAndMeta);
 #ifdef Q_OS_WIN
+    {
+        // Set an explicit process AppUserModelID before QApplication/HWND creation so Windows 10/11
+        // taskbar does not permanently bind the running window to fosterm.exe's cached PE icon.
+        QLibrary shell32(QStringLiteral("shell32"));
+        typedef HRESULT (WINAPI *SetAumidFn)(PCWSTR);
+        if(SetAumidFn setAumid = reinterpret_cast<SetAumidFn>(shell32.resolve("SetCurrentProcessExplicitAppUserModelID"))) {
+            setAumid(L"FOSTerm.App");
+        }
+    }
     static QWoMainApplication app(argc, argv);
 #else
     QWoMainApplication app(argc, argv);
