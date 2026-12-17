@@ -1699,20 +1699,18 @@ void QWoMainWindow::refreshTabVisualState(int idx)
         }
     }
 
+    const bool hasNotif = isTabNotified(sw);
     const bool showOutputActivity =
         (connState != QWoShowerWidget::eTabStateDisconnected
          && connState != QWoShowerWidget::eTabStatePartialDisconnected
-         && !isTabNotified(sw)
-         && isTabOutputActive(sw));
+         && (isTabOutputActive(sw) || (hasNotif && m_tabActivityHighlightEnabled)));
     sw->setProperty("tabOutputActivityVisual", showOutputActivity);
 
     if(connState == QWoShowerWidget::eTabStateDisconnected) {
         m_tab->setTabTextColor(idx, QColor(QStringLiteral("#EE534F")));
     }else if(connState == QWoShowerWidget::eTabStatePartialDisconnected) {
         m_tab->setTabTextColor(idx, QColor(QStringLiteral("#F0883E")));
-    }else if(isTabNotified(sw)) {
-        m_tab->setTabTextColor(idx, QColor(QStringLiteral("#F38BA8")));
-    }else if(showOutputActivity) {
+    }else if(showOutputActivity || hasNotif) {
         const bool isLightSkin = (QWoTheme::instance()->skinUniqueName() == QLatin1String("light"));
         const TabActivityPalette pal = resolveTabActivityPalette(m_tabActivityStyle, isLightSkin);
         m_tab->setTabTextColor(idx, pal.text);

@@ -544,7 +544,7 @@ bool QWoShower::openVnc(const QString &target)
     return true;
 }
 
-bool QWoShower::openWebBrowser(const QString &url, const QString &title, bool fixedTitle)
+bool QWoShower::openWebBrowser(const QString &url, const QString &title, bool fixedTitle, bool fromPopup)
 {
 #ifdef FOSTERM_ENABLE_WEBVIEW2
     if(m_implCount >= QKxVer::instance()->maxTabCount()) {
@@ -557,6 +557,7 @@ bool QWoShower::openWebBrowser(const QString &url, const QString &title, bool fi
     QWoWebBrowserWidget *impl = new QWoWebBrowserWidget(tabName, url, this);
     impl->setProperty("ETabLimitType", ELT_WEB);
     impl->setProperty("webFixedTitle", fixedTitle);
+    impl->setOpenedFromPopup(fromPopup);
     createTab(impl, m_webico, tabName);
     QObject::connect(impl, &QWoWebBrowserWidget::tabTitleChanged, this, [this](QWoShowerWidget *w, const QString &newTitle) {
         if(!m_tab || !w || newTitle.isEmpty()) {
@@ -592,13 +593,25 @@ bool QWoShower::openWebBrowser(const QString &url, const QString &title, bool fi
         }
     });
     QObject::connect(impl, &QWoWebBrowserWidget::openNewTabRequested, this, [this](const QString &newUrl) {
-        openWebBrowser(newUrl);
+        openWebBrowser(newUrl, QString(), false, true);
+    });
+    QObject::connect(impl, &QWoWebBrowserWidget::closeTabRequested, this, [this](QWoShowerWidget *w) {
+        if(!m_tab || !w) {
+            return;
+        }
+        for(int i = 0; i < m_tab->count(); ++i) {
+            if(m_tab->tabData(i).value<QWoShowerWidget*>() == w) {
+                closeSession(i, true);
+                break;
+            }
+        }
     });
     m_implCount++;
     return true;
 #else
     Q_UNUSED(title);
     Q_UNUSED(fixedTitle);
+    Q_UNUSED(fromPopup);
     if(!url.trimmed().isEmpty()) {
         QDesktopServices::openUrl(QUrl(url.trimmed(), QUrl::TolerantMode));
         return true;

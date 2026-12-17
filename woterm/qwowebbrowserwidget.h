@@ -117,6 +117,7 @@ public:
 
     void navigate(const QString &url);
     QString currentUrl() const;
+    void setOpenedFromPopup(bool fromPopup);
 
     void stopSession() override;
     void reconnectSession(bool all) override;
@@ -126,6 +127,7 @@ signals:
     void pageActivityDetected(QWoShowerWidget *self);
     void webNotificationRequested(QWoShowerWidget *self, const QString &title, const QString &body);
     void openNewTabRequested(const QString &url);
+    void closeTabRequested(QWoShowerWidget *self);
 
 protected:
     bool handleTabMouseEvent(QMouseEvent *ev) override;
@@ -169,6 +171,10 @@ private:
     bool m_initStarted;
     bool m_ready;
     bool m_initialLoadDone = false;
+    bool m_openedFromPopup = false;
+    bool m_hasCommittedPage = false;
+    bool m_downloadStartedInPopup = false;
+    int m_activePopupDownloads = 0;
 
     QPointer<QToolButton> m_btnBack;
     QPointer<QToolButton> m_btnForward;

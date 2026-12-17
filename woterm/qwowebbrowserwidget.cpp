@@ -31,6 +31,7 @@
 #include <QLabel>
 #include <QLibrary>
 #include <QLineEdit>
+#include <QList>
 #include <QMenu>
 #include <QPushButton>
 #include <QResizeEvent>
@@ -39,7 +40,9 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QUrl>
+#include <QUrlQuery>
 #include <QVBoxLayout>
+#include <QVector>
 
 #if defined(Q_OS_WIN) && defined(HAVE_WEBVIEW2_SDK)
 #ifndef NOMINMAX
@@ -200,6 +203,32 @@ private:
     Fn m_fn;
 };
 
+class DownloadStartingHandler : public Wv2HandlerBase<ICoreWebView2DownloadStartingEventHandler>
+{
+public:
+    using Fn = std::function<HRESULT(ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs*)>;
+    explicit DownloadStartingHandler(Fn fn) : m_fn(std::move(fn)) {}
+    HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2 *sender, ICoreWebView2DownloadStartingEventArgs *args) override
+    {
+        return m_fn ? m_fn(sender, args) : S_OK;
+    }
+private:
+    Fn m_fn;
+};
+
+class DownloadStateChangedHandler : public Wv2HandlerBase<ICoreWebView2StateChangedEventHandler>
+{
+public:
+    using Fn = std::function<HRESULT(ICoreWebView2DownloadOperation*, IUnknown*)>;
+    explicit DownloadStateChangedHandler(Fn fn) : m_fn(std::move(fn)) {}
+    HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2DownloadOperation *sender, IUnknown *args) override
+    {
+        return m_fn ? m_fn(sender, args) : S_OK;
+    }
+private:
+    Fn m_fn;
+};
+
 class CertErrorHandler : public Wv2HandlerBase<ICoreWebView2ServerCertificateErrorDetectedEventHandler>
 {
 public:
@@ -280,17 +309,79 @@ struct WebView2LoaderApi {
     }
 };
 
+struct SharedWebView2Env {
+    ICoreWebView2Environment *env = nullptr;
+    bool creating = false;
+    bool versionChecked = false;
+    bool versionOk = false;
+    HRESULT lastVersionHr = S_OK;
+    bool cleanupRegistered = false;
+    QList<std::function<void(HRESULT, ICoreWebView2Environment*)>> waiters;
+
+    static SharedWebView2Env &instance()
+    {
+        static SharedWebView2Env inst;
+        return inst;
+    }
+};
+
+bool isLikelyDirectDownloadUrl(const QString &rawUrl)
+{
+    const QString trimmed = rawUrl.trimmed();
+    if(trimmed.isEmpty()) {
+        return false;
+    }
+    if(trimmed.startsWith(QLatin1String("blob:"), Qt::CaseInsensitive)
+       || trimmed.startsWith(QLatin1String("data:"), Qt::CaseInsensitive)) {
+        return true;
+    }
+    const QUrl parsed(trimmed, QUrl::TolerantMode);
+    if(!parsed.isValid()) {
+        return false;
+    }
+    const QUrlQuery query(parsed);
+    if(query.hasQueryItem(QStringLiteral("download"))) {
+        const QString v = query.queryItemValue(QStringLiteral("download")).trimmed().toLower();
+        if(v.isEmpty() || v == QLatin1String("1") || v == QLatin1String("true") || v == QLatin1String("yes")) {
+            return true;
+        }
+    }
+    const QString disp = query.queryItemValue(QStringLiteral("response-content-disposition")).toLower();
+    if(disp.contains(QLatin1String("attachment"))) {
+        return true;
+    }
+    const QString path = parsed.path().toLower();
+    static const char *const kDirectDownloadExts[] = {
+        ".zip", ".rar", ".7z", ".tar", ".gz", ".tgz", ".bz2", ".xz",
+        ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+        ".exe", ".msi", ".dmg", ".pkg", ".deb", ".rpm", ".apk", ".iso", ".bin"
+    };
+    for(int i = 0; i < static_cast<int>(sizeof(kDirectDownloadExts) / sizeof(kDirectDownloadExts[0])); ++i) {
+        if(path.endsWith(QLatin1String(kDirectDownloadExts[i]))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 #endif // Q_OS_WIN && HAVE_WEBVIEW2_SDK
 
 struct QWoWebBrowserWidget::WebView2State
 {
 #if defined(Q_OS_WIN) && defined(HAVE_WEBVIEW2_SDK)
+    struct TrackedDownload {
+        ICoreWebView2DownloadOperation *op = nullptr;
+        EventRegistrationToken token = {};
+    };
+
     ICoreWebView2Environment *env = nullptr;
     ICoreWebView2Controller *controller = nullptr;
     ICoreWebView2 *webview = nullptr;
+    ICoreWebView2_4 *webview4 = nullptr;
     ICoreWebView2_14 *webview14 = nullptr;
     QSharedPointer<QTemporaryDir> exceptionProfile;
+    QVector<TrackedDownload> trackedDownloads;
 
     EventRegistrationToken tokNavStart = {};
     EventRegistrationToken tokNavDone = {};
@@ -299,6 +390,7 @@ struct QWoWebBrowserWidget::WebView2State
     EventRegistrationToken tokNewWindow = {};
     EventRegistrationToken tokCertErr = {};
     EventRegistrationToken tokWebMsg = {};
+    EventRegistrationToken tokDownloadStarting = {};
     bool hasNavStart = false;
     bool hasNavDone = false;
     bool hasSrcChanged = false;
@@ -306,9 +398,32 @@ struct QWoWebBrowserWidget::WebView2State
     bool hasNewWindow = false;
     bool hasCertErr = false;
     bool hasWebMsg = false;
+    bool hasDownloadStarting = false;
+
+    void releaseTrackedDownloads()
+    {
+        for(int i = 0; i < trackedDownloads.size(); ++i) {
+            TrackedDownload &td = trackedDownloads[i];
+            if(td.op) {
+                td.op->remove_StateChanged(td.token);
+                td.op->Release();
+                td.op = nullptr;
+            }
+        }
+        trackedDownloads.clear();
+    }
 
     void releaseAll()
     {
+        releaseTrackedDownloads();
+        if(webview4) {
+            if(hasDownloadStarting) {
+                webview4->remove_DownloadStarting(tokDownloadStarting);
+                hasDownloadStarting = false;
+            }
+            webview4->Release();
+            webview4 = nullptr;
+        }
         if(webview14) {
             if(exceptionProfile) {
                 auto *handler = new ClearCertHandler;
@@ -551,6 +666,9 @@ void QWoWebBrowserWidget::initWebView()
     }
     m_initStarted = true;
     m_initialLoadDone = false;
+    m_hasCommittedPage = false;
+    m_downloadStartedInPopup = false;
+    m_activePopupDownloads = 0;
     m_lastDocumentTitle.clear();
 
 #if defined(Q_OS_WIN) && defined(HAVE_WEBVIEW2_SDK)
@@ -572,30 +690,34 @@ void QWoWebBrowserWidget::initWebView()
     const std::wstring fixedDirW = useFixedDir ? localFixedDir.toStdWString() : std::wstring();
     PCWSTR browserFolder = useFixedDir ? fixedDirW.c_str() : nullptr;
 
-    if(api.getVersion != nullptr) {
+    SharedWebView2Env &shared = SharedWebView2Env::instance();
+    if(api.getVersion != nullptr && !shared.versionChecked) {
         LPWSTR verStr = nullptr;
-        HRESULT verHr = api.getVersion(browserFolder, &verStr);
+        shared.lastVersionHr = api.getVersion(browserFolder, &verStr);
         if(verStr != nullptr) {
             ::CoTaskMemFree(verStr);
         }
-        if(FAILED(verHr)) {
-            m_initStarted = false;
-            showErrorPanel(
-                tr("Microsoft Edge WebView2 Runtime Not Installed"),
-                tr("No WebView2 Runtime was detected on this Windows machine (code 0x%1).\n\n"
-                   "To enable the built-in browser:\n"
-                   "1. Install Microsoft Edge WebView2 Runtime (Evergreen Standalone Installer x64 for offline intranets), OR\n"
-                   "2. Extract the WebView2 Fixed Version runtime into FOSTerm's bin/webview2/ folder.\n\n"
-                   "Meanwhile, you can open this URL directly in your system browser.")
-                    .arg(static_cast<quint32>(verHr), 8, 16, QLatin1Char('0')));
-            return;
-        }
+        shared.versionOk = SUCCEEDED(shared.lastVersionHr);
+        shared.versionChecked = shared.versionOk;
+    }
+    if(api.getVersion != nullptr && !shared.versionOk) {
+        m_initStarted = false;
+        showErrorPanel(
+            tr("Microsoft Edge WebView2 Runtime Not Installed"),
+            tr("No WebView2 Runtime was detected on this Windows machine (code 0x%1).\n\n"
+               "To enable the built-in browser:\n"
+               "1. Install Microsoft Edge WebView2 Runtime (Evergreen Standalone Installer x64 for offline intranets), OR\n"
+               "2. Extract the WebView2 Fixed Version runtime into FOSTerm's bin/webview2/ folder.\n\n"
+               "Meanwhile, you can open this URL directly in your system browser.")
+                .arg(static_cast<quint32>(shared.lastVersionHr), 8, 16, QLatin1Char('0')));
+        return;
     }
 
+    const bool useIsolatedProfile = !m_allowedCert.sha256.isEmpty();
     QString userDataDir = QDir::toNativeSeparators(
         QDir::cleanPath(QWoSetting::applicationDataPath() + QStringLiteral("/webview2")));
     // ALWAYS_ALLOW is cached by the browser process. Never use it in the shared profile.
-    if(!m_allowedCert.sha256.isEmpty()) {
+    if(useIsolatedProfile) {
         m_wv->exceptionProfile.reset(new QTemporaryDir());
         if(!m_wv->exceptionProfile->isValid()) {
             m_initStarted = false;
@@ -604,13 +726,11 @@ void QWoWebBrowserWidget::initWebView()
         }
         userDataDir = QDir::toNativeSeparators(m_wv->exceptionProfile->path());
     }
-    QDir().mkpath(userDataDir);
-    const std::wstring userDataW = userDataDir.toStdWString();
 
     QPointer<QWoWebBrowserWidget> self(this);
-    auto *envHandler = new EnvCompletedHandler([self](HRESULT hr, ICoreWebView2Environment *env) -> HRESULT {
+    auto onEnvReady = [self](HRESULT hr, ICoreWebView2Environment *env) {
         if(self.isNull()) {
-            return S_OK;
+            return;
         }
         if(FAILED(hr) || env == nullptr) {
             self->m_initStarted = false;
@@ -619,7 +739,7 @@ void QWoWebBrowserWidget::initWebView()
                 tr("WebView2 environment creation failed (HRESULT 0x%1).\n"
                    "Ensure Microsoft Edge WebView2 Runtime is installed and the data folder is writable.")
                     .arg(static_cast<quint32>(hr), 8, 16, QLatin1Char('0')));
-            return S_OK;
+            return;
         }
 
         if(self->m_wv->env) {
@@ -634,7 +754,7 @@ void QWoWebBrowserWidget::initWebView()
             self->showErrorPanel(
                 tr("Failed to Create Browser Host Window"),
                 tr("Unable to acquire native window handle for WebView2."));
-            return S_OK;
+            return;
         }
 
         auto *ctrlHandler = new CtrlCompletedHandler([self](HRESULT chr, ICoreWebView2Controller *ctrl) -> HRESULT {
@@ -645,6 +765,13 @@ void QWoWebBrowserWidget::initWebView()
                 return S_OK;
             }
             if(FAILED(chr) || ctrl == nullptr) {
+                if(!self->m_wv->exceptionProfile) {
+                    SharedWebView2Env &sh = SharedWebView2Env::instance();
+                    if(sh.env != nullptr && sh.env == self->m_wv->env) {
+                        sh.env->Release();
+                        sh.env = nullptr;
+                    }
+                }
                 self->m_initStarted = false;
                 self->showErrorPanel(
                     tr("Failed to Create WebView2 Controller"),
@@ -665,6 +792,70 @@ void QWoWebBrowserWidget::initWebView()
                 return S_OK;
             }
             self->m_wv->webview = wv;
+
+            // Optional ICoreWebView2_4 to track popup-triggered file downloads and close blank download tabs
+            ICoreWebView2_4 *wv4 = nullptr;
+            if(SUCCEEDED(wv->QueryInterface(IID_ICoreWebView2_4, reinterpret_cast<void**>(&wv4))) && wv4 != nullptr) {
+                self->m_wv->webview4 = wv4;
+                auto *dlHandler = new DownloadStartingHandler([self](ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs *args) -> HRESULT {
+                    if(self.isNull() || args == nullptr || !self->m_openedFromPopup || self->m_hasCommittedPage) {
+                        return S_OK;
+                    }
+                    ICoreWebView2DownloadOperation *op = nullptr;
+                    if(SUCCEEDED(args->get_DownloadOperation(&op)) && op != nullptr) {
+                        self->m_downloadStartedInPopup = true;
+                        self->m_activePopupDownloads++;
+                        EventRegistrationToken stateTok = {};
+                        auto *stateHandler = new DownloadStateChangedHandler([self](ICoreWebView2DownloadOperation *senderOp, IUnknown*) -> HRESULT {
+                            if(self.isNull() || senderOp == nullptr) {
+                                return S_OK;
+                            }
+                            COREWEBVIEW2_DOWNLOAD_STATE st = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
+                            if(SUCCEEDED(senderOp->get_State(&st))
+                               && (st == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED || st == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED)) {
+                                if(self->m_wv) {
+                                    for(int i = 0; i < self->m_wv->trackedDownloads.size(); ++i) {
+                                        if(self->m_wv->trackedDownloads.at(i).op == senderOp) {
+                                            senderOp->remove_StateChanged(self->m_wv->trackedDownloads.at(i).token);
+                                            senderOp->Release();
+                                            self->m_wv->trackedDownloads.removeAt(i);
+                                            break;
+                                        }
+                                    }
+                                }
+                                if(self->m_activePopupDownloads > 0) {
+                                    self->m_activePopupDownloads--;
+                                }
+                                if(self->m_activePopupDownloads == 0 && self->m_openedFromPopup && !self->m_hasCommittedPage) {
+                                    QTimer::singleShot(300, self.data(), [self]() {
+                                        if(!self.isNull() && self->m_activePopupDownloads == 0 && !self->m_hasCommittedPage) {
+                                            emit self->closeTabRequested(self.data());
+                                        }
+                                    });
+                                }
+                            }
+                            return S_OK;
+                        });
+                        if(SUCCEEDED(op->add_StateChanged(stateHandler, &stateTok))) {
+                            WebView2State::TrackedDownload td;
+                            td.op = op;
+                            td.token = stateTok;
+                            self->m_wv->trackedDownloads.append(td);
+                        }else{
+                            op->Release();
+                            if(self->m_activePopupDownloads > 0) {
+                                self->m_activePopupDownloads--;
+                            }
+                        }
+                        stateHandler->Release();
+                    }
+                    return S_OK;
+                });
+                if(SUCCEEDED(wv4->add_DownloadStarting(dlHandler, &self->m_wv->tokDownloadStarting))) {
+                    self->m_wv->hasDownloadStarting = true;
+                }
+                dlHandler->Release();
+            }
 
             // Optional ICoreWebView2_14 for intranet self-signed certificate override
             ICoreWebView2_14 *wv14 = nullptr;
@@ -738,10 +929,24 @@ void QWoWebBrowserWidget::initWebView()
             }
             navStartH->Release();
 
-            auto *navDoneH = new NavCompletedHandler([self](ICoreWebView2 *sender, ICoreWebView2NavigationCompletedEventArgs*) -> HRESULT {
+            auto *navDoneH = new NavCompletedHandler([self](ICoreWebView2 *sender, ICoreWebView2NavigationCompletedEventArgs *args) -> HRESULT {
                 if(!self.isNull()) {
                     self->m_isLoading = false;
                     self->m_initialLoadDone = true;
+                    BOOL isSuccess = FALSE;
+                    if(args != nullptr) {
+                        args->get_IsSuccess(&isSuccess);
+                    }
+                    if(isSuccess == TRUE && !self->m_downloadStartedInPopup && sender != nullptr) {
+                        LPWSTR srcUri = nullptr;
+                        if(SUCCEEDED(sender->get_Source(&srcUri)) && srcUri != nullptr) {
+                            const QString s = QString::fromWCharArray(srcUri);
+                            ::CoTaskMemFree(srcUri);
+                            if(!s.isEmpty() && s != QLatin1String("about:blank")) {
+                                self->m_hasCommittedPage = true;
+                            }
+                        }
+                    }
                     if(self->m_lastDocumentTitle.isEmpty() && sender != nullptr) {
                         LPWSTR title = nullptr;
                         if(SUCCEEDED(sender->get_DocumentTitle(&title)) && title != nullptr) {
@@ -805,7 +1010,7 @@ void QWoWebBrowserWidget::initWebView()
             }
             titleH->Release();
 
-            auto *newWinH = new NewWindowHandler([self](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs *args) -> HRESULT {
+            auto *newWinH = new NewWindowHandler([self](ICoreWebView2 *sender, ICoreWebView2NewWindowRequestedEventArgs *args) -> HRESULT {
                 if(!self.isNull() && args != nullptr) {
                     LPWSTR uri = nullptr;
                     if(SUCCEEDED(args->get_Uri(&uri)) && uri != nullptr) {
@@ -813,7 +1018,16 @@ void QWoWebBrowserWidget::initWebView()
                         ::CoTaskMemFree(uri);
                         if(!u.isEmpty()) {
                             args->put_Handled(TRUE);
-                            emit self->openNewTabRequested(u);
+                            const bool canInPlaceDownload =
+                                sender != nullptr
+                                && isLikelyDirectDownloadUrl(u)
+                                && (!self->m_wv->exceptionProfile || self->m_allowedCert.sameOrigin(QUrl(u)));
+                            if(canInPlaceDownload) {
+                                const std::wstring wurl = u.toStdWString();
+                                sender->Navigate(wurl.c_str());
+                            }else{
+                                emit self->openNewTabRequested(u);
+                            }
                         }
                     }
                 }
@@ -871,6 +1085,10 @@ void QWoWebBrowserWidget::initWebView()
                 L"FostermNotification.prototype.addEventListener=function(){};"
                 L"FostermNotification.prototype.removeEventListener=function(){};"
                 L"try{window.Notification=FostermNotification;}catch(e){}"
+                L"document.addEventListener('click',function(ev){"
+                L"try{var el=ev.target;while(el&&el.tagName!=='A'){el=el.parentElement;}"
+                L"if(el&&el.hasAttribute('download')&&el.target&&el.target.toLowerCase()==='_blank'){"
+                L"el.removeAttribute('target');}}catch(e){}},true);"
                 L"})();";
             wv->AddScriptToExecuteOnDocumentCreated(kNotifHookScript, nullptr);
 
@@ -889,15 +1107,79 @@ void QWoWebBrowserWidget::initWebView()
         HRESULT ctrlHr = env->CreateCoreWebView2Controller(hwnd, ctrlHandler);
         ctrlHandler->Release();
         if(FAILED(ctrlHr)) {
+            if(!self->m_wv->exceptionProfile) {
+                SharedWebView2Env &sh = SharedWebView2Env::instance();
+                if(sh.env != nullptr && sh.env == self->m_wv->env) {
+                    sh.env->Release();
+                    sh.env = nullptr;
+                }
+            }
             self->m_initStarted = false;
             self->showErrorPanel(
                 tr("Failed to Create WebView2 Controller"),
                 tr("CreateCoreWebView2Controller returned HRESULT 0x%1.")
                     .arg(static_cast<quint32>(ctrlHr), 8, 16, QLatin1Char('0')));
         }
+    };
+
+    if(!useIsolatedProfile) {
+        if(shared.env != nullptr) {
+            onEnvReady(S_OK, shared.env);
+            return;
+        }
+        shared.waiters.append(onEnvReady);
+        if(shared.creating) {
+            return;
+        }
+        shared.creating = true;
+        QDir().mkpath(userDataDir);
+        const std::wstring userDataW = userDataDir.toStdWString();
+        auto *envHandler = new EnvCompletedHandler([](HRESULT hr, ICoreWebView2Environment *env) -> HRESULT {
+            SharedWebView2Env &s = SharedWebView2Env::instance();
+            s.creating = false;
+            if(SUCCEEDED(hr) && env != nullptr) {
+                if(s.env != nullptr) {
+                    s.env->Release();
+                }
+                s.env = env;
+                s.env->AddRef();
+                if(!s.cleanupRegistered && qApp != nullptr) {
+                    s.cleanupRegistered = true;
+                    QObject::connect(qApp, &QCoreApplication::aboutToQuit, []() {
+                        SharedWebView2Env &sh = SharedWebView2Env::instance();
+                        if(sh.env != nullptr) {
+                            sh.env->Release();
+                            sh.env = nullptr;
+                        }
+                    });
+                }
+            }
+            const auto callbacks = s.waiters;
+            s.waiters.clear();
+            for(int i = 0; i < callbacks.size(); ++i) {
+                callbacks.at(i)(hr, env);
+            }
+            return S_OK;
+        });
+        HRESULT envHr = api.createEnv(browserFolder, userDataW.c_str(), nullptr, envHandler);
+        envHandler->Release();
+        if(FAILED(envHr)) {
+            shared.creating = false;
+            const auto callbacks = shared.waiters;
+            shared.waiters.clear();
+            for(int i = 0; i < callbacks.size(); ++i) {
+                callbacks.at(i)(envHr, nullptr);
+            }
+        }
+        return;
+    }
+
+    QDir().mkpath(userDataDir);
+    const std::wstring userDataW = userDataDir.toStdWString();
+    auto *envHandler = new EnvCompletedHandler([onEnvReady](HRESULT hr, ICoreWebView2Environment *env) -> HRESULT {
+        onEnvReady(hr, env);
         return S_OK;
     });
-
     HRESULT envHr = api.createEnv(browserFolder, userDataW.c_str(), nullptr, envHandler);
     envHandler->Release();
     if(FAILED(envHr)) {
@@ -937,6 +1219,11 @@ void QWoWebBrowserWidget::navigate(const QString &url)
 QString QWoWebBrowserWidget::currentUrl() const
 {
     return m_currentUrl;
+}
+
+void QWoWebBrowserWidget::setOpenedFromPopup(bool fromPopup)
+{
+    m_openedFromPopup = fromPopup;
 }
 
 void QWoWebBrowserWidget::stopSession()
