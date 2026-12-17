@@ -165,6 +165,11 @@ QKxTermItem::QKxTermItem(QWidget* parent)
         setBackgroundColor(m_colorSchema->background());
     }
 
+    m_asciiUniform[0] = false;
+    m_asciiUniform[1] = false;
+    m_asciiUniform[2] = false;
+    m_asciiUniform[3] = false;
+
     QFont ft = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     QString family = ft.family();
     int pt = ft.pointSize();
@@ -201,6 +206,14 @@ QFontInfo QKxTermItem::setTerminalFont(const QString &family, int fontSize)
 QFont QKxTermItem::font() const
 {
     return m_font;
+}
+
+bool QKxTermItem::isAsciiStyleUniform(int styleMask) const
+{
+    if(styleMask < 0 || styleMask >= 4) {
+        return false;
+    }
+    return m_asciiUniform[styleMask];
 }
 
 void QKxTermItem::setFont(const QFont &ft)
@@ -2629,50 +2642,56 @@ void QKxTermItem::updateScrollValue(int val)
 
 void QKxTermItem::updateFontInfo()
 {
-    QFont ft = m_font;
-    ft.setUnderline(true);
-    ft.setOverline(true);
-    ft.setBold(true); // must use bold for bold font, the text will be higher than not bold.
-    QFontMetrics fm(ft);
-    QSize sz = fm.size(TEXT_DRAW_FLAGS, LTR_OVERRIDE_CHAR+QLatin1String(REPCHAR));
-    uint cnt = qstrlen(REPCHAR);
-    int w = qMax(1, qCeil(qreal(sz.width()) / qreal(cnt)));
-    int h = sz.height();
-    int n = fm.lineWidth();
+    // Measure cell width from the regular font (NOT bold) so fonts with synthetic bold
+    // (e.g. Lucida Console, NSimSun/SimHei, Cascadia Light, MS Gothic, Fixedsys) do not
+    // inflate m_fontWidth by +1px per column and cause cumulative cursor misalignment.
+    QFontMetrics fmReg(m_font, this);
+    QFontMetricsF fmRegF(m_font, this);
+    const QString repStr = QLatin1String(REPCHAR);
+    const qreal avgW = repStr.isEmpty() ? 8.0 : (fmRegF.horizontalAdvance(repStr) / qreal(repStr.length()));
+    int w = qMax(1, qRound(avgW));
 
-    // the fact is that (ascent + descent) not equal height.
-    //int ascent = fm.ascent();
-    //int descent = fm.descent();
-    //Q_ASSERT((ascent + descent) == h);
-#ifdef QT_DEBUG2
-    ft.setBold(false);
-    QFontMetrics fontMetrics(ft);
-    qDebug() << "ascent" << fontMetrics.ascent();
-    qDebug()<<fontMetrics.boundingRect(LTR_OVERRIDE_CHAR+'A');
-    qDebug()<<fontMetrics.boundingRect(LTR_OVERRIDE_CHAR+'g');
-    qDebug()<<fontMetrics.boundingRect(LTR_OVERRIDE_CHAR+'8');
-    qDebug()<<fontMetrics.boundingRect(LTR_OVERRIDE_CHAR+QLatin1String("Ag8"));
-    qDebug()<<fontMetrics.boundingRect(0, 0, 100, h*2, Qt::AlignTop, LTR_OVERRIDE_CHAR+QLatin1String("Ag8"));
-    qDebug()<<fontMetrics.boundingRect(0, 0, 100, h*2, Qt::AlignBaseline, LTR_OVERRIDE_CHAR+QLatin1String("Ag8"));
-    qDebug()<<fontMetrics.boundingRect(0, 0, 100, h*2, Qt::AlignBottom, LTR_OVERRIDE_CHAR+QLatin1String("Ag8"));
-    qDebug()<<fontMetrics.boundingRect(0, 0, 100, h*2, Qt::AlignTop, LTR_OVERRIDE_CHAR+QLatin1String("Ag8"));
-    ft.setBold(true);
-    QFontMetrics fontMetrics2(ft);
-    qDebug()<<"-" << "ascent" << fontMetrics.ascent();
-    qDebug()<<"-" <<fontMetrics2.boundingRect('A');
-    qDebug()<<"-" <<fontMetrics2.boundingRect('g');
-    qDebug()<<"-" <<fontMetrics2.boundingRect('8');
-    qDebug()<<"-" <<fontMetrics2.boundingRect("Age");
-    qDebug()<<"-" <<fontMetrics2.boundingRect(0, 0, 100, h*2, Qt::AlignTop, LTR_OVERRIDE_CHAR+QLatin1String("aaa"));
-    qDebug()<<"-" <<fontMetrics2.boundingRect(0, 0, 100, h*2, Qt::AlignBaseline, LTR_OVERRIDE_CHAR+QLatin1String("aaa"));
-    qDebug()<<"-" <<fontMetrics2.boundingRect(0, 0, 100, h*2, Qt::AlignBottom, LTR_OVERRIDE_CHAR+QLatin1String("age"));
-    qDebug()<<"-" <<fontMetrics2.boundingRect(0, 0, 100, h*2, Qt::AlignTop, LTR_OVERRIDE_CHAR+QLatin1String("age"));
-#endif
+    // Measure height/lineWidth with bold+decorations included so bold or underlined glyphs are never clipped.
+    QFont ftBold = m_font;
+    ftBold.setUnderline(true);
+    ftBold.setOverline(true);
+    ftBold.setBold(true);
+    QFontMetrics fmBold(ftBold, this);
+    int h = qMax(1, qMax(fmReg.height(), fmBold.height()));
+    int n = qMax(fmReg.lineWidth(), fmBold.lineWidth());
+
+    // Determine per style (regular/bold/italic/bold+italic) whether batched ASCII drawText
+    // matches the exact column grid m_fontWidth. Any style that deviates (proportional fonts,
+    // synthetic-bold fonts, fractional advances, or width-altering ligatures) automatically
+    // uses grid-locked per-cell rendering in drawLine() so text and cursor never drift.
+    auto checkAsciiUniform = [&](bool bold, bool italic) -> bool {
+        QFont testFt = m_font;
+        testFt.setBold(bold);
+        testFt.setItalic(italic);
+        QFontMetricsF fm(testFt, this);
+        const qreal target = qreal(w);
+        for(int ch = 0x20; ch <= 0x7E; ++ch) {
+            if(qAbs(fm.horizontalAdvance(QChar(ch)) - target) > 0.05) {
+                return false;
+            }
+        }
+        static const QString ligProbe = QStringLiteral("-> != === >= <= fi fl WiM");
+        if(qAbs(fm.horizontalAdvance(ligProbe) - target * qreal(ligProbe.length())) > 0.15) {
+            return false;
+        }
+        return true;
+    };
+    m_asciiUniform[0] = checkAsciiUniform(false, false);
+    m_asciiUniform[1] = checkAsciiUniform(true, false);
+    m_asciiUniform[2] = checkAsciiUniform(false, true);
+    m_asciiUniform[3] = checkAsciiUniform(true, true);
 
     m_fontWidth = w;
     m_fontHeight = h;
     m_lineWidth = n; // the width of the underline and strikeout lines, adjusted for the point size of the font.
     m_glyphWidthCache.clear();
+    m_cursorRect = QRect();
+    m_cursorRectLast = QRect();
 }
 
 void QKxTermItem::updateTermSize()
@@ -2938,17 +2957,17 @@ void QKxTermItem::drawLine(QPainter *p, int row,  const TermLine &line)
             p->setPen(fg);
         }
 
+        const int styleIdx = ((attr.flags & TermAttributes::AF_Bold) ? 1 : 0)
+                           | ((attr.flags & TermAttributes::AF_Italic) ? 2 : 0);
         if(!isAsciiRun && !out.isEmpty()) {
             qreal glyphW = 0.0;
             if(!hasExtra) {
-                quint64 styleMask = ((attr.flags & TermAttributes::AF_Bold) ? 1ULL : 0ULL)
-                                  | ((attr.flags & TermAttributes::AF_Italic) ? 2ULL : 0ULL);
-                quint64 cacheKey = (styleMask << 32) | quint64(singleCodepoint);
+                quint64 cacheKey = (quint64(styleIdx) << 32) | quint64(singleCodepoint);
                 auto itW = m_glyphWidthCache.constFind(cacheKey);
                 if(itW != m_glyphWidthCache.constEnd()) {
                     glyphW = itW.value();
                 }else{
-                    QFontMetricsF fm(ft);
+                    QFontMetricsF fm(ft, this);
                     glyphW = fm.horizontalAdvance(out);
                     if(m_glyphWidthCache.size() > 8192) {
                         m_glyphWidthCache.clear();
@@ -2956,7 +2975,7 @@ void QKxTermItem::drawLine(QPainter *p, int row,  const TermLine &line)
                     m_glyphWidthCache.insert(cacheKey, glyphW);
                 }
             }else{
-                QFontMetricsF fm(ft);
+                QFontMetricsF fm(ft, this);
                 glyphW = fm.horizontalAdvance(out);
             }
             qreal targetW = qreal(m_fontWidth * cnt);
@@ -2969,6 +2988,46 @@ void QKxTermItem::drawLine(QPainter *p, int row,  const TermLine &line)
                 p->restore();
             }else{
                 p->drawText(rt, TEXT_DRAW_FLAGS, LTR_OVERRIDE_CHAR + out);
+            }
+        }else if(isAsciiRun && !m_asciiUniform[styleIdx] && !out.isEmpty()) {
+            // Grid-locked per-cell rendering for non-uniform styles (proportional fonts,
+            // synthetic-bold fonts, fractional advances, or width-altering ligatures).
+            const unsigned int decoMask = TermAttributes::AF_Underline
+                                        | TermAttributes::AF_Strike
+                                        | TermAttributes::AF_Overline;
+            const bool hasDeco = (attr.flags & decoMask) != 0;
+            const qreal targetW = qreal(m_fontWidth);
+            for(int i = 0; i < out.length(); ++i) {
+                const QChar ch = out.at(i);
+                if(ch == QLatin1Char(' ') && !hasDeco) {
+                    continue;
+                }
+                const QRect cellRt(rt.left() + i * m_fontWidth, rt.top(), m_fontWidth, rt.height());
+                const quint64 cacheKey = (quint64(styleIdx) << 32) | quint64(ch.unicode());
+                qreal glyphW = 0.0;
+                auto itW = m_glyphWidthCache.constFind(cacheKey);
+                if(itW != m_glyphWidthCache.constEnd()) {
+                    glyphW = itW.value();
+                }else{
+                    QFontMetricsF fm(ft, this);
+                    glyphW = fm.horizontalAdvance(ch);
+                    if(m_glyphWidthCache.size() > 8192) {
+                        m_glyphWidthCache.clear();
+                    }
+                    m_glyphWidthCache.insert(cacheKey, glyphW);
+                }
+                const QString glyphText = QString(LTR_OVERRIDE_CHAR) + ch;
+                if(glyphW > targetW + 0.5 && targetW > 0.0) {
+                    p->save();
+                    p->translate(cellRt.left(), 0);
+                    p->scale(targetW / glyphW, 1.0);
+                    QRect scaledRt(0, cellRt.top(), qCeil(glyphW) + 2, cellRt.height());
+                    p->drawText(scaledRt, TEXT_DRAW_FLAGS, glyphText);
+                    p->restore();
+                }else{
+                    const int xOff = (glyphW < targetW - 1.0) ? qRound((targetW - glyphW) * 0.5) : 0;
+                    p->drawText(cellRt.translated(xOff, 0), TEXT_DRAW_FLAGS, glyphText);
+                }
             }
         }else{
             p->drawText(rt, TEXT_DRAW_FLAGS, LTR_OVERRIDE_CHAR + out);

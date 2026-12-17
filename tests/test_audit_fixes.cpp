@@ -1,8 +1,13 @@
 #include <QApplication>
 #include <QDir>
+#include <QEventLoop>
 #include <QFile>
+#include <QFontDatabase>
+#include <QFontMetricsF>
+#include <QImage>
 #include <QTemporaryDir>
 #include <QTextCodec>
+#include <QTimer>
 #include <cstdio>
 
 #include "qkxtermitem.h"
@@ -562,6 +567,125 @@ int main(int argc, char **argv)
                   && b.received.isEmpty()
                   && c.received.size() == 1 && c.received.at(0).first == 1 && c.received.at(0).second == "cd /tmp",
                   "P1-2 case 3: C's new connection (gen=2) never receives tail command 'pwd'");
+        }
+    }
+
+    // 9. Regression: Font change must not cause cumulative cursor misalignment (synthetic-bold & proportional fonts)
+    {
+        QKxTermItem fontTerm;
+        fontTerm.resize(900, 300);
+        fontTerm.updateTermSize();
+        fontTerm.setOutputHighlightEnabled(false);
+        QCoreApplication::processEvents(); // drain any queued startup diagnostic messages
+
+        auto verifyRenderedAlignment = [&](const QString &family, int pt, bool bold, const char *label) {
+            fontTerm.parse("\x1b" "c"); // RIS reset to (0,0) and clean attributes
+            fontTerm.setTerminalFont(family, pt);
+            const int cw = fontTerm.cellWidth();
+            const int ch = fontTerm.cellHeight();
+            check(cw > 0 && ch > 0, label);
+
+            QByteArray payload;
+            if(bold) {
+                payload.append("\x1b[1m");
+            }
+            payload.append(QByteArray(40, 'M'));
+            fontTerm.parse(payload);
+            {
+                // Allow QKxTermItem's 20ms repaint coalescing timer (m_ticker) to flush m_image.
+                QEventLoop loop;
+                QTimer::singleShot(45, &loop, SLOT(quit()));
+                loop.exec();
+            }
+
+            const QRect curPx = fontTerm.cursorViewportRect();
+            if(curPx.left() != 40 * cw) {
+                const QSize ts = fontTerm.termSize();
+                const QStringList lines = fontTerm.recentPrimaryLines(6);
+                std::fprintf(stderr, "  diag [%s]: fam=%s pt=%d widget=%dx%d term=%dx%d cw=%d ch=%d curPx=(%d,%d,%dx%d) expectedLeft=%d lines=%d\n",
+                             label,
+                             fontTerm.terminalFont().family().toUtf8().constData(),
+                             fontTerm.terminalFont().pointSize(),
+                             fontTerm.width(), fontTerm.height(),
+                             ts.width(), ts.height(),
+                             cw, ch, curPx.left(), curPx.top(), curPx.width(), curPx.height(), 40 * cw,
+                             lines.size());
+                for(int li = 0; li < lines.size(); ++li) {
+                    std::fprintf(stderr, "    line[%d]=<%s>\n", li, lines.at(li).toUtf8().constData());
+                }
+            }
+            check(curPx.left() == 40 * cw, label);
+
+            // Render onto QImage and verify the last character ('M' at col 39) actually draws
+            // inside [39*cw, 40*cw) right next to the cursor at 40*cw (no cumulative drift!).
+            QImage img(fontTerm.size(), QImage::Format_ARGB32_Premultiplied);
+            img.fill(Qt::black);
+            fontTerm.render(&img);
+
+            // Determine background color from an empty pixel far to the right on row 0
+            const int sampleX = qMin(img.width() - 2, 55 * cw);
+            const int sampleY = qMin(img.height() - 2, ch / 2);
+            const QRgb bgRgb = img.pixel(sampleX, sampleY);
+
+            int rightmostGlyphX = -1;
+            const int scanLimitX = qMin(img.width(), 40 * cw);
+            const int scanLimitY = qMin(img.height(), ch);
+            for(int x = scanLimitX - 1; x >= 0; --x) {
+                bool found = false;
+                for(int y = 0; y < scanLimitY; ++y) {
+                    if(img.pixel(x, y) != bgRgb) {
+                        found = true;
+                        break;
+                    }
+                }
+                if(found) {
+                    rightmostGlyphX = x;
+                    break;
+                }
+            }
+            // Under offscreen without system fonts, glyphs may not paint pixels; only check pixel drift when painted.
+            if(rightmostGlyphX >= 0) {
+                const int col39Start = 39 * cw;
+                if(!(rightmostGlyphX >= col39Start - 1 && rightmostGlyphX < 40 * cw)) {
+                    std::fprintf(stderr, "  diag [%s]: cw=%d rightmostGlyphX=%d expected=[%d,%d)\n",
+                                 label, cw, rightmostGlyphX, col39Start - 1, 40 * cw);
+                }
+                check(rightmostGlyphX >= col39Start - 1 && rightmostGlyphX < 40 * cw, label);
+            }
+        };
+
+        const QStringList fams = QFontDatabase().families();
+        verifyRenderedAlignment(fontTerm.terminalFont().family(), 12, false, "Font alignment: default font regular");
+
+        if(fams.contains(QStringLiteral("Lucida Console"))) {
+            fontTerm.setTerminalFont(QStringLiteral("Lucida Console"), 12);
+            QFontMetricsF fmReg(fontTerm.terminalFont(), &fontTerm);
+            const int expectedRegW = qRound(fmReg.horizontalAdvance(QLatin1Char('M')));
+            check(fontTerm.cellWidth() == expectedRegW,
+                  "Font metrics: Lucida Console cellWidth uses regular advance (not inflated synthetic bold)");
+            check(fontTerm.isAsciiStyleUniform(0),
+                  "Font metrics: Lucida Console regular style is uniform fast-path");
+            QFont ftBold = fontTerm.terminalFont();
+            ftBold.setBold(true);
+            QFontMetricsF fmBold(ftBold, &fontTerm);
+            if(qAbs(fmBold.horizontalAdvance(QLatin1Char('M')) - qreal(expectedRegW)) > 0.05) {
+                check(!fontTerm.isAsciiStyleUniform(1),
+                      "Font metrics: Lucida Console synthetic-bold style uses grid-locked per-cell rendering");
+            }
+            verifyRenderedAlignment(QStringLiteral("Lucida Console"), 12, false, "Font alignment: Lucida Console regular");
+            verifyRenderedAlignment(QStringLiteral("Lucida Console"), 12, true,  "Font alignment: Lucida Console bold");
+        }
+        if(fams.contains(QStringLiteral("Arial"))) {
+            fontTerm.setTerminalFont(QStringLiteral("Arial"), 12);
+            check(!fontTerm.isAsciiStyleUniform(0),
+                  "Font metrics: proportional Arial automatically uses grid-locked per-cell rendering");
+            verifyRenderedAlignment(QStringLiteral("Arial"), 12, false, "Font alignment: Arial proportional regular");
+        }
+        if(fams.contains(QStringLiteral("Consolas"))) {
+            fontTerm.setTerminalFont(QStringLiteral("Consolas"), 12);
+            check(fontTerm.isAsciiStyleUniform(0) && fontTerm.isAsciiStyleUniform(1),
+                  "Font metrics: Consolas keeps fast-path for regular and bold");
+            verifyRenderedAlignment(QStringLiteral("Consolas"), 12, false, "Font alignment: Consolas regular");
         }
     }
 

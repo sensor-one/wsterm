@@ -105,6 +105,9 @@ public:
 
     QFont terminalFont() const;
     QFontInfo setTerminalFont(const QString& family, int fontSize);
+    int cellWidth() const { return m_fontWidth; }
+    int cellHeight() const { return m_fontHeight + m_spaceLine + m_lineWidth; }
+    bool isAsciiStyleUniform(int styleMask = 0) const;
     static QFont createFont(const QString& familiy, int fontSize=12);
 
     QString textCodec() const;
@@ -375,6 +378,7 @@ private:
     int m_fontWidth;
     int m_fontHeight;
     int m_lineWidth;
+    bool m_asciiUniform[4];
     int m_scrollValue;
     int m_scrollMaxValue;
     bool m_autoScrollToEnd;
