@@ -146,10 +146,10 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
         ui->skinChooser->setCurrentText(friendName);
     }
 
-    // Reorganize dialog into 3 clean tabs: General, Mouse & Copy/Paste, Shortcuts
+    // Reorganize dialog into 4 clean tabs: General, Tabs & Sidebars, Terminal & Mouse, Shortcuts
     QTabWidget *tabs = new QTabWidget(this);
 
-    // Tab 1: General (Language, Skin, App Icon, Terminal Display & Tools)
+    // Tab 1: General (Language, Skin, App Icon, Import & Migration)
     {
         QScrollArea *genScroll = new QScrollArea(tabs);
         genScroll->setWidgetResizable(true);
@@ -210,51 +210,6 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
         iconLay->addWidget(lblAppIconHint, 1);
         lay->addWidget(grpAppIcon);
 
-        QGroupBox *grpTermDisplay = new QGroupBox(tr("Terminal Display"), tabGeneral);
-        QVBoxLayout *tdLay = new QVBoxLayout(grpTermDisplay);
-        tdLay->setSpacing(6);
-        m_chkOutputHighlight = new QCheckBox(
-            tr("Enable terminal output syntax highlighting (timestamps, IPs, URLs, paths, log levels)"),
-            grpTermDisplay);
-        m_chkOutputHighlight->setToolTip(
-            tr("Automatically colorizes plain uncolored terminal output (dates, times, IP/MAC addresses, URLs, paths, ERROR/WARN/OK keywords) while leaving server ANSI colors and full-screen TUI apps untouched. Takes effect immediately."));
-        m_chkOutputHighlight->setChecked(QWoSetting::outputHighlightEnabled());
-        tdLay->addWidget(m_chkOutputHighlight);
-
-        QHBoxLayout *acRow = new QHBoxLayout();
-        acRow->setSpacing(8);
-        m_chkAutoComplete = new QCheckBox(
-            tr("Enable terminal command auto-completion popup (Tab to complete, Enter to run)"),
-            grpTermDisplay);
-        m_chkAutoComplete->setToolTip(
-            tr("Learns frequently executed shell commands and shows a cursor-following suggestion popup as you type (skips passwords and full-screen TUI apps). Takes effect immediately."));
-        m_chkAutoComplete->setChecked(QWoSetting::termAutoCompleteEnabled());
-        acRow->addWidget(m_chkAutoComplete, 1);
-        QPushButton *btnClearAcHist = new QPushButton(tr("Clear History"), grpTermDisplay);
-        btnClearAcHist->setToolTip(tr("Clear all learned terminal command history used by auto-completion"));
-        QObject::connect(btnClearAcHist, &QPushButton::clicked, this, [this]() {
-            QWoCommandHistory::instance()->clear();
-            QKxMessageBox::information(this, tr("Information"), tr("Learned command history has been cleared."));
-        });
-        acRow->addWidget(btnClearAcHist);
-        tdLay->addLayout(acRow);
-
-        lay->addWidget(grpTermDisplay);
-
-        QGroupBox *grpSftpOpt = new QGroupBox(tr("SFTP Side Panel"), tabGeneral);
-        QVBoxLayout *sftpOptLay = new QVBoxLayout(grpSftpOpt);
-        sftpOptLay->setSpacing(4);
-        m_chkAutoConnectSftp = new QCheckBox(
-            tr("Auto-connect right SFTP panel when opening SSH sessions"), grpSftpOpt);
-        m_chkAutoConnectSftp->setChecked(QWoSetting::autoConnectSftpPanel());
-        QLabel *lblSftpOptHint = new QLabel(
-            tr("Leave unchecked for Cisco/Huawei and other network devices that only allow SSH shell; you can still click \"Connect SFTP\" in the panel whenever needed."),
-            grpSftpOpt);
-        lblSftpOptHint->setWordWrap(true);
-        sftpOptLay->addWidget(m_chkAutoConnectSftp);
-        sftpOptLay->addWidget(lblSftpOptHint);
-        lay->addWidget(grpSftpOpt);
-
         QGroupBox *grpQuickImport = new QGroupBox(tr("Import & Migration"), tabGeneral);
         QVBoxLayout *qiLay = new QVBoxLayout(grpQuickImport);
         qiLay->setSpacing(6);
@@ -302,66 +257,18 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
         tabs->addTab(genScroll, tr("General"));
     }
 
-    // Tab 2: Mouse & Copy/Paste habits
+    // Tab 2: Tabs & Sidebars (Tab Bar behavior, Sidebar state & SFTP panel)
     {
-        QWidget *tabMouse = new QWidget(tabs);
-        QVBoxLayout *lay = new QVBoxLayout(tabMouse);
+        QScrollArea *layoutScroll = new QScrollArea(tabs);
+        layoutScroll->setWidgetResizable(true);
+        layoutScroll->setFrameShape(QFrame::NoFrame);
+
+        QWidget *tabLayout = new QWidget(layoutScroll);
+        QVBoxLayout *lay = new QVBoxLayout(tabLayout);
         lay->setContentsMargins(12, 12, 12, 12);
         lay->setSpacing(12);
 
-        QGroupBox *grpRightClick = new QGroupBox(tr("Terminal Right-Click Behavior"), tabMouse);
-        QVBoxLayout *rcLay = new QVBoxLayout(grpRightClick);
-        rcLay->setSpacing(8);
-
-        m_radRightClickMenu = new QRadioButton(
-            tr("Right-click opens context menu (paste with shortcut, default Ctrl+V)"), grpRightClick);
-        m_radRightClickPaste = new QRadioButton(
-            tr("Right-click pastes clipboard directly (Shift+Right-click opens context menu)"), grpRightClick);
-
-        bool directPaste = QWoSetting::rightClickDirectPaste();
-        m_radRightClickPaste->setChecked(directPaste);
-        m_radRightClickMenu->setChecked(!directPaste);
-
-        rcLay->addWidget(m_radRightClickMenu);
-        rcLay->addWidget(m_radRightClickPaste);
-        lay->addWidget(grpRightClick);
-
-        QGroupBox *grpTuiMouse = new QGroupBox(tr("TUI App Mouse Mode (herdr / tmux / vim / htop)"), tabMouse);
-        QVBoxLayout *tuiLay = new QVBoxLayout(grpTuiMouse);
-        tuiLay->setSpacing(6);
-
-        m_radTuiPasteMiddleMenu = new QRadioButton(
-            tr("Right-click pastes directly; Middle-click (or Alt+Right-click) opens app menu (Recommended)"), grpTuiMouse);
-        m_radTuiAppPassthrough = new QRadioButton(
-            tr("Right-click opens app menu; Middle-click pastes directly"), grpTuiMouse);
-        m_radTuiSinglePasteDoubleApp = new QRadioButton(
-            tr("Single right-click pastes (~220ms); Double right-click opens app menu"), grpTuiMouse);
-
-        QString tuiMode = QWoSetting::tuiMouseRightClickMode();
-        if(tuiMode == QLatin1String("app_passthrough")) {
-            m_radTuiAppPassthrough->setChecked(true);
-        }else if(tuiMode == QLatin1String("single_paste_double_app")) {
-            m_radTuiSinglePasteDoubleApp->setChecked(true);
-        }else{
-            m_radTuiPasteMiddleMenu->setChecked(true);
-        }
-
-        tuiLay->addWidget(m_radTuiPasteMiddleMenu);
-        tuiLay->addWidget(m_radTuiAppPassthrough);
-        tuiLay->addWidget(m_radTuiSinglePasteDoubleApp);
-        lay->addWidget(grpTuiMouse);
-
-        QGroupBox *grpSelect = new QGroupBox(tr("Selection & Copy"), tabMouse);
-        QVBoxLayout *selLay = new QVBoxLayout(grpSelect);
-        selLay->setSpacing(8);
-
-        m_chkAutoCopyOnSelect = new QCheckBox(
-            tr("Auto-copy selected text to clipboard on mouse release"), grpSelect);
-        m_chkAutoCopyOnSelect->setChecked(QWoSetting::autoCopyOnSelect());
-        selLay->addWidget(m_chkAutoCopyOnSelect);
-        lay->addWidget(grpSelect);
-
-        QGroupBox *grpTabBar = new QGroupBox(tr("Tab Bar"), tabMouse);
+        QGroupBox *grpTabBar = new QGroupBox(tr("Tab Bar"), tabLayout);
         QVBoxLayout *tabBarVBox = new QVBoxLayout(grpTabBar);
         tabBarVBox->setSpacing(8);
 
@@ -426,18 +333,151 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
 
         lay->addWidget(grpTabBar);
 
+        QGroupBox *grpSidebars = new QGroupBox(tr("Sidebars & SFTP"), tabLayout);
+        QVBoxLayout *sideLay = new QVBoxLayout(grpSidebars);
+        sideLay->setSpacing(6);
+
+        m_chkPerTabSidebar = new QCheckBox(
+            tr("Remember left/right sidebar visibility independently per tab"), grpSidebars);
+        m_chkPerTabSidebar->setChecked(QWoSetting::perTabSidebarState());
+        QLabel *lblPerTabSidebarHint = new QLabel(
+            tr("When unchecked (default), sidebars follow a shared global state across tabs, while the SFTP sidebar still auto-hides on non-SSH tabs (e.g., Web, RDP)."),
+            grpSidebars);
+        lblPerTabSidebarHint->setWordWrap(true);
+        sideLay->addWidget(m_chkPerTabSidebar);
+        sideLay->addWidget(lblPerTabSidebarHint);
+
+        sideLay->addSpacing(4);
+
+        m_chkAutoConnectSftp = new QCheckBox(
+            tr("Auto-connect right SFTP panel when opening SSH sessions"), grpSidebars);
+        m_chkAutoConnectSftp->setChecked(QWoSetting::autoConnectSftpPanel());
+        QLabel *lblSftpOptHint = new QLabel(
+            tr("Leave unchecked for Cisco/Huawei and other network devices that only allow SSH shell; you can still click \"Connect SFTP\" in the panel whenever needed."),
+            grpSidebars);
+        lblSftpOptHint->setWordWrap(true);
+        sideLay->addWidget(m_chkAutoConnectSftp);
+        sideLay->addWidget(lblSftpOptHint);
+
+        lay->addWidget(grpSidebars);
+
+        QLabel *lblLayoutTip = new QLabel(
+            tr("Tab bar and sidebar settings take effect immediately without restarting."), tabLayout);
+        lblLayoutTip->setWordWrap(true);
+        lay->addWidget(lblLayoutTip);
+        lay->addStretch(1);
+
+        layoutScroll->setWidget(tabLayout);
+        tabs->addTab(layoutScroll, tr("Tabs && Sidebars"));
+    }
+
+    // Tab 3: Terminal & Mouse (Display helpers, Right-click, TUI mouse, Selection & Copy)
+    {
+        QScrollArea *termScroll = new QScrollArea(tabs);
+        termScroll->setWidgetResizable(true);
+        termScroll->setFrameShape(QFrame::NoFrame);
+
+        QWidget *tabTerm = new QWidget(termScroll);
+        QVBoxLayout *lay = new QVBoxLayout(tabTerm);
+        lay->setContentsMargins(12, 12, 12, 12);
+        lay->setSpacing(10);
+
+        QGroupBox *grpTermDisplay = new QGroupBox(tr("Terminal Display"), tabTerm);
+        QVBoxLayout *tdLay = new QVBoxLayout(grpTermDisplay);
+        tdLay->setSpacing(6);
+        m_chkOutputHighlight = new QCheckBox(
+            tr("Enable terminal output syntax highlighting (timestamps, IPs, URLs, paths, log levels)"),
+            grpTermDisplay);
+        m_chkOutputHighlight->setToolTip(
+            tr("Automatically colorizes plain uncolored terminal output (dates, times, IP/MAC addresses, URLs, paths, ERROR/WARN/OK keywords) while leaving server ANSI colors and full-screen TUI apps untouched. Takes effect immediately."));
+        m_chkOutputHighlight->setChecked(QWoSetting::outputHighlightEnabled());
+        tdLay->addWidget(m_chkOutputHighlight);
+
+        QHBoxLayout *acRow = new QHBoxLayout();
+        acRow->setSpacing(8);
+        m_chkAutoComplete = new QCheckBox(
+            tr("Enable terminal command auto-completion popup (Tab to complete, Enter to run)"),
+            grpTermDisplay);
+        m_chkAutoComplete->setToolTip(
+            tr("Learns frequently executed shell commands and shows a cursor-following suggestion popup as you type (skips passwords and full-screen TUI apps). Takes effect immediately."));
+        m_chkAutoComplete->setChecked(QWoSetting::termAutoCompleteEnabled());
+        acRow->addWidget(m_chkAutoComplete, 1);
+        QPushButton *btnClearAcHist = new QPushButton(tr("Clear History"), grpTermDisplay);
+        btnClearAcHist->setToolTip(tr("Clear all learned terminal command history used by auto-completion"));
+        QObject::connect(btnClearAcHist, &QPushButton::clicked, this, [this]() {
+            QWoCommandHistory::instance()->clear();
+            QKxMessageBox::information(this, tr("Information"), tr("Learned command history has been cleared."));
+        });
+        acRow->addWidget(btnClearAcHist);
+        tdLay->addLayout(acRow);
+
+        lay->addWidget(grpTermDisplay);
+
+        QGroupBox *grpRightClick = new QGroupBox(tr("Terminal Right-Click Behavior"), tabTerm);
+        QVBoxLayout *rcLay = new QVBoxLayout(grpRightClick);
+        rcLay->setSpacing(8);
+
+        m_radRightClickMenu = new QRadioButton(
+            tr("Right-click opens context menu (paste with shortcut, default Ctrl+V)"), grpRightClick);
+        m_radRightClickPaste = new QRadioButton(
+            tr("Right-click pastes clipboard directly (Shift+Right-click opens context menu)"), grpRightClick);
+
+        bool directPaste = QWoSetting::rightClickDirectPaste();
+        m_radRightClickPaste->setChecked(directPaste);
+        m_radRightClickMenu->setChecked(!directPaste);
+
+        rcLay->addWidget(m_radRightClickMenu);
+        rcLay->addWidget(m_radRightClickPaste);
+        lay->addWidget(grpRightClick);
+
+        QGroupBox *grpTuiMouse = new QGroupBox(tr("TUI App Mouse Mode (herdr / tmux / vim / htop)"), tabTerm);
+        QVBoxLayout *tuiLay = new QVBoxLayout(grpTuiMouse);
+        tuiLay->setSpacing(6);
+
+        m_radTuiPasteMiddleMenu = new QRadioButton(
+            tr("Right-click pastes directly; Middle-click (or Alt+Right-click) opens app menu (Recommended)"), grpTuiMouse);
+        m_radTuiAppPassthrough = new QRadioButton(
+            tr("Right-click opens app menu; Middle-click pastes directly"), grpTuiMouse);
+        m_radTuiSinglePasteDoubleApp = new QRadioButton(
+            tr("Single right-click pastes (~220ms); Double right-click opens app menu"), grpTuiMouse);
+
+        QString tuiMode = QWoSetting::tuiMouseRightClickMode();
+        if(tuiMode == QLatin1String("app_passthrough")) {
+            m_radTuiAppPassthrough->setChecked(true);
+        }else if(tuiMode == QLatin1String("single_paste_double_app")) {
+            m_radTuiSinglePasteDoubleApp->setChecked(true);
+        }else{
+            m_radTuiPasteMiddleMenu->setChecked(true);
+        }
+
+        tuiLay->addWidget(m_radTuiPasteMiddleMenu);
+        tuiLay->addWidget(m_radTuiAppPassthrough);
+        tuiLay->addWidget(m_radTuiSinglePasteDoubleApp);
+        lay->addWidget(grpTuiMouse);
+
+        QGroupBox *grpSelect = new QGroupBox(tr("Selection & Copy"), tabTerm);
+        QVBoxLayout *selLay = new QVBoxLayout(grpSelect);
+        selLay->setSpacing(8);
+
+        m_chkAutoCopyOnSelect = new QCheckBox(
+            tr("Auto-copy selected text to clipboard on mouse release"), grpSelect);
+        m_chkAutoCopyOnSelect->setChecked(QWoSetting::autoCopyOnSelect());
+        selLay->addWidget(m_chkAutoCopyOnSelect);
+        lay->addWidget(grpSelect);
+
         QLabel *lblTip = new QLabel(
-            tr("These mouse and copy/paste settings take effect immediately on all open terminals without restarting.\n"
+            tr("These terminal and mouse settings take effect immediately on all open terminals without restarting.\n"
                "In TUI mouse mode, hold Shift+Right-Click to open FOSTerm's menu or Shift+Drag to select text locally."),
-            tabMouse);
+            tabTerm);
         lblTip->setWordWrap(true);
         lay->addWidget(lblTip);
         lay->addStretch(1);
 
-        tabs->addTab(tabMouse, tr("Mouse && Copy/Paste"));
+        termScroll->setWidget(tabTerm);
+        tabs->addTab(termScroll, tr("Terminal && Mouse"));
     }
 
-    // Tab 3: Customizable Shortcuts
+    // Tab 4: Customizable Shortcuts
     {
         QWidget *tabKeys = new QWidget(tabs);
         QVBoxLayout *lay = new QVBoxLayout(tabKeys);
@@ -603,6 +643,9 @@ void QWoSystemOptionDialog::onButtonSaveClicked()
     }
     if(m_chkAutoCopyOnSelect) {
         QWoSetting::setAutoCopyOnSelect(m_chkAutoCopyOnSelect->isChecked());
+    }
+    if(m_chkPerTabSidebar) {
+        QWoSetting::setPerTabSidebarState(m_chkPerTabSidebar->isChecked());
     }
     if(m_chkAutoConnectSftp) {
         QWoSetting::setAutoConnectSftpPanel(m_chkAutoConnectSftp->isChecked());

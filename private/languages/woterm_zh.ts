@@ -12473,6 +12473,30 @@ Make sure the corresponding SSH session is open and at a shell prompt.</source>
 <context>
     <name>QWoSystemOptionDialog</name>
     <message>
+        <source>Tabs &amp;&amp; Sidebars</source>
+        <translation>标签与侧边栏</translation>
+    </message>
+    <message>
+        <source>Terminal &amp;&amp; Mouse</source>
+        <translation>终端与交互</translation>
+    </message>
+    <message>
+        <source>Sidebars &amp; SFTP</source>
+        <translation>侧边栏与 SFTP</translation>
+    </message>
+    <message>
+        <source>Remember left/right sidebar visibility independently per tab</source>
+        <translation>按标签页独立记忆左右侧边栏展开状态</translation>
+    </message>
+    <message>
+        <source>When unchecked (default), sidebars follow a shared global state across tabs, while the SFTP sidebar still auto-hides on non-SSH tabs (e.g., Web, RDP).</source>
+        <translation>未勾选（默认）时，左右侧边栏在标签页之间共享全局状态；切到 Web、RDP 等非 SSH 标签时，SFTP 侧边栏仍会自动隐藏。</translation>
+    </message>
+    <message>
+        <source>Tab bar and sidebar settings take effect immediately without restarting.</source>
+        <translation>以上标签栏与侧边栏设置保存后立即生效，无需重启。</translation>
+    </message>
+    <message>
         <source>SFTP Side Panel</source>
         <translation>SFTP 侧边栏</translation>
     </message>
@@ -12729,6 +12753,12 @@ Make sure the corresponding SSH session is open and at a shell prompt.</source>
         <location filename="../../woterm/qwosystemoptiondialog.cpp" line="202"/>
         <source>Auto-copy selected text to clipboard on mouse release</source>
         <translation>鼠标选中文本松开后自动复制到剪贴板</translation>
+    </message>
+    <message>
+        <source>These terminal and mouse settings take effect immediately on all open terminals without restarting.
+In TUI mouse mode, hold Shift+Right-Click to open FOSTerm&apos;s menu or Shift+Drag to select text locally.</source>
+        <translation>以上终端显示和鼠标设置会立即在所有已打开的终端生效，无需重启。
+在 TUI 鼠标模式下，按住 Shift+右键 可呼出 FOSTerm 菜单，Shift+左键拖动 可直接划词选中。</translation>
     </message>
     <message>
         <location filename="../../woterm/qwosystemoptiondialog.cpp" line="208"/>

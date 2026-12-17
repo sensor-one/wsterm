@@ -1233,7 +1233,7 @@ void QWoMainWindow::recordManualDockVisibility(QDockWidget *dock, bool vis)
     }
     QWoShowerWidget *w = activeShowerWidget();
     const bool isSshTab = (qobject_cast<QWoSshTermWidgetImpl*>(w) != nullptr);
-    if(w != nullptr) {
+    if(m_perTabSidebarState && w != nullptr) {
         const bool isNew = !m_tabDockStates.contains(w);
         TabDockState &st = m_tabDockStates[w];
         if(isNew) {
@@ -1266,10 +1266,14 @@ void QWoMainWindow::applyDockStateForCurrentTab()
     const bool isSshTab = (qobject_cast<QWoSshTermWidgetImpl*>(w) != nullptr);
     QDockWidget *sftpDock = activeSftpDock();
 
-    bool wantLeft = (sftpDock == m_sessionDock) ? false : m_defaultLeftDockVisible;
-    bool wantRight = (sftpDock == m_sftpDock) ? false : m_defaultRightDockVisible;
+    bool wantLeft = (sftpDock == m_sessionDock)
+        ? (isSshTab ? m_defaultSftpDockVisible : false)
+        : m_defaultLeftDockVisible;
+    bool wantRight = (sftpDock == m_sftpDock)
+        ? (isSshTab ? m_defaultSftpDockVisible : false)
+        : m_defaultRightDockVisible;
 
-    if(w != nullptr) {
+    if(m_perTabSidebarState && w != nullptr) {
         const bool isNew = !m_tabDockStates.contains(w);
         TabDockState &st = m_tabDockStates[w];
         if(isNew) {
@@ -1278,15 +1282,11 @@ void QWoMainWindow::applyDockStateForCurrentTab()
             }, Qt::UniqueConnection);
         }
         if(!st.hasLeft) {
-            st.leftVisible = (sftpDock == m_sessionDock)
-                ? (isSshTab ? m_defaultSftpDockVisible : false)
-                : m_defaultLeftDockVisible;
+            st.leftVisible = wantLeft;
             st.hasLeft = true;
         }
         if(!st.hasRight) {
-            st.rightVisible = (sftpDock == m_sftpDock)
-                ? (isSshTab ? m_defaultSftpDockVisible : false)
-                : m_defaultRightDockVisible;
+            st.rightVisible = wantRight;
             st.hasRight = true;
         }
         wantLeft = st.leftVisible;
@@ -3642,6 +3642,35 @@ void QWoMainWindow::applyGlobalInputPreferences()
             refreshTabVisualState(i);
         }
     }
+    const bool newPerTabSidebar = QWoSetting::perTabSidebarState();
+    if(newPerTabSidebar != m_perTabSidebarState) {
+        QWoShowerWidget *w = activeShowerWidget();
+        const bool isSshTab = (qobject_cast<QWoSshTermWidgetImpl*>(w) != nullptr);
+        QDockWidget *sftpDock = activeSftpDock();
+        if(!newPerTabSidebar) {
+            if(m_sessionDock) {
+                if(sftpDock == m_sessionDock) {
+                    if(isSshTab) {
+                        m_defaultSftpDockVisible = m_sessionDock->isVisible();
+                    }
+                }else{
+                    m_defaultLeftDockVisible = m_sessionDock->isVisible();
+                }
+            }
+            if(m_sftpDock) {
+                if(sftpDock == m_sftpDock) {
+                    if(isSshTab) {
+                        m_defaultSftpDockVisible = m_sftpDock->isVisible();
+                    }
+                }else{
+                    m_defaultRightDockVisible = m_sftpDock->isVisible();
+                }
+            }
+        }
+        m_perTabSidebarState = newPerTabSidebar;
+        m_tabDockStates.clear();
+        applyDockStateForCurrentTab();
+    }
     QList<QPointer<QWoTermWidget>> all = QWoTermWidget::termsAll();
     for(int i = 0; i < all.size(); ++i) {
         QWoTermWidget *t = all.at(i);
@@ -4953,6 +4982,7 @@ void QWoMainWindow::restoreLastState()
     }
     updateSidebarChromeLabels();
     applyBottomQuickButtonsVisibility();
+    m_perTabSidebarState = QWoSetting::perTabSidebarState();
     m_defaultLeftDockVisible = (m_sessionDock != nullptr && m_sessionDock->isVisible());
     m_defaultRightDockVisible = (m_sftpDock != nullptr && m_sftpDock->isVisible());
     if(QDockWidget *sftpDock = activeSftpDock()) {

@@ -301,6 +301,7 @@ private:
     QPointer<QWoSftpSidePanel> m_sftpPanel;
     QPointer<QDockWidget> m_sftpDock;
     QHash<QWoShowerWidget*, TabDockState> m_tabDockStates;
+    bool m_perTabSidebarState = false;
     bool m_defaultLeftDockVisible = true;
     bool m_defaultRightDockVisible = false;
     bool m_defaultSftpDockVisible = false;

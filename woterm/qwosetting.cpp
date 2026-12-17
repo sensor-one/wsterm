@@ -1027,6 +1027,16 @@ void QWoSetting::setWindTermActiveSidePanel(bool rightSide, const QString &panel
     QWoSetting::setValue(key, panelId);
 }
 
+bool QWoSetting::perTabSidebarState()
+{
+    return QWoSetting::value("ui/perTabSidebarState", false).toBool();
+}
+
+void QWoSetting::setPerTabSidebarState(bool on)
+{
+    QWoSetting::setValue("ui/perTabSidebarState", on);
+}
+
 QString QWoSetting::defaultShortcut(const QString &actionId)
 {
     static const QMap<QString, QString> kDefaults = {
