@@ -252,45 +252,58 @@ inline TermT *resolveSinglePaneTarget(const TermPtrList &tabPanes,
     return nullptr;
 }
 
+template <typename TermPtr>
+struct LockedTarget {
+    TermPtr target;
+    quint64 generation;
+    LockedTarget() : generation(0) {}
+    LockedTarget(const TermPtr &t, quint64 gen) : target(t), generation(gen) {}
+};
+
 // Filters a target list to only currently ready targets when locking targets for a
-// multi-line or timed broadcast, so unready terminals cannot join mid-sequence if they
-// finish connecting after earlier lines were already sent.
-template <typename TermPtrList, typename ReadyPred>
-inline TermPtrList filterReadyTargetsForLock(const TermPtrList &candidates, ReadyPred isReady)
+// multi-line or timed broadcast, recording each target's connectionGeneration so
+// unready terminals cannot join mid-sequence and rapidly reconnected terminals are detected.
+template <typename TermPtrList, typename ReadyPred, typename GenFn>
+inline QList<LockedTarget<typename TermPtrList::value_type>> filterReadyTargetsForLock(
+    const TermPtrList &candidates, ReadyPred isReady, GenFn getGeneration)
 {
-    TermPtrList ready;
+    typedef typename TermPtrList::value_type PtrT;
+    QList<LockedTarget<PtrT>> ready;
     ready.reserve(candidates.size());
     for(int i = 0; i < candidates.size(); ++i) {
-        auto ptr = candidates.at(i);
+        const PtrT &ptr = candidates.at(i);
         if(ptr && isReady(ptr)) {
-            ready.append(ptr);
+            ready.append(LockedTarget<PtrT>(ptr, getGeneration(ptr)));
         }
     }
     return ready;
 }
 
 // Dispatches a single chunk to locked targets, permanently evicting any target that is
-// closed, disconnected, read-only, or fails to encode so a reconnecting terminal never
-// receives later lines of an already-broken command sequence.
-template <typename TermPtrList, typename ReadyPred, typename SendFn>
-inline void dispatchLockedSequenceChunk(TermPtrList &lockedTargets,
+// closed, disconnected, read-only, has changed connectionGeneration (rapid disconnect + reconnect),
+// or fails to encode so a new or reconnected session never receives partial remaining lines.
+template <typename PtrT, typename ReadyPred, typename GenFn, typename SendFn>
+inline void dispatchLockedSequenceChunk(QList<LockedTarget<PtrT>> &lockedTargets,
                                         ReadyPred isReady,
+                                        GenFn getGeneration,
                                         SendFn trySend,
                                         int *outSentCount,
                                         int *outSkippedCount)
 {
     int sent = 0;
     int skipped = 0;
-    TermPtrList surviving;
+    QList<LockedTarget<PtrT>> surviving;
     surviving.reserve(lockedTargets.size());
     for(int i = 0; i < lockedTargets.size(); ++i) {
-        auto ptr = lockedTargets.at(i);
-        if(!ptr || !isReady(ptr) || !trySend(ptr)) {
+        const LockedTarget<PtrT> &entry = lockedTargets.at(i);
+        if(!entry.target || !isReady(entry.target)
+           || getGeneration(entry.target) != entry.generation
+           || !trySend(entry.target)) {
             ++skipped;
             continue;
         }
         ++sent;
-        surviving.append(ptr);
+        surviving.append(entry);
     }
     lockedTargets = surviving;
     if(outSentCount) {

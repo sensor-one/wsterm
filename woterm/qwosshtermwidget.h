@@ -102,6 +102,7 @@ private:
     EStateConnect m_stateConnected;
     QString m_lastActivePath;
     QString m_lastPromptPath;
+    qint64 m_lastPathLineId;
     bool m_restoreLastActivePath;
     QPointer<QTimer> m_promptPathTimer;
 };

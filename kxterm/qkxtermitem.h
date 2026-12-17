@@ -239,6 +239,7 @@ public:
     Q_INVOKABLE bool currentCursorLineParts(QString *beforeCursor, QString *afterCursor) const;
     Q_INVOKABLE QRect cursorViewportRect() const;
     Q_INVOKABLE QStringList recentPrimaryLines(int maxLogicalLines = 12) const;
+    QStringList recentPrimaryLinesWithIds(int maxLogicalLines, QVector<qint64> *outLineIds) const;
     Q_INVOKABLE void tryToShowFindTool();
 
     void resetTermSize();
@@ -251,6 +252,7 @@ signals:
     void backgroundChanged(const QColor &clr);
     void titleChanged(const QString& title);
     void desktopNotification(const QString& title, const QString& body);
+    void contentUpdated();
     void outputArrived();
     void zoomChanged(int percent);
     void activePathArrived(const QString& path);

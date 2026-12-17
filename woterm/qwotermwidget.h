@@ -96,6 +96,9 @@ public:
     virtual EConnectionState connectionState() const {
         return ECS_None;
     }
+    quint64 connectionGeneration() const {
+        return m_connectionGeneration;
+    }
 
     void showLoading(bool on);
     void reloadProperty();
@@ -132,6 +135,7 @@ protected:
     Q_INVOKABLE void initCustom();
     bool handleRightClickAction(QContextMenuEvent *ev);
     void notifyConnectionStateChanged();
+    void bumpConnectionGeneration();
     void notifyOutputActivity();
 protected slots:
     void onResetTermSize();
@@ -169,6 +173,8 @@ protected:
     bool m_acAwaitingEcho;
     quint64 m_acOutputSeq;
     quint64 m_acLastKeyOutputSeq;
+    quint64 m_connectionGeneration;
+    EConnectionState m_lastNotifiedConnState;
     QPointer<QTimer> m_acTimer;
     QPointer<QWoTermAutoCompletePopup> m_acPopup;
     ETermType m_ttype;

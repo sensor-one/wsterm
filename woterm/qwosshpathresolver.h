@@ -11,6 +11,7 @@
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
+#include <QVector>
 
 namespace SshPathResolver {
 
@@ -504,19 +505,44 @@ inline bool isCdFailureLine(const QString &line)
 
 // Resolves remote directory using live prompt parsing, recent screen `cd` history + basename
 // cross-verification (for RHEL/Rocky/CentOS \W short prompts without OSC), and cached OSC fallback.
-// When cachedIsAuthoritativeOsc is true, a matching OSC path takes priority over speculative same-basename `cd`.
-inline QString resolvePathFromScreenLines(const QString &cachedOscPath,
-                                          const QStringList &recentLines,
-                                          bool cachedIsAuthoritativeOsc = false)
+// When lineIds and inOutLastProcessedLineId are provided, previously consumed logical lines are
+// skipped so repeated probes on the same screen never re-apply a historical `cd` (e.g. /srv/app -> cd app).
+inline QString resolvePathFromScreenLinesWithAnchors(const QString &cachedOscPath,
+                                                     const QStringList &recentLines,
+                                                     const QVector<qint64> &lineIds,
+                                                     qint64 *inOutLastProcessedLineId,
+                                                     bool cachedIsAuthoritativeOsc = false)
 {
     const QString cached = sanitizeRemotePath(cachedOscPath);
     if(recentLines.isEmpty()) {
         return cached;
     }
 
+    const bool hasAnchors = (inOutLastProcessedLineId != nullptr && lineIds.size() == recentLines.size());
+    qint64 skipUpTo = -1;
+    qint64 curLineId = -1;
+    if(hasAnchors) {
+        curLineId = lineIds.last();
+        if(curLineId < *inOutLastProcessedLineId) {
+            // Terminal screen was cleared/reset; allow fresh lines starting from row 0
+            *inOutLastProcessedLineId = -1;
+        }
+        skipUpTo = *inOutLastProcessedLineId;
+    }
+
+    auto markPreviousLinesConsumed = [&]() {
+        if(hasAnchors && recentLines.size() >= 2) {
+            const qint64 prevId = lineIds.at(recentLines.size() - 2);
+            if(prevId > *inOutLastProcessedLineId) {
+                *inOutLastProcessedLineId = prevId;
+            }
+        }
+    };
+
     const QString curLine = recentLines.last();
     const QString livePromptPath = parsePromptLinePath(curLine);
     if(!livePromptPath.isEmpty()) {
+        markPreviousLinesConsumed();
         return livePromptPath;
     }
 
@@ -528,6 +554,7 @@ inline QString resolvePathFromScreenLines(const QString &cachedOscPath,
 
     // Keep trusted OSC path priority when it already agrees with the live prompt's short basename.
     if(cachedIsAuthoritativeOsc && !cached.isEmpty() && pathMatchesBasename(cached, curBase)) {
+        markPreviousLinesConsumed();
         return cached;
     }
 
@@ -560,6 +587,9 @@ inline QString resolvePathFromScreenLines(const QString &cachedOscPath,
     };
 
     for(int i = 0; i + 1 < recentLines.size(); ++i) {
+        if(hasAnchors && lineIds.at(i) <= skipUpTo) {
+            continue;
+        }
         const QString &ln = recentLines.at(i);
         const QString linePath = parsePromptLinePath(ln);
         const QString lineBase = parsePromptShortBasename(ln);
@@ -606,6 +636,7 @@ inline QString resolvePathFromScreenLines(const QString &cachedOscPath,
     }
 
     commitPendingCdOnPrompt(curBase);
+    markPreviousLinesConsumed();
 
     if(confirmedCd && pathMatchesBasename(tracked, curBase)) {
         return tracked;
@@ -617,6 +648,14 @@ inline QString resolvePathFromScreenLines(const QString &cachedOscPath,
         return curBase;
     }
     return QString();
+}
+
+inline QString resolvePathFromScreenLines(const QString &cachedOscPath,
+                                          const QStringList &recentLines,
+                                          bool cachedIsAuthoritativeOsc = false)
+{
+    return resolvePathFromScreenLinesWithAnchors(
+        cachedOscPath, recentLines, QVector<qint64>(), nullptr, cachedIsAuthoritativeOsc);
 }
 
 // Selects the best path between cached OSC path (OSC 7 or OSC 0/2 title) and live prompt line path.

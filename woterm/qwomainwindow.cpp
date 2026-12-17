@@ -2199,12 +2199,13 @@ void QWoMainWindow::onLockCommandInputTargets(int targetMode, int *outCount)
 {
     bool ambiguous = false;
     const QList<QPointer<QWoTermWidget>> candidates = collectCommandInputTargets(targetMode, &ambiguous);
-    // Lock ONLY targets that are ready at the start of a multi-line or timed sequence so
-    // an unready terminal cannot join halfway through after connecting later.
+    // Lock ONLY targets that are ready at the start of a multi-line or timed sequence, along
+    // with their connectionGeneration, so unready terminals cannot join mid-sequence and a
+    // rapidly disconnected+reconnected terminal is permanently excluded from remaining lines.
     m_cmdInputLockedTargets = WoCommandDispatch::filterReadyTargetsForLock(
-        candidates, [](const QPointer<QWoTermWidget> &p) {
-            return isCommandInputTerminalReady(p.data());
-        });
+        candidates,
+        [](const QPointer<QWoTermWidget> &p) { return isCommandInputTerminalReady(p.data()); },
+        [](const QPointer<QWoTermWidget> &p) { return p ? p->connectionGeneration() : 0; });
     m_cmdInputTargetsLocked = !m_cmdInputLockedTargets.isEmpty();
     if(outCount) {
         *outCount = m_cmdInputLockedTargets.size();
@@ -2256,12 +2257,13 @@ void QWoMainWindow::dispatchCommandInput(const QString &text, const QByteArray &
         return true;
     };
 
-    // Timed / line-by-line runs use the ready targets captured at start, and permanently evict
-    // any target that disconnects/fails mid-sequence so it never receives partial remaining lines.
+    // Timed / line-by-line runs use the ready targets + connection generations captured at start,
+    // and permanently evict any target that disconnects, reconnects, or fails mid-sequence.
     if(m_cmdInputTargetsLocked) {
         WoCommandDispatch::dispatchLockedSequenceChunk(
             m_cmdInputLockedTargets,
             [](const QPointer<QWoTermWidget> &p) { return isCommandInputTerminalReady(p.data()); },
+            [](const QPointer<QWoTermWidget> &p) { return p ? p->connectionGeneration() : 0; },
             sendToTarget,
             &sentCount,
             &skippedCount);

@@ -727,12 +727,12 @@ void QWoCommandInputWidget::onTimedSendToggled(bool checked)
     m_timedSentCount = 0;
     m_nextSendEpochMs = 0;
     saveTimedSettings();
-    recordHistory(raw);
     lockTargets();
     updateRunningUi();
 
-    // Send first iteration immediately; finishCurrentIteration schedules subsequent ticks
-    const DispatchOutcome outcome = startSingleDispatch(m_timedSnapshot, false, false);
+    // Send first iteration immediately (recording history only if a target accepts it);
+    // finishCurrentIteration schedules subsequent ticks
+    const DispatchOutcome outcome = startSingleDispatch(m_timedSnapshot, false, true);
     if(outcome == DispatchCompletedSync || outcome == DispatchFailed) {
         finishCurrentIteration(outcome == DispatchCompletedSync);
     }

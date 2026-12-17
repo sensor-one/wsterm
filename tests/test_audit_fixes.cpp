@@ -334,11 +334,39 @@ int main(int argc, char **argv)
         check(!acOk,
               "P1-A: computeAutoCompleteSuffix rejects when non-empty text exists after cursor");
 
-        // P1-B: Line-by-line locked broadcast excludes unready targets at start and evicts dropped targets mid-run
+        // P1-1: Visible terminal must emit contentUpdated() on parse() and unicodeParse() so
+        // autocomplete echo gating works while visible, whereas outputArrived() stays hidden-only.
+        {
+            QKxTermItem visTerm;
+            visTerm.resize(800, 400);
+            visTerm.show();
+            QCoreApplication::processEvents();
+            int contentUpdates = 0;
+            int bgOutputs = 0;
+            QObject::connect(&visTerm, &QKxTermItem::contentUpdated, [&]() { ++contentUpdates; });
+            QObject::connect(&visTerm, &QKxTermItem::outputArrived, [&]() { ++bgOutputs; });
+
+            visTerm.parse("u@host:~$ git ");
+            visTerm.unicodeParse(QStringLiteral("st"));
+            check(visTerm.isVisible() && contentUpdates == 2 && bgOutputs == 0,
+                  "P1-1: visible QKxTermItem emits contentUpdated on parse/unicodeParse without firing hidden-only outputArrived");
+
+            visTerm.hide();
+            QCoreApplication::processEvents();
+            visTerm.parse("a");
+            check(!visTerm.isVisible() && contentUpdates == 3 && bgOutputs == 1,
+                  "P1-1: hidden QKxTermItem emits both contentUpdated and background outputArrived");
+        }
+
+        // P1-2: Line-by-line locked broadcast excludes unready targets at start, evicts dropped targets,
+        // and detects rapid disconnect+reconnect via connectionGeneration so a new session never gets tail lines.
         struct MockBroadcastTarget {
             bool ready = true;
-            QStringList received;
+            quint64 gen = 1;
+            QList<QPair<quint64, QString>> received;
         };
+        auto isReady = [](MockBroadcastTarget *t) { return t->ready; };
+        auto getGen = [](MockBroadcastTarget *t) { return t->gen; };
         {
             // Case 1: Target B is connecting at start, becomes ready before line 2 -> B must NOT receive [line2, line3]
             MockBroadcastTarget a, b;
@@ -346,60 +374,91 @@ int main(int argc, char **argv)
             b.ready = false;
             QList<MockBroadcastTarget*> all;
             all << &a << &b;
-            QList<MockBroadcastTarget*> locked = WoCommandDispatch::filterReadyTargetsForLock(
-                all, [](MockBroadcastTarget *t) { return t->ready; });
-            check(locked.size() == 1 && locked.at(0) == &a,
-                  "P1-B: filterReadyTargetsForLock excludes unready terminals at broadcast start");
+            auto locked = WoCommandDispatch::filterReadyTargetsForLock(all, isReady, getGen);
+            check(locked.size() == 1 && locked.at(0).target == &a && locked.at(0).generation == 1,
+                  "P1-2: filterReadyTargetsForLock excludes unready terminals and records generation");
 
             const QStringList seq = QStringList() << "cd /tmp/build" << "rm -rf *" << "pwd";
             for(int step = 0; step < seq.size(); ++step) {
                 if(step == 1) {
-                    b.ready = true; // connects mid-sequence
+                    b.ready = true;
                 }
                 int sent = 0, skipped = 0;
                 WoCommandDispatch::dispatchLockedSequenceChunk(
-                    locked,
-                    [](MockBroadcastTarget *t) { return t->ready; },
-                    [&](MockBroadcastTarget *t) { t->received.append(seq.at(step)); return true; },
+                    locked, isReady, getGen,
+                    [&](MockBroadcastTarget *t) { t->received.append(qMakePair(t->gen, seq.at(step))); return true; },
                     &sent, &skipped);
-                check(sent == 1 && skipped == 0, "P1-B case 1: step dispatches only to initially ready target");
+                check(sent == 1 && skipped == 0, "P1-2 case 1: step dispatches only to initially ready target");
             }
-            check(a.received == seq && b.received.isEmpty(),
-                  "P1-B case 1: late-connecting target never receives partial tail of command sequence");
+            check(a.received.size() == 3 && b.received.isEmpty(),
+                  "P1-2 case 1: late-connecting target never receives partial tail of command sequence");
         }
         {
             // Case 2: Both A and B ready for line 1; B disconnects for line 2 and reconnects before line 3 ->
             // B must be evicted on line 2 and NEVER receive line 3 after missing line 2.
             MockBroadcastTarget a, b;
-            a.ready = true;
-            b.ready = true;
             QList<MockBroadcastTarget*> all;
             all << &a << &b;
-            QList<MockBroadcastTarget*> locked = WoCommandDispatch::filterReadyTargetsForLock(
-                all, [](MockBroadcastTarget *t) { return t->ready; });
+            auto locked = WoCommandDispatch::filterReadyTargetsForLock(all, isReady, getGen);
 
             const QStringList seq = QStringList() << "cd /tmp/build" << "mkdir sub && cd sub" << "rm -rf *";
             int sent = 0, skipped = 0;
             WoCommandDispatch::dispatchLockedSequenceChunk(
-                locked, [](MockBroadcastTarget *t) { return t->ready; },
-                [&](MockBroadcastTarget *t) { t->received.append(seq.at(0)); return true; }, &sent, &skipped);
-            check(sent == 2 && skipped == 0, "P1-B case 2: line 1 delivered to both targets");
+                locked, isReady, getGen,
+                [&](MockBroadcastTarget *t) { t->received.append(qMakePair(t->gen, seq.at(0))); return true; },
+                &sent, &skipped);
+            check(sent == 2 && skipped == 0, "P1-2 case 2: line 1 delivered to both targets");
 
-            b.ready = false; // disconnects before line 2
+            b.ready = false;
+            b.gen++;
             WoCommandDispatch::dispatchLockedSequenceChunk(
-                locked, [](MockBroadcastTarget *t) { return t->ready; },
-                [&](MockBroadcastTarget *t) { t->received.append(seq.at(1)); return true; }, &sent, &skipped);
+                locked, isReady, getGen,
+                [&](MockBroadcastTarget *t) { t->received.append(qMakePair(t->gen, seq.at(1))); return true; },
+                &sent, &skipped);
             check(sent == 1 && skipped == 1 && locked.size() == 1,
-                  "P1-B case 2: disconnected target is skipped and evicted on line 2");
+                  "P1-2 case 2: disconnected target is skipped and evicted on line 2");
 
-            b.ready = true; // reconnects before line 3
+            b.ready = true;
+            b.gen++;
             WoCommandDispatch::dispatchLockedSequenceChunk(
-                locked, [](MockBroadcastTarget *t) { return t->ready; },
-                [&](MockBroadcastTarget *t) { t->received.append(seq.at(2)); return true; }, &sent, &skipped);
-            check(sent == 1 && skipped == 0,
-                  "P1-B case 2: line 3 only sent to surviving target");
-            check(a.received == seq && b.received == (QStringList() << "cd /tmp/build"),
-                  "P1-B case 2: reconnected target never receives line 3 after missing line 2");
+                locked, isReady, getGen,
+                [&](MockBroadcastTarget *t) { t->received.append(qMakePair(t->gen, seq.at(2))); return true; },
+                &sent, &skipped);
+            check(sent == 1 && skipped == 0 && a.received.size() == 3 && b.received.size() == 1,
+                  "P1-2 case 2: reconnected target never receives line 3 after missing line 2");
+        }
+        {
+            // Case 3: Rapid disconnect + reconnect between line 1 and line 2 (target C is already
+            // ECS_Connected again by the time line 2 fires, but its connectionGeneration bumped!)
+            MockBroadcastTarget a, b, c;
+            a.ready = true;  a.gen = 1;
+            b.ready = false; b.gen = 1;
+            c.ready = true;  c.gen = 1;
+            QList<MockBroadcastTarget*> all;
+            all << &a << &b << &c;
+            auto locked = WoCommandDispatch::filterReadyTargetsForLock(all, isReady, getGen);
+            check(locked.size() == 2, "P1-2 case 3: A and C locked, B excluded");
+
+            int sent = 0, skipped = 0;
+            WoCommandDispatch::dispatchLockedSequenceChunk(
+                locked, isReady, getGen,
+                [&](MockBroadcastTarget *t) { t->received.append(qMakePair(t->gen, QStringLiteral("cd /tmp"))); return true; },
+                &sent, &skipped);
+            check(sent == 2 && skipped == 0, "P1-2 case 3: line 1 sent to A and C");
+
+            // C disconnects and finishes reconnecting BEFORE line 2 is sent (still ready=true, gen=2!)
+            c.ready = true;
+            c.gen = 2;
+            WoCommandDispatch::dispatchLockedSequenceChunk(
+                locked, isReady, getGen,
+                [&](MockBroadcastTarget *t) { t->received.append(qMakePair(t->gen, QStringLiteral("pwd"))); return true; },
+                &sent, &skipped);
+            check(sent == 1 && skipped == 1 && locked.size() == 1,
+                  "P1-2 case 3: rapidly reconnected C is detected via connectionGeneration and evicted");
+            check(a.received.size() == 2
+                  && b.received.isEmpty()
+                  && c.received.size() == 1 && c.received.at(0).first == 1 && c.received.at(0).second == "cd /tmp",
+                  "P1-2 case 3: C's new connection (gen=2) never receives tail command 'pwd'");
         }
     }
 

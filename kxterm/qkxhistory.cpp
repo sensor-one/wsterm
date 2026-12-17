@@ -17,6 +17,7 @@
 QKxHistoryBuffer::QKxHistoryBuffer(QObject *parent)
     : QKxHistory(parent)
     , m_max(1000)
+    , m_droppedLines(0)
 {
 
 }
@@ -31,6 +32,7 @@ int QKxHistoryBuffer::append(const TermLine &line)
     m_lines.append(line);
     if(m_lines.length() > m_max) {
         m_lines = m_lines.mid(nthrow);
+        m_droppedLines += nthrow;
         return nthrow;
     }
     return 0;
@@ -41,8 +43,14 @@ int QKxHistoryBuffer::lineCount() const
     return m_lines.length();
 }
 
+qint64 QKxHistoryBuffer::droppedLineCount() const
+{
+    return m_droppedLines;
+}
+
 void QKxHistoryBuffer::clear()
 {
+    m_droppedLines += m_lines.length();
     m_lines.clear();
 }
 
@@ -66,6 +74,7 @@ void QKxHistoryBuffer::setLines(const QList<TermLine> &lines)
         return;
     }
     if(lines.length() > m_max) {
+        m_droppedLines += (lines.length() - m_max);
         m_lines = lines.mid(lines.length() - m_max);
     }else{
         m_lines = lines;

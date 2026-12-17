@@ -13,6 +13,7 @@
 
 #include "qwoglobal.h"
 #include "qwoquickcommandbar.h"
+#include "qwocommanddispatch.h"
 
 #include <QMainWindow>
 #include <QPointer>
@@ -337,7 +338,7 @@ private:
     QPointer<QAction> m_actFullScreen;
     QPointer<QSplitter> m_centralSplitter;
     QPointer<QWoCommandInputWidget> m_cmdInputWidget;
-    QList<QPointer<QWoTermWidget>> m_cmdInputLockedTargets;
+    QList<WoCommandDispatch::LockedTarget<QPointer<QWoTermWidget>>> m_cmdInputLockedTargets;
     bool m_cmdInputTargetsLocked = false;
     QPointer<QWoQuickCommandBar> m_quickCmdBar;
     QMap<QString, QList<QPointer<QToolButton>>> m_statusQuickButtons;

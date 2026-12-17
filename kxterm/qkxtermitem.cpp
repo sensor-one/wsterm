@@ -1341,8 +1341,11 @@ void QKxTermItem::parse(const QByteArray &data)
     }
     appendSessionLogBytes(data);
     m_vte->process(data);
-    if(!data.isEmpty() && !isVisible()) {
-        emit outputArrived();
+    if(!data.isEmpty()) {
+        emit contentUpdated();
+        if(!isVisible()) {
+            emit outputArrived();
+        }
     }
 }
 
@@ -1354,8 +1357,11 @@ void QKxTermItem::unicodeParse(const QString &data)
     }
     appendSessionLogText(data);
     m_vte->unicodeProcess(data);
-    if(!data.isEmpty() && !isVisible()) {
-        emit outputArrived();
+    if(!data.isEmpty()) {
+        emit contentUpdated();
+        if(!isVisible()) {
+            emit outputArrived();
+        }
     }
 }
 
@@ -1720,7 +1726,15 @@ QRect QKxTermItem::cursorViewportRect() const
 
 QStringList QKxTermItem::recentPrimaryLines(int maxLogicalLines) const
 {
+    return recentPrimaryLinesWithIds(maxLogicalLines, nullptr);
+}
+
+QStringList QKxTermItem::recentPrimaryLinesWithIds(int maxLogicalLines, QVector<qint64> *outLineIds) const
+{
     QStringList result;
+    if(outLineIds) {
+        outLineIds->clear();
+    }
     // Only skip the alternate screen (vim/top/less). DECCKM alone must not block reading:
     // zsh (e.g. oh-my-zsh zle-line-init "echoti smkx") keeps it enabled at an idle prompt.
     if(maxLogicalLines <= 0 || !m_vte || m_vte->isAltScreen()) {
@@ -1734,11 +1748,13 @@ QStringList QKxTermItem::recentPrimaryLines(int maxLogicalLines) const
     if(cur.y < 0 || cur.y >= scr->rows()) {
         return result;
     }
+    const qint64 droppedOffset = scr->history() ? scr->history()->droppedLineCount() : 0;
     const int histOffset = scr->history() ? scr->history()->lineCount() : 0;
     const int minAbsRow = qMax(0, histOffset + cur.y - (maxLogicalLines * 4));
     int endRow = histOffset + cur.y;
 
     QStringList reversed;
+    QVector<qint64> reversedIds;
     while(endRow >= minAbsRow && reversed.size() < maxLogicalLines) {
         int startRow = endRow;
         while(startRow > minAbsRow) {
@@ -1760,10 +1776,18 @@ QStringList QKxTermItem::recentPrimaryLines(int maxLogicalLines) const
             }
         }
         reversed.append(out.trimmed());
+        reversedIds.append(droppedOffset + static_cast<qint64>(startRow));
         endRow = startRow - 1;
+    }
+    result.reserve(reversed.size());
+    if(outLineIds) {
+        outLineIds->reserve(reversedIds.size());
     }
     for(int i = reversed.size() - 1; i >= 0; --i) {
         result.append(reversed.at(i));
+        if(outLineIds) {
+            outLineIds->append(reversedIds.at(i));
+        }
     }
     return result;
 }

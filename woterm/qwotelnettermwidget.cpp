@@ -396,6 +396,7 @@ bool QWoTelnetTermWidget::checkZmodemInstall()
 
 void QWoTelnetTermWidget::reconnect()
 {
+    bumpConnectionGeneration();
     showLoading(true);
     m_loginCount = 0;
     if(m_telnet) {

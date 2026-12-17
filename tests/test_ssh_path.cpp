@@ -160,6 +160,53 @@ int main(int argc, char **argv)
         check(SshPathResolver::resolvePathFromScreenLines(QString(), recent) == "/opt/deploy",
               "recentPrimaryLines + resolvePathFromScreenLines resolves Rocky short prompt");
 
+        // P2-1: Repeated probing on nested same-basename directory (/srv/app -> cd app -> /srv/app/app)
+        // must be idempotent and never keep appending /app/app/app on identical screen content.
+        {
+            term.parse("\033[2J\033[H[root@r app]# cd app\r\n[root@r app]# pwd\r\n/srv/app/app\r\n[root@r app]# ");
+            qint64 lastLineId = -1;
+            QVector<qint64> ids1;
+            QStringList lines1 = term.recentPrimaryLinesWithIds(12, &ids1);
+            QString p1 = SshPathResolver::resolvePathFromScreenLinesWithAnchors(
+                QStringLiteral("/srv/app"), lines1, ids1, &lastLineId, false);
+            check(p1 == "/srv/app/app",
+                  "P2-1: first probe after nested cd app resolves /srv/app/app");
+
+            // Second probe on the exact same screen must stay /srv/app/app (not /srv/app/app/app)
+            QVector<qint64> ids2;
+            QStringList lines2 = term.recentPrimaryLinesWithIds(12, &ids2);
+            QString p2 = SshPathResolver::resolvePathFromScreenLinesWithAnchors(
+                p1, lines2, ids2, &lastLineId, false);
+            check(p2 == "/srv/app/app",
+                  "P2-1: repeated probe on same screen stays /srv/app/app");
+
+            // Another non-cd command (ls) still must not replay the old cd app
+            term.parse("ls\r\nfile1\r\n[root@r app]# ");
+            QVector<qint64> ids3;
+            QStringList lines3 = term.recentPrimaryLinesWithIds(12, &ids3);
+            QString p3 = SshPathResolver::resolvePathFromScreenLinesWithAnchors(
+                p2, lines3, ids3, &lastLineId, false);
+            check(p3 == "/srv/app/app",
+                  "P2-1: subsequent non-cd output does not replay old cd app");
+
+            // A genuinely new `cd app` on a new logical line DOES advance to /srv/app/app/app
+            term.parse("cd app\r\n[root@r app]# ");
+            QVector<qint64> ids4;
+            QStringList lines4 = term.recentPrimaryLinesWithIds(12, &ids4);
+            QString p4 = SshPathResolver::resolvePathFromScreenLinesWithAnchors(
+                p3, lines4, ids4, &lastLineId, false);
+            check(p4 == "/srv/app/app/app",
+                  "P2-1: genuine second cd app on a new line resolves /srv/app/app/app");
+
+            // Probing again stays at /srv/app/app/app
+            QVector<qint64> ids5;
+            QStringList lines5 = term.recentPrimaryLinesWithIds(12, &ids5);
+            QString p5 = SshPathResolver::resolvePathFromScreenLinesWithAnchors(
+                p4, lines5, ids5, &lastLineId, false);
+            check(p5 == "/srv/app/app/app",
+                  "P2-1: repeated probe after second cd app stays /srv/app/app/app");
+        }
+
         // DECCKM (application cursor keys) is kept on by zsh/oh-my-zsh at an idle prompt;
         // primary screen reading and prompt-probe gating must use !isAltScreen(), not !appMode().
         term.parse("\033[?1h\033[2J\033[Hskdong ~/work/repo 11:04 > ");

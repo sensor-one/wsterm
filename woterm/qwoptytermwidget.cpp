@@ -233,6 +233,7 @@ void QWoPtyTermWidget::onPasteTestFont()
 
 void QWoPtyTermWidget::reconnect()
 {
+    bumpConnectionGeneration();
     showLoading(true);
     if(m_pty) {
         QWoPtyFactory::instance()->release(m_pty);

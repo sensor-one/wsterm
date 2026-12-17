@@ -477,6 +477,7 @@ bool QWoRLoginTermWidget::checkZmodemInstall()
 
 void QWoRLoginTermWidget::reconnect(bool restore)
 {
+    bumpConnectionGeneration();
     if(m_passInput) {
         m_passInput->deleteLater();
     }

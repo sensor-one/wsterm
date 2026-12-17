@@ -68,6 +68,8 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
     , m_acAwaitingEcho(false)
     , m_acOutputSeq(0)
     , m_acLastKeyOutputSeq(0)
+    , m_connectionGeneration(1)
+    , m_lastNotifiedConnState(ECS_None)
     , m_ttype(ttype)
 {
     static int idx = 0;
@@ -111,6 +113,8 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
 
     QObject::connect((QKxTermItem*)m_term, &QKxTermItem::outputArrived, this, [=]() {
         notifyOutputActivity();
+    });
+    QObject::connect((QKxTermItem*)m_term, &QKxTermItem::contentUpdated, this, [=]() {
         ++m_acOutputSeq;
         if(m_acAwaitingEcho && m_acOutputSeq != m_acLastKeyOutputSeq) {
             m_acAwaitingEcho = false;
@@ -152,8 +156,20 @@ QWoShowerWidget *QWoTermWidget::implementWidget()
     return m_implementWidget;
 }
 
+void QWoTermWidget::bumpConnectionGeneration()
+{
+    ++m_connectionGeneration;
+}
+
 void QWoTermWidget::notifyConnectionStateChanged()
 {
+    const EConnectionState cur = connectionState();
+    if(cur != m_lastNotifiedConnState) {
+        if(m_lastNotifiedConnState != ECS_None || cur == ECS_Disconnected) {
+            ++m_connectionGeneration;
+        }
+        m_lastNotifiedConnState = cur;
+    }
     if(QWoMainWindow *mw = QWoMainWindow::instance()) {
         QWoShowerWidget *owner = findTermImpl();
         if(owner == nullptr) {

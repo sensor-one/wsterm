@@ -31,6 +31,7 @@ public:
     virtual void setMaxLine(int n=1000) = 0;
     virtual int maxLine() const = 0;
     virtual int lineCount() const = 0;
+    virtual qint64 droppedLineCount() const { return 0; }
     virtual void clear() = 0;
     virtual TermLine lineAt(int y) const = 0;
     virtual TermLine takeLast() = 0;
@@ -86,6 +87,7 @@ public:
     void setMaxLine(int n);
     int append(const TermLine& line);
     int lineCount() const;
+    qint64 droppedLineCount() const override;
     void clear();
     TermLine lineAt(int y) const;
     TermLine takeLast();
@@ -93,6 +95,7 @@ public:
 private:
     QList<TermLine> m_lines;
     int m_max;
+    qint64 m_droppedLines;
 };
 
 class QKxHistoryFile : public QKxHistory
