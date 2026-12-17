@@ -156,6 +156,14 @@ QKxTermItem::QKxTermItem(QWidget* parent)
 
     setKeyTranslatorByName(DEFAULT_KEY_TRANSLATOR);
     setColorSchema(DEFAULT_COLOR_SCHEMA);
+    if(m_colorSchema == nullptr) {
+        // Ensure painting never dereferences a null color schema if theme files are unavailable.
+        m_colorSchema = new QKxColorSchema(this);
+        if(m_vte) {
+            m_vte->setColorSchema(m_colorSchema);
+        }
+        setBackgroundColor(m_colorSchema->background());
+    }
 
     QFont ft = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     QString family = ft.family();
@@ -1867,7 +1875,7 @@ void QKxTermItem::paint(QPainter *p)
     for(int r = 0; r < m_rows && r < m_image.length(); r++) {
         drawLine(p, r, m_image.at(r));
     }
-    if(!m_preeditText.isEmpty()){
+    if(!m_preeditText.isEmpty() && m_colorSchema){
         p->fillRect(m_preeditRect, m_colorSchema->foreground());
         p->setPen(m_colorSchema->background());
         p->drawText(m_preeditRect, TEXT_DRAW_FLAGS, m_preeditText);
@@ -2702,7 +2710,9 @@ void QKxTermItem::updateImage()
     if(m_screenReverse != reverse) {
         m_screenReverse = reverse;
         update(QRect(0, 0, int(width()), int(height())));
-        setBackgroundColor(reverse ? m_colorSchema->foreground() : m_colorSchema->background());
+        if(m_colorSchema) {
+            setBackgroundColor(reverse ? m_colorSchema->foreground() : m_colorSchema->background());
+        }
     }
     if(m_flagPaints.testFlag(PF_FullScreen) || m_flagPaints.testFlag(PF_Scroll)) {
         update(QRect(0, 0, int(width()), int(height())));
@@ -2853,6 +2863,9 @@ void QKxTermItem::drawLine(QPainter *p, int row,  const TermLine &line)
             }
         }
 
+        if(m_colorSchema == nullptr) {
+            return;
+        }
         QColor bg = m_colorSchema->bg(attr.bg);
         QColor fg = bCursor ? m_colorSchema->cursor() : m_colorSchema->fg(attr.fg);
         if(m_screenReverse) {

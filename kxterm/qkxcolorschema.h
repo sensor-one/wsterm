@@ -33,6 +33,8 @@ public:
     QColor index(int i) const;
     QColor pretty(const QColor& clr);
 private:
+    void populateFallbackPalette();
+private:
     QColor m_foreground;
     QColor m_background;
     QColor m_cursor;
