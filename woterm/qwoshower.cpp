@@ -226,7 +226,7 @@ bool QWoShower::openHostByTarget(const QString &target)
     case Vnc:
         return openVnc(target);
     case SerialPort:
-        return openSerialPort();
+        return openSerialSession(target);
     default:
         return false;
     }
@@ -551,6 +551,29 @@ bool QWoShower::openSerialPort(const QString &portName)
     createTab(impl, m_serico, target);
     impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Term);
     impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:"+target);
+    impl->setProperty(FLOAT_WINDOW_ICON, ":/woterm/resource/images/serialport.png");
+    emit floatChanged(impl, false);
+    m_implCount++;
+    return true;
+}
+
+bool QWoShower::openSerialSession(const QString &target)
+{
+    HostInfo hi = QWoSshConf::instance()->find(target);
+    if(!hi.isValid() || hi.type != SerialPort) {
+        return openSerialPort(target);
+    }
+    if(m_implCount >= QKxVer::instance()->maxTabCount()) {
+        QKxMessageBox::information(this, tr("Version restrictions"), tr("The tab's count has reached the limit."));
+        return false;
+    }
+    const QString tabTitle = !hi.name.isEmpty() ? hi.name : (!hi.host.isEmpty() ? hi.host : tr("SerialPort"));
+    QWoSerialWidgetImpl *impl = new QWoSerialWidgetImpl(tabTitle, QWoUtils::gid(), m_tab, this);
+    impl->applySerialSession(hi);
+    impl->setProperty("ETabLimitType", ELT_SERIALPORT);
+    createTab(impl, m_serico, tabTitle);
+    impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Term);
+    impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:" + tabTitle);
     impl->setProperty(FLOAT_WINDOW_ICON, ":/woterm/resource/images/serialport.png");
     emit floatChanged(impl, false);
     m_implCount++;

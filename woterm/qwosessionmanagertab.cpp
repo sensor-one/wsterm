@@ -1486,7 +1486,7 @@ void QWoSessionManagerTab::connectHost(const HostInfo &hi)
         emit readyToConnect(hi.name, EOT_VNC);
         break;
     case SerialPort:
-        emit openSerialPortRequested();
+        emit readyToConnect(hi.name, EOT_SERIALPORT);
         break;
     default:
         break;

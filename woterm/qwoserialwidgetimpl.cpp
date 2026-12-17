@@ -88,6 +88,13 @@ void QWoSerialWidgetImpl::selectSerialPort(const QString &portName)
     }
 }
 
+void QWoSerialWidgetImpl::applySerialSession(const HostInfo &hi)
+{
+    if(m_input) {
+        m_input->applyHostSettings(hi);
+    }
+}
+
 void QWoSerialWidgetImpl::closeEvent(QCloseEvent *event)
 {
     emit aboutToClose(event);

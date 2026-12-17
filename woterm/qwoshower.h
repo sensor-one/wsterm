@@ -83,6 +83,7 @@ public:
     bool openMstsc(const QString& target);
     bool openVnc(const QString& target);
     bool openSerialPort(const QString& portName = QString());
+    bool openSerialSession(const QString& target);
     void setBackgroundColor(const QColor& clr);
 
     void closeSession(int idx, bool force);

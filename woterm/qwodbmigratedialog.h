@@ -17,9 +17,6 @@
 
 #include <QMap>
 #include <QList>
-#include <QDomElement>
-#include <QDomDocument>
-#include <QDomNode>
 #include <QDialog>
 
 namespace Ui {
@@ -50,17 +47,7 @@ private slots:
 
 private:
     void handleXShellSessionImport(const QString& path, QMap<QString, QList<HostInfo>>& all);
-    void handleSecureCRTSessionImport(const QString& path, QMap<QString, QList<HostInfo>>& all);
-    void handleSecureCRTSessionXMLImport(const QString& path, QMap<QString, QList<HostInfo>>& all);
-    void handleSecureCRTSessionXMLImport(const QDomNode& node, QMap<QString, QList<HostInfo>>& all);
     void updateSourceHint(int idx);
-private:
-    QDomNode findPath(const QDomNode& node, const QString& path);
-    QString hostName(const QDomElement& node, const QString& vdef=QString());
-    QString userName(const QDomElement& node, const QString& vdef=QString());
-    QString protocol(const QDomElement& node, const QString& vdef=QString());
-    QString port(const QDomElement& node, const QString& vdef=QString());
-    QList<QDomElement> findChilds(const QDomElement& node,const QString& name, const QMap<QString, QString> &properties);
 private:
     Ui::QWoDBMigrateDialog *ui;
 };

@@ -3004,6 +3004,22 @@ Origin: Derived from the open-source WoTerm project</source>
         <translation>未找到可导入的 WindTerm 会话记录。</translation>
     </message>
     <message>
+        <source>Imports SecureCRT SSH/SSH2 (including custom ports), Telnet, RLogin, RDP, and Serial sessions, preserving nested folder groups, character encoding, and descriptions. Encrypted passwords are not imported.</source>
+        <translation>支持导入 SecureCRT 的 SSH/SSH2（含自定义端口）、Telnet、RLogin、RDP 及串口会话，保留多级目录分组、字符编码与备注。不会导入加密密码。</translation>
+    </message>
+    <message>
+        <source>Select SecureCRT exported XML file...</source>
+        <translation>请选择 SecureCRT 导出的 XML 备份文件...</translation>
+    </message>
+    <message>
+        <source>Select SecureCRT Sessions directory...</source>
+        <translation>请选择 SecureCRT 的 Sessions 会话目录...</translation>
+    </message>
+    <message>
+        <source>No importable SecureCRT sessions were found.</source>
+        <translation>未找到可导入的 SecureCRT 会话记录。</translation>
+    </message>
+    <message>
         <source>Duplicate Sessions Found</source>
         <translation>发现同名会话</translation>
     </message>

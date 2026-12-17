@@ -11,6 +11,7 @@
 
 #include "qwoserialinput.h"
 #include "ui_qwoserialinput.h"
+#include "qwoglobal.h"
 #include "qwosetting.h"
 #include "qkxmessagebox.h"
 #include "qwotermwidget.h"
@@ -512,6 +513,36 @@ void QWoSerialInput::selectPort(const QString &portName)
         ui->comx->setCurrentIndex(matchIdx);
     }
     onSerialPortCurrentTextChanged(ui->comx->currentText());
+}
+
+void QWoSerialInput::applyHostSettings(const HostInfo &hi)
+{
+    auto setComboValue = [](QComboBox *combo, const QString &val) {
+        const QString v = val.trimmed();
+        if(!combo || v.isEmpty()) {
+            return;
+        }
+        int idx = combo->findText(v, Qt::MatchFixedString);
+        if(idx < 0) {
+            if(QStringListModel *m = qobject_cast<QStringListModel*>(combo->model())) {
+                QStringList list = m->stringList();
+                list.append(v);
+                m->setStringList(list);
+                idx = list.size() - 1;
+            }
+        }
+        if(idx >= 0) {
+            combo->setCurrentIndex(idx);
+        }
+    };
+    setComboValue(ui->baudRate, hi.baudRate);
+    setComboValue(ui->dataBits, hi.dataBits);
+    setComboValue(ui->parity, hi.parity);
+    setComboValue(ui->stopBits, hi.stopBits);
+    setComboValue(ui->flowControl, hi.flowControl);
+    if(!hi.host.trimmed().isEmpty()) {
+        selectPort(hi.host);
+    }
 }
 
 void QWoSerialInput::onServerTcpReadyRead()

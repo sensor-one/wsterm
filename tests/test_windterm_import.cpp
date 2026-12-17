@@ -5,6 +5,7 @@
 #include <cstdio>
 
 #include "qwowindtermsessionparser.h"
+#include "qwocrtsessionparser.h"
 
 static int g_pass = 0;
 static int g_fail = 0;
@@ -311,6 +312,153 @@ int main(int argc, char **argv)
         check(kbPlan[0].name == "Bastion (3)", "ConflictKeepBoth avoids stealing later incoming name Bastion (2)");
         check(kbPlan[1].name == "Bastion (2)", "ConflictKeepBoth preserves unconflicted Bastion (2)");
         check(kbPlan[2].proxyJump == "Bastion (3)", "ConflictKeepBoth updates App.proxyJump to renamed Bastion (3)");
+    }
+
+    // 6. SecureCRT Sessions directory (.ini): SSH2 custom [SSH2] Port, Serial, multi-level nested groups, dots in filename, description, encoding
+    {
+        QTemporaryDir tmp;
+        check(tmp.isValid(), "CRT QTemporaryDir created");
+        const QString root = tmp.path();
+
+        // Root-level SSH2 with dots in name and custom [SSH2] Port=000008ae (2222) while D:"Port"=00000016 (22)
+        check(writeUtf8File(root + "/10.190.1.5.ini",
+            "S:\"Protocol Name\"=SSH2\r\n"
+            "S:\"Hostname\"=10.190.1.5\r\n"
+            "S:\"Username\"=netadmin\r\n"
+            "D:\"Port\"=00000016\r\n"
+            "D:\"[SSH2] Port\"=000008ae\r\n"
+            "S:\"Password V2\"=02:encryptedSecretShouldBeIgnored\r\n"
+            "S:\"Character Encoding\"=GB18030\r\n"
+            "Z:\"Description\"=00000002\r\n"
+            " Core router\r\n"
+            " Rack A3\r\n"), "write CRT root SSH2 ini");
+
+        // Multi-level nested folder: Prod/DC1/Switches/Core-SW1.ini (SSH2 custom port 22022 = 0x5606)
+        check(writeUtf8File(root + "/Prod/DC1/Switches/Core-SW1.ini",
+            "S:\"Protocol Name\"=SSH2\r\n"
+            "S:\"Hostname\"=10.20.30.40\r\n"
+            "S:\"Username\"=ops\r\n"
+            "D:\"[SSH2] Port\"=00005606\r\n"), "write CRT nested SSH2 ini");
+
+        // Duplicate leaf name in another nested branch: Lab/Switches/Core-SW1.ini
+        check(writeUtf8File(root + "/Lab/Switches/Core-SW1.ini",
+            "S:\"Protocol Name\"=Telnet\r\n"
+            "S:\"Hostname\"=192.168.50.1\r\n"
+            "D:\"Port\"=00000909\r\n"), "write CRT dup-name Telnet ini");
+
+        // Serial session in nested group: Network/Console/Cisco-COM7.ini
+        // Baud 115200 = 0x1c200, Data 8, Parity 2 (Even), Stop 2 (2), RTS/CTS=1
+        check(writeUtf8File(root + "/Network/Console/Cisco-COM7.ini",
+            "S:\"Protocol Name\"=Serial\r\n"
+            "S:\"Com Port\"=COM7\r\n"
+            "D:\"Baud Rate\"=0001c200\r\n"
+            "D:\"Data Bits\"=00000008\r\n"
+            "D:\"Parity\"=00000002\r\n"
+            "D:\"Stop Bits\"=00000002\r\n"
+            "D:\"RTS/CTS Flow Control\"=00000001\r\n"
+            "D:\"XON/XOFF Flow Control\"=00000000\r\n"), "write CRT Serial ini");
+
+        // Metadata / Default files must be skipped
+        check(writeUtf8File(root + "/Default.ini",
+            "S:\"Protocol Name\"=SSH2\r\nS:\"Hostname\"=should-skip\r\n"), "write Default.ini");
+        check(writeUtf8File(root + "/Prod/__FolderData__.ini",
+            "S:\"Protocol Name\"=SSH2\r\nS:\"Hostname\"=should-skip\r\n"), "write __FolderData__.ini");
+
+        const SecureCRTSessionParser::ParseResult crtDir = SecureCRTSessionParser::parseSessionsDirectory(root);
+        check(crtDir.warnings.isEmpty(), "CRT dir parse has no warnings");
+        check(crtDir.sessions.size() == 4, "CRT dir parsed 4 sessions (skipped Default & __FolderData__)");
+
+        QMap<QString, HostInfo> byName;
+        for(int i = 0; i < crtDir.sessions.size(); ++i) {
+            byName.insert(crtDir.sessions.at(i).name, crtDir.sessions.at(i));
+        }
+
+        check(byName.contains("10.190.1.5"), "CRT filename with dots preserved via completeBaseName");
+        const HostInfo sRoot = byName.value("10.190.1.5");
+        check(sRoot.type == SshWithSftp && sRoot.port == 2222, "CRT SSH2 uses [SSH2] Port (2222) over Port (22)");
+        check(sRoot.group == "Default", "CRT root-level session maps to Default group");
+        check(sRoot.user == "netadmin" && sRoot.password.isEmpty(), "CRT user preserved and password never imported");
+        check(sRoot.memo == "Core router\nRack A3", "CRT multi-line Z:Description imported to memo");
+        check(sRoot.configure(SshWithSftp).value("textCodec").toString() == "GB18030", "CRT Character Encoding imported");
+
+        // Check nested groups & duplicate name disambiguation
+        bool foundProdSw = false, foundLabSw = false;
+        for(int i = 0; i < crtDir.sessions.size(); ++i) {
+            const HostInfo &h = crtDir.sessions.at(i);
+            if(h.group == "Prod/DC1/Switches" && h.host == "10.20.30.40" && h.port == 22022) {
+                foundProdSw = true;
+            }
+            if(h.group == "Lab/Switches" && h.type == Telnet && h.port == 2313) {
+                foundLabSw = true;
+            }
+        }
+        check(foundProdSw, "CRT multi-level group Prod/DC1/Switches + custom SSH2 port 22022");
+        check(foundLabSw, "CRT duplicate leaf name in Lab/Switches preserved with Telnet custom port 2313");
+
+        check(byName.contains("Cisco-COM7"), "CRT Serial session parsed");
+        const HostInfo sSer = byName.value("Cisco-COM7");
+        check(sSer.type == SerialPort && sSer.host == "COM7" && sSer.port == 0, "CRT Serial COM7");
+        check(sSer.group == "Network/Console", "CRT Serial nested group Network/Console");
+        check(sSer.baudRate == "115200" && sSer.dataBits == "8" && sSer.parity == "Even"
+              && sSer.stopBits == "2" && sSer.flowControl == "RTS/CTS",
+              "CRT Serial baud/data/parity/stop/flow parsed from hex DWORDs");
+    }
+
+    // 7. SecureCRT XML export: SSH2 [SSH2] Port (decimal), Serial, multi-level nested groups, empty folders, description
+    {
+        const QByteArray xml(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            "<VanDyke version=\"3.0\">\n"
+            "  <key name=\"Sessions\">\n"
+            "    <key name=\"Default\">\n"
+            "      <string name=\"Protocol Name\">SSH2</string>\n"
+            "      <string name=\"Hostname\">ignored</string>\n"
+            "    </key>\n"
+            "    <key name=\"EmptyFolder\"/>\n"
+            "    <key name=\"RegionA\">\n"
+            "      <key name=\"Core\">\n"
+            "        <key name=\"Edge-SSH2\">\n"
+            "          <string name=\"Protocol Name\">SSH2</string>\n"
+            "          <string name=\"Hostname\">172.16.0.10</string>\n"
+            "          <string name=\"Username\">admin</string>\n"
+            "          <dword name=\"[SSH2] Port\">22222</dword>\n"
+            "          <string name=\"Character Encoding\">UTF-8</string>\n"
+            "          <multisz name=\"Description\">\n"
+            "            <string>Edge firewall</string>\n"
+            "          </multisz>\n"
+            "        </key>\n"
+            "        <key name=\"Console-COM4\">\n"
+            "          <string name=\"Protocol Name\">Serial</string>\n"
+            "          <string name=\"Com Port\">COM4</string>\n"
+            "          <dword name=\"Baud Rate\">9600</dword>\n"
+            "          <dword name=\"Data Bits\">8</dword>\n"
+            "          <dword name=\"Parity\">1</dword>\n"
+            "          <dword name=\"Stop Bits\">0</dword>\n"
+            "          <dword name=\"XON/XOFF Flow Control\">1</dword>\n"
+            "        </key>\n"
+            "      </key>\n"
+            "    </key>\n"
+            "  </key>\n"
+            "</VanDyke>\n"
+        );
+
+        const SecureCRTSessionParser::ParseResult crtXml = SecureCRTSessionParser::parseXmlBytes(xml);
+        check(crtXml.warnings.isEmpty(), "CRT XML parse has no warnings");
+        check(crtXml.sessions.size() == 2, "CRT XML parsed 2 sessions (skipped Default & EmptyFolder)");
+        check(crtXml.sessions[0].name == "Edge-SSH2"
+              && crtXml.sessions[0].group == "RegionA/Core"
+              && crtXml.sessions[0].port == 22222
+              && crtXml.sessions[0].memo == "Edge firewall",
+              "CRT XML SSH2 nested group RegionA/Core + [SSH2] Port 22222 + Description");
+        check(crtXml.sessions[1].name == "Console-COM4"
+              && crtXml.sessions[1].type == SerialPort
+              && crtXml.sessions[1].group == "RegionA/Core"
+              && crtXml.sessions[1].host == "COM4"
+              && crtXml.sessions[1].baudRate == "9600"
+              && crtXml.sessions[1].parity == "Odd"
+              && crtXml.sessions[1].stopBits == "1"
+              && crtXml.sessions[1].flowControl == "XON/XOFF",
+              "CRT XML Serial session parameters + nested group");
     }
 
     std::printf("test_windterm_import: %d passed, %d failed\n", g_pass, g_fail);

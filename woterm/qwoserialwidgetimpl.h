@@ -13,6 +13,7 @@
 
 #include "qwoshowerwidget.h"
 #include "qwotermwidget.h"
+#include "qwoglobal.h"
 #include <QPointer>
 
 class QSplitter;
@@ -30,6 +31,7 @@ public:
     explicit QWoSerialWidgetImpl(const QString& target, int gid, QTabBar *tab, QWidget *parent=nullptr);
     ~QWoSerialWidgetImpl();
     void selectSerialPort(const QString& portName);
+    void applySerialSession(const HostInfo& hi);
 signals:
     void aboutToClose(QCloseEvent* event);
 protected:

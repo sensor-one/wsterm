@@ -31,6 +31,7 @@ class QAbstractSocket;
 class QWoTermWidget;
 class QTimer;
 class QTextCodec;
+struct HostInfo;
 class QWoSerialInput : public QWidget
 {
     Q_OBJECT
@@ -53,6 +54,7 @@ public:
     void reset();
     bool isConnected();
     void selectPort(const QString& portName);
+    void applyHostSettings(const HostInfo& hi);
 signals:
     void moreReady();
 private slots:

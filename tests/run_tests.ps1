@@ -34,6 +34,7 @@ foreach ($t in $tests) {
         /I"$QtDir\include\QtCore" `
         /I"$QtDir\include\QtGui" `
         /I"$QtDir\include\QtWidgets" `
+        /I"$QtDir\include\QtXml" `
         /I"$kxtermDir" `
         /I"$wotermDir" `
         "$src" `
@@ -42,7 +43,7 @@ foreach ($t in $tests) {
         /link `
         /LIBPATH:"$QtDir\lib" `
         /LIBPATH:"$binDir" `
-        Qt5Core.lib Qt5Gui.lib Qt5Widgets.lib kxterm.lib
+        Qt5Core.lib Qt5Gui.lib Qt5Widgets.lib Qt5Xml.lib kxterm.lib
 
     if ($LASTEXITCODE -ne 0) {
         throw "Failed to compile $t (exit $LASTEXITCODE)"

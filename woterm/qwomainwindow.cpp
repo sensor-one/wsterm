@@ -1159,7 +1159,7 @@ void QWoMainWindow::onSessionReadyToConnect(const QString &target, int type)
         m_shower->openVnc(target);
         break;
     case EOT_SERIALPORT:
-        m_shower->openSerialPort();
+        m_shower->openSerialSession(target);
         break;
     case EOT_PTY:
         m_shower->openLocalShell();
@@ -1267,7 +1267,7 @@ void QWoMainWindow::onAppStart()
                     m_shower->openRLogin(target);
                     break;
                 case SerialPort:
-                    m_shower->openSerialPort();
+                    m_shower->openSerialSession(target);
                     break;
                 case Mstsc:
                     m_shower->openMstsc(target);

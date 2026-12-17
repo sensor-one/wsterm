@@ -15,6 +15,7 @@
 #include "qkxmessagebox.h"
 #include "qwosetting.h"
 #include "qwowindtermsessionparser.h"
+#include "qwocrtsessionparser.h"
 
 
 #include <QStringListModel>
@@ -84,6 +85,12 @@ void QWoDBMigrateDialog::updateSourceHint(int idx)
         ui->dbPath->setPlaceholderText(idx == SourceWindTermFile
             ? tr("Select WindTerm user.sessions or .json file...")
             : tr("Select WindTerm install or profiles directory..."));
+    }else if(idx == SourceSecureCRTDir || idx == SourceSecureCRTXml) {
+        ui->label_3->setText(
+            tr("Imports SecureCRT SSH/SSH2 (including custom ports), Telnet, RLogin, RDP, and Serial sessions, preserving nested folder groups, character encoding, and descriptions. Encrypted passwords are not imported."));
+        ui->dbPath->setPlaceholderText(idx == SourceSecureCRTXml
+            ? tr("Select SecureCRT exported XML file...")
+            : tr("Select SecureCRT Sessions directory..."));
     }else{
         ui->label_3->setText(tr("Import only session name, server address, server port and login name."));
         ui->dbPath->setPlaceholderText(QString());
@@ -142,35 +149,43 @@ void QWoDBMigrateDialog::onImportSessionButtonClicked()
     QStringList parseWarnings;
 
     int idx = ui->type->currentIndex();
-    if(idx == SourceXShellDir || idx == SourceSecureCRTDir || idx == SourceSecureCRTXml) {
-        QMap<QString, QList<HostInfo>> all;
-        if(idx == SourceXShellDir) {
-            QFileInfo fi(path);
-            if(!fi.isDir()) {
-                QKxMessageBox::information(this, tr("Session path"), tr("Please specify the file path for session import."));
-                return;
-            }
-            handleXShellSessionImport(path, all);
-        }else if(idx == SourceSecureCRTDir) {
-            QFileInfo fi(path);
-            if(!fi.isDir()) {
-                QKxMessageBox::information(this, tr("Session path"), tr("Please specify the file path for session import."));
-                return;
-            }
-            handleSecureCRTSessionImport(path, all);
-        }else if(idx == SourceSecureCRTXml) {
-            QFileInfo fi(path);
-            if(!fi.isFile()) {
-                QKxMessageBox::information(this, tr("Session xml file"), tr("Please specify the xml file for session import."));
-                return;
-            }
-            handleSecureCRTSessionXMLImport(path, all);
+    if(idx == SourceXShellDir) {
+        QFileInfo fi(path);
+        if(!fi.isDir()) {
+            QKxMessageBox::information(this, tr("Session path"), tr("Please specify the file path for session import."));
+            return;
         }
+        QMap<QString, QList<HostInfo>> all;
+        handleXShellSessionImport(path, all);
         for(auto it = all.begin(); it != all.end(); ++it) {
             const QList<HostInfo> &his = it.value();
             for(int i = 0; i < his.size(); ++i) {
                 importedList.append(his.at(i));
             }
+        }
+    }else if(idx == SourceSecureCRTDir || idx == SourceSecureCRTXml) {
+        QFileInfo fi(path);
+        if(idx == SourceSecureCRTDir && !fi.isDir()) {
+            QKxMessageBox::information(this, tr("Session path"), tr("Please specify the file path for session import."));
+            return;
+        }
+        if(idx == SourceSecureCRTXml && !fi.isFile()) {
+            QKxMessageBox::information(this, tr("Session xml file"), tr("Please specify the xml file for session import."));
+            return;
+        }
+        const SecureCRTSessionParser::ParseResult parsed = (idx == SourceSecureCRTDir)
+            ? SecureCRTSessionParser::parseSessionsDirectory(path)
+            : SecureCRTSessionParser::parseXmlFile(path);
+        importedList = parsed.sessions;
+        skippedUnsupported = parsed.skippedLocalOrUnsupported + parsed.skippedInvalid;
+        parseWarnings = parsed.warnings;
+        if(importedList.isEmpty()) {
+            QString detail = tr("No importable SecureCRT sessions were found.");
+            if(!parseWarnings.isEmpty()) {
+                detail += QStringLiteral("\n\n") + parseWarnings.first();
+            }
+            QKxMessageBox::warning(this, tr("Import information"), detail);
+            return;
         }
     }else if(idx == SourceWindTermFile || idx == SourceWindTermDir) {
         QFileInfo fi(path);
@@ -407,225 +422,4 @@ void QWoDBMigrateDialog::handleXShellSessionImport(const QString &path, QMap<QSt
             all.insert(hi.group, his);
         }
     }
-}
-
-// support SSH1/SSH2/Telnet/Localshell/RDP/Serial/TAPI/RAW/RLOGIN
-void QWoDBMigrateDialog::handleSecureCRTSessionImport(const QString &path, QMap<QString, QList<HostInfo> > &all)
-{
-    QFileInfo fi(path);
-    if(!fi.isDir()) {
-        return;
-    }
-    QDir d(path);
-    QList<QFileInfo> infos = d.entryInfoList(QDir::Files|QDir::Dirs|QDir::NoDotAndDotDot);
-    for(auto it = infos.begin(); it != infos.end(); it++) {
-        QFileInfo info = *it;
-        QString fileName = info.absoluteFilePath();
-        if(info.isDir()) {
-            handleSecureCRTSessionImport(fileName, all);
-        }else if(fileName.endsWith(".ini")) {
-            QFile f(fileName);
-            if(!f.open(QFile::ReadOnly)) {
-                continue;
-            }
-            QByteArray bytesAll = f.readAll();
-            QTextCodec *codec = QTextCodec::codecForUtfText(bytesAll);
-            QString content = codec->toUnicode(bytesAll);
-            QStringList lines = content.split('\n');
-            QMap<QString,QString> kvs;
-            for(int i = 0; i < lines.length(); i++) {
-                QString line = lines.at(i).simplified();
-                int pos = line.indexOf('=');
-                if(pos < 0) {
-                    continue;
-                }
-                QString key = line.left(pos).simplified();
-                QString val = line.mid(pos+1).simplified();
-                kvs.insert(key, val);
-            }
-            QString key = kvs.value("S:\"Protocol Name\"").toLower();
-            HostInfo hi;
-            hi.name = info.baseName();
-            hi.host = kvs.value("S:\"Hostname\"");
-            hi.user = kvs.value("S:\"Username\"");
-            if(key.startsWith("ssh")) {
-                // SSH
-                hi.port = kvs.value("D:\"Port\"", "16").toInt(nullptr, 16);
-                hi.type = SshWithSftp;
-            }else if(key.startsWith("telnet")) {
-                hi.port = kvs.value("D:\"Port\"", "17").toInt(nullptr, 16);
-                hi.type = Telnet;
-            }else if(key.startsWith("rlogin")) {
-                hi.port = kvs.value("D:\"Port\"", "0201").toInt(nullptr, 16);
-                hi.type = RLogin;
-            }else if(key == "rdp") {
-                hi.port = kvs.value("D:\"Port\"", "0d3d").toInt(nullptr, 16);
-                hi.type = Mstsc;
-            }else {
-                continue;
-            }
-            if(!hi.isValid()) {
-                continue;
-            }
-            QDir group = info.absoluteDir();
-            hi.group = group.dirName();
-            QList<HostInfo> his = all.take(hi.group);
-            his.append(hi);
-            all.insert(hi.group, his);
-        }
-    }
-}
-
-void QWoDBMigrateDialog::handleSecureCRTSessionXMLImport(const QString &path, QMap<QString, QList<HostInfo> > &all)
-{
-    QFileInfo fi(path);
-    if(!fi.isFile()) {
-        return;
-    }
-
-    QFile xmlFile(fi.absoluteFilePath());
-    if(!xmlFile.open(QIODevice::ReadOnly|QIODevice::Text)) {
-        return;
-    }
-
-    QDomDocument doc;
-    if(!doc.setContent(xmlFile.readAll())) {
-        return;
-    }
-    QDomElement vanDyke = doc.firstChildElement("VanDyke");
-    if(!vanDyke.isElement()) {
-        return;
-    }
-
-    QMap<QString, QString> props;
-    props.insert("name", "Sessions");
-    QList<QDomElement> sessionsAll = findChilds(vanDyke, "key", props);
-    if(sessionsAll.isEmpty()) {
-        return;
-    }
-    QDomElement sessions = sessionsAll.first();
-    handleSecureCRTSessionXMLImport(sessions, all);
-}
-
-void QWoDBMigrateDialog::handleSecureCRTSessionXMLImport(const QDomNode &node, QMap<QString, QList<HostInfo> > &all)
-{
-    QDomElement el = node.firstChildElement("key");
-    while(el.isElement()) {
-        QDomElement group = el.firstChildElement("key");
-        if(!group.isNull()){
-            // group;
-            handleSecureCRTSessionXMLImport(el, all);
-            el = el.nextSiblingElement("key");
-        }else{
-            // session;
-            HostInfo hi;
-            QDomElement group = el.parentNode().toElement();
-            if(!group.isElement()) {
-                el = el.nextSiblingElement("key");
-                continue;
-            }
-            hi.group = group.attribute("name");
-            hi.name = el.attribute("name");
-            if(hi.name.isEmpty()) {
-                el = el.nextSiblingElement("key");
-                continue;
-            }
-            hi.host = hostName(el);
-            if(hi.host.isEmpty()) {
-                el = el.nextSiblingElement("key");
-                continue;
-            }
-            hi.user = userName(el);
-            QString proto = protocol(el).toLower();
-            if(proto.startsWith("ssh")) {
-                // SSH
-                hi.port = port(el, "22").toInt();
-                hi.type = SshWithSftp;
-            }else if(proto.startsWith("telnet")) {
-                hi.port = port(el, "23").toInt();
-                hi.type = Telnet;
-            }else if(proto.startsWith("rlogin")) {
-                hi.port = port(el, "513").toInt();
-                hi.type = RLogin;
-            }else if(proto == "rdp") {
-                hi.port = port(el, "3389").toInt();
-                hi.type = Mstsc;
-            }else {
-                el = el.nextSiblingElement("key");
-                continue;
-            }
-            QList<HostInfo> his = all.take(hi.group);
-            his.append(hi);
-            all.insert(hi.group, his);
-            el = el.nextSiblingElement("key");
-        }
-    }
-}
-
-QString QWoDBMigrateDialog::hostName(const QDomElement &node, const QString &vdef)
-{
-    QMap<QString,QString> props;
-    props.insert("name", "Hostname");
-    QList<QDomElement> els = findChilds(node, "string", props);
-    if(els.isEmpty()) {
-        return vdef;
-    }
-    QString v = els.first().text();
-    return v.isEmpty() ? vdef : v;
-}
-
-QString QWoDBMigrateDialog::userName(const QDomElement &node, const QString &vdef)
-{
-    QMap<QString,QString> props;
-    props.insert("name", "Username");
-    QList<QDomElement> els = findChilds(node, "string", props);
-    if(els.isEmpty()) {
-        return vdef;
-    }
-    QString v = els.first().text();
-    return v.isEmpty() ? vdef : v;
-}
-
-QString QWoDBMigrateDialog::protocol(const QDomElement &node, const QString &vdef)
-{
-    QMap<QString,QString> props;
-    props.insert("name", "Protocol Name");
-    QList<QDomElement> els = findChilds(node, "string", props);
-    if(els.isEmpty()) {
-        return vdef;
-    }
-    QString v = els.first().text();
-    return v.isEmpty() ? vdef : v;
-}
-
-QString QWoDBMigrateDialog::port(const QDomElement &node, const QString &vdef)
-{
-    QMap<QString,QString> props;
-    props.insert("name", "Port");
-    QList<QDomElement> els = findChilds(node, "dword", props);
-    if(els.isEmpty()) {
-        return vdef;
-    }
-    QString v = els.first().text();
-    return v.isEmpty() ? vdef : v;
-}
-
-QList<QDomElement> QWoDBMigrateDialog::findChilds(const QDomElement& node, const QString &name, const QMap<QString, QString> &properties)
-{
-    QList<QDomElement> els;
-    QDomElement el = node.firstChildElement(name);
-    while(el.isElement()) {
-        bool hit = true;
-        for(auto it = properties.begin(); it != properties.end(); it++) {
-            if(el.attribute(it.key()) != it.value()) {
-                hit = false;
-                break;
-            }
-        }
-        if(hit) {
-            els.append(el);
-        }
-        el = el.nextSiblingElement(name);
-    }
-    return els;
 }
