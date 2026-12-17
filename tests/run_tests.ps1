@@ -18,7 +18,10 @@ $outDir = Join-Path $RepoRoot "build\tests"
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
 $env:FOSTERM_REPO_ROOT = $RepoRoot
-$env:PATH = "$binDir;$(Join-Path $QtDir 'bin');$env:PATH"
+$thirdBinDirs = @(Get-Item (Join-Path $RepoRoot "third\*\winx\bin") -ErrorAction SilentlyContinue |
+    Where-Object { $_.PSIsContainer } |
+    Select-Object -ExpandProperty FullName)
+$env:PATH = ((@($binDir, (Join-Path $QtDir 'bin')) + $thirdBinDirs + @($env:PATH)) -join ";")
 $env:QT_QPA_PLATFORM_PLUGIN_PATH = Join-Path $QtDir "plugins\platforms"
 
 $tests = @("test_libvterm", "test_mouse", "test_reflow", "test_sftp_upload", "test_crt_buttonbar", "test_ssh_path", "test_audit_fixes", "test_output_highlighter", "test_windterm_import", "test_session_security")
