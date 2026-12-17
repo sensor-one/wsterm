@@ -49,7 +49,6 @@ QWoSshTermWidget::QWoSshTermWidget(const QString& target, int gid, QWidget *pare
     : QWoTermWidget(target, gid, ETTRemoteTarget, parent)
     , m_savePassword(false)
     , m_stateConnected(ESC_Ready)
-    , m_lastPathLineId(-1)
 {
     QObject::connect(m_term, SIGNAL(termSizeChanged(int,int)), this, SLOT(onTermSizeChanged(int,int)));
     QObject::connect(m_term, SIGNAL(sendData(QByteArray)), this, SLOT(onSendData(QByteArray)));
@@ -106,11 +105,12 @@ QString QWoSshTermWidget::currentRemotePath() const
     if(m_term) {
         recentLines = m_term->recentPrimaryLinesWithIds(12, &lineIds);
     }
-    const bool cachedIsOsc = m_lastPromptPath.isEmpty() && !m_lastActivePath.isEmpty();
-    const QString cached = m_lastPromptPath.isEmpty() ? m_lastActivePath : m_lastPromptPath;
-    qint64 consumedLineId = m_lastPathLineId;
-    return SshPathResolver::resolvePathFromScreenLinesWithAnchors(
-        cached, recentLines, lineIds, &consumedLineId, cachedIsOsc);
+    SshPathResolver::PathTrackerState snapshot = m_pathTracker;
+    if(snapshot.currentPath.isEmpty()) {
+        snapshot.currentPath = m_lastPromptPath.isEmpty() ? m_lastActivePath : m_lastPromptPath;
+        snapshot.currentIsOsc = m_lastPromptPath.isEmpty() && !m_lastActivePath.isEmpty();
+    }
+    return SshPathResolver::resolvePathWithTracker(snapshot, recentLines, lineIds);
 }
 
 void QWoSshTermWidget::stop()
@@ -266,13 +266,17 @@ void QWoSshTermWidget::onActivePathArrived(const QString &path)
     }
     // Authoritative OSC path supersedes any screen-guessed prompt path and prior screen cd lines
     m_lastPromptPath.clear();
+    qint64 maxPrevId = -1;
     if(m_term) {
         QVector<qint64> ids;
-        m_term->recentPrimaryLinesWithIds(2, &ids);
-        if(ids.size() >= 2) {
-            m_lastPathLineId = qMax(m_lastPathLineId, ids.at(ids.size() - 2));
+        m_term->recentPrimaryLinesWithIds(12, &ids);
+        for(int i = 0; i + 1 < ids.size(); ++i) {
+            if(ids.at(i) > maxPrevId) {
+                maxPrevId = ids.at(i);
+            }
         }
     }
+    m_pathTracker.setOscPath(clean, maxPrevId);
 }
 
 void QWoSshTermWidget::onProbePromptPath()
@@ -282,10 +286,12 @@ void QWoSshTermWidget::onProbePromptPath()
     }
     QVector<qint64> lineIds;
     const QStringList recentLines = m_term->recentPrimaryLinesWithIds(12, &lineIds);
-    const bool cachedIsOsc = m_lastPromptPath.isEmpty() && !m_lastActivePath.isEmpty();
     const QString known = m_lastPromptPath.isEmpty() ? m_lastActivePath : m_lastPromptPath;
-    const QString detected = SshPathResolver::resolvePathFromScreenLinesWithAnchors(
-        known, recentLines, lineIds, &m_lastPathLineId, cachedIsOsc);
+    if(m_pathTracker.currentPath.isEmpty() && !known.isEmpty()) {
+        m_pathTracker.currentPath = known;
+        m_pathTracker.currentIsOsc = m_lastPromptPath.isEmpty() && !m_lastActivePath.isEmpty();
+    }
+    const QString detected = SshPathResolver::resolvePathWithTracker(m_pathTracker, recentLines, lineIds);
     if(!detected.isEmpty() && detected != known) {
         // Keep screen guesses separate from m_lastActivePath (used to restore the directory on reconnect)
         m_lastPromptPath = detected;
@@ -578,7 +584,7 @@ void QWoSshTermWidget::reconnect(bool restore)
 {
     bumpConnectionGeneration();
     m_lastPromptPath.clear();
-    m_lastPathLineId = -1;
+    m_pathTracker.reset();
     if(!validProxyJumper()) {
         if(m_stateConnected != ESC_Disconnected) {
             m_stateConnected = ESC_Disconnected;

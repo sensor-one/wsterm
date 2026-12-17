@@ -107,6 +107,7 @@ private:
 
     int m_icapture;
     QMap<int, QPoint> m_capture;
+    qint64 m_nextLogicalLineId;
 };
 
 #endif // QSCREEN_H

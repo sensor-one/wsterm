@@ -207,6 +207,85 @@ int main(int argc, char **argv)
                   "P2-1: repeated probe after second cd app stays /srv/app/app/app");
         }
 
+        // P2-1b: Terminal width reflow (900 -> 380 -> 260 -> 900) must preserve logical line IDs
+        // and never replay an already-consumed `cd app` command.
+        {
+            QKxTermItem reflowTerm;
+            reflowTerm.resize(900, 400);
+            reflowTerm.parse("\033[2J\033[H"
+                             "[root@r app]# echo this_is_a_long_line_that_will_wrap_when_terminal_width_shrinks_down_to_380px\r\n"
+                             "this_is_a_long_line_that_will_wrap_when_terminal_width_shrinks_down_to_380px\r\n"
+                             "[root@r app]# cd app\r\n"
+                             "[root@r app]# pwd\r\n"
+                             "/srv/app/app\r\n"
+                             "[root@r app]# ");
+            SshPathResolver::PathTrackerState tracker;
+            tracker.currentPath = QStringLiteral("/srv/app");
+
+            QVector<qint64> ids;
+            QStringList lines = reflowTerm.recentPrimaryLinesWithIds(12, &ids);
+            check(SshPathResolver::resolvePathWithTracker(tracker, lines, ids) == "/srv/app/app",
+                  "P2-1 reflow: initial probe resolves /srv/app/app");
+            lines = reflowTerm.recentPrimaryLinesWithIds(12, &ids);
+            check(SshPathResolver::resolvePathWithTracker(tracker, lines, ids) == "/srv/app/app",
+                  "P2-1 reflow: repeated probe at 900px stays /srv/app/app");
+
+            // Shrink width from 900 to 380 (triggers history + viewport reflow)
+            reflowTerm.resize(380, 400);
+            QCoreApplication::processEvents();
+            lines = reflowTerm.recentPrimaryLinesWithIds(12, &ids);
+            check(SshPathResolver::resolvePathWithTracker(tracker, lines, ids) == "/srv/app/app",
+                  "P2-1 reflow: shrinking width 900->380 does not replay cd app");
+
+            // Shrink further to 260 and expand back to 900
+            reflowTerm.resize(260, 400);
+            QCoreApplication::processEvents();
+            lines = reflowTerm.recentPrimaryLinesWithIds(12, &ids);
+            check(SshPathResolver::resolvePathWithTracker(tracker, lines, ids) == "/srv/app/app",
+                  "P2-1 reflow: shrinking width 380->260 does not replay cd app");
+
+            reflowTerm.resize(900, 400);
+            QCoreApplication::processEvents();
+            lines = reflowTerm.recentPrimaryLinesWithIds(12, &ids);
+            check(SshPathResolver::resolvePathWithTracker(tracker, lines, ids) == "/srv/app/app",
+                  "P2-1 reflow: expanding width back to 900 does not replay cd app");
+        }
+
+        // P2-2: Cross-probe `cd -` must preserve previous working directory even when earlier
+        // lines were skipped by the logical-line anchor.
+        {
+            QKxTermItem cdDashTerm;
+            cdDashTerm.resize(800, 400);
+            SshPathResolver::PathTrackerState tracker;
+
+            cdDashTerm.parse("\033[2J\033[H[root@r ~]# cd /srv/one\r\n[root@r one]# ");
+            QVector<qint64> ids;
+            QStringList lines = cdDashTerm.recentPrimaryLinesWithIds(12, &ids);
+            check(SshPathResolver::resolvePathWithTracker(tracker, lines, ids) == "/srv/one",
+                  "P2-2: probe 1 resolves cd /srv/one");
+
+            cdDashTerm.parse("cd /srv/two\r\n[root@r two]# ");
+            lines = cdDashTerm.recentPrimaryLinesWithIds(12, &ids);
+            check(SshPathResolver::resolvePathWithTracker(tracker, lines, ids) == "/srv/two",
+                  "P2-2: probe 2 resolves cd /srv/two and records /srv/one as prevPath");
+
+            cdDashTerm.parse("cd -\r\n/srv/one\r\n[root@r one]# ");
+            lines = cdDashTerm.recentPrimaryLinesWithIds(12, &ids);
+            check(SshPathResolver::resolvePathWithTracker(tracker, lines, ids) == "/srv/one",
+                  "P2-2: probe 3 resolves cd - back to /srv/one across skipped history");
+
+            // Repeated probe stays /srv/one
+            lines = cdDashTerm.recentPrimaryLinesWithIds(12, &ids);
+            check(SshPathResolver::resolvePathWithTracker(tracker, lines, ids) == "/srv/one",
+                  "P2-2: repeated probe after cd - stays /srv/one");
+
+            // Second cd - toggles back to /srv/two
+            cdDashTerm.parse("cd -\r\n/srv/two\r\n[root@r two]# ");
+            lines = cdDashTerm.recentPrimaryLinesWithIds(12, &ids);
+            check(SshPathResolver::resolvePathWithTracker(tracker, lines, ids) == "/srv/two",
+                  "P2-2: second cd - toggles back to /srv/two");
+        }
+
         // DECCKM (application cursor keys) is kept on by zsh/oh-my-zsh at an idle prompt;
         // primary screen reading and prompt-probe gating must use !isAltScreen(), not !appMode().
         term.parse("\033[?1h\033[2J\033[Hskdong ~/work/repo 11:04 > ");

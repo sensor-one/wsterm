@@ -503,15 +503,55 @@ inline bool isCdFailureLine(const QString &line)
 
 } // namespace Detail
 
+// Per-session path tracking state so repeated probes remain idempotent across terminal reflows
+// while preserving previous working directory for `cd -` even after earlier lines are skipped.
+struct PathTrackerState {
+    QString currentPath;
+    QString prevPath;
+    qint64 lastProcessedLineId;
+    bool currentIsOsc;
+
+    PathTrackerState()
+        : lastProcessedLineId(-1)
+        , currentIsOsc(false)
+    {
+    }
+
+    void reset()
+    {
+        currentPath.clear();
+        prevPath.clear();
+        lastProcessedLineId = -1;
+        currentIsOsc = false;
+    }
+
+    void setOscPath(const QString &oscPath, qint64 maxConsumedLineId = -1)
+    {
+        const QString clean = sanitizeRemotePath(oscPath);
+        if(!clean.isEmpty()) {
+            if(!currentPath.isEmpty() && currentPath != clean) {
+                prevPath = currentPath;
+            }
+            currentPath = clean;
+            currentIsOsc = true;
+        }
+        if(maxConsumedLineId > lastProcessedLineId) {
+            lastProcessedLineId = maxConsumedLineId;
+        }
+    }
+};
+
 // Resolves remote directory using live prompt parsing, recent screen `cd` history + basename
 // cross-verification (for RHEL/Rocky/CentOS \W short prompts without OSC), and cached OSC fallback.
 // When lineIds and inOutLastProcessedLineId are provided, previously consumed logical lines are
-// skipped so repeated probes on the same screen never re-apply a historical `cd` (e.g. /srv/app -> cd app).
+// skipped so repeated probes (including after width reflow) never re-apply a historical `cd`.
+// When inOutPrevPath is provided, the previous working directory is preserved across probes for `cd -`.
 inline QString resolvePathFromScreenLinesWithAnchors(const QString &cachedOscPath,
                                                      const QStringList &recentLines,
                                                      const QVector<qint64> &lineIds,
                                                      qint64 *inOutLastProcessedLineId,
-                                                     bool cachedIsAuthoritativeOsc = false)
+                                                     bool cachedIsAuthoritativeOsc = false,
+                                                     QString *inOutPrevPath = nullptr)
 {
     const QString cached = sanitizeRemotePath(cachedOscPath);
     if(recentLines.isEmpty()) {
@@ -520,28 +560,39 @@ inline QString resolvePathFromScreenLinesWithAnchors(const QString &cachedOscPat
 
     const bool hasAnchors = (inOutLastProcessedLineId != nullptr && lineIds.size() == recentLines.size());
     qint64 skipUpTo = -1;
-    qint64 curLineId = -1;
     if(hasAnchors) {
-        curLineId = lineIds.last();
-        if(curLineId < *inOutLastProcessedLineId) {
-            // Terminal screen was cleared/reset; allow fresh lines starting from row 0
+        const qint64 curLineId = lineIds.last();
+        if(curLineId > 0 && curLineId < *inOutLastProcessedLineId) {
+            // Terminal screen was recreated/reset; reset anchor
             *inOutLastProcessedLineId = -1;
         }
         skipUpTo = *inOutLastProcessedLineId;
     }
 
     auto markPreviousLinesConsumed = [&]() {
-        if(hasAnchors && recentLines.size() >= 2) {
-            const qint64 prevId = lineIds.at(recentLines.size() - 2);
-            if(prevId > *inOutLastProcessedLineId) {
-                *inOutLastProcessedLineId = prevId;
+        if(!hasAnchors) {
+            return;
+        }
+        for(int i = 0; i + 1 < recentLines.size(); ++i) {
+            const qint64 lid = lineIds.at(i);
+            if(lid > 0 && lid > *inOutLastProcessedLineId) {
+                *inOutLastProcessedLineId = lid;
             }
         }
     };
 
+    QString tracked = cached.isEmpty() ? QStringLiteral("~") : cached;
+    QString prevTracked = inOutPrevPath ? sanitizeRemotePath(*inOutPrevPath) : QString();
+
     const QString curLine = recentLines.last();
     const QString livePromptPath = parsePromptLinePath(curLine);
     if(!livePromptPath.isEmpty()) {
+        if(!cached.isEmpty() && cached != livePromptPath) {
+            prevTracked = cached;
+        }
+        if(inOutPrevPath && !prevTracked.isEmpty()) {
+            *inOutPrevPath = prevTracked;
+        }
         markPreviousLinesConsumed();
         return livePromptPath;
     }
@@ -558,8 +609,6 @@ inline QString resolvePathFromScreenLinesWithAnchors(const QString &cachedOscPat
         return cached;
     }
 
-    QString tracked = cached.isEmpty() ? QStringLiteral("~") : cached;
-    QString prevTracked;
     bool confirmedCd = false;
 
     bool pendingCd = false;
@@ -575,7 +624,9 @@ inline QString resolvePathFromScreenLinesWithAnchors(const QString &cachedOscPat
         const bool sameBaseAsBefore = pathMatchesBasename(pendingCdPreTracked, promptBase);
         const bool targetMatchesPrompt = pathMatchesBasename(pendingCdTarget, promptBase);
         if(!pendingCdFailed && targetMatchesPrompt && !(sameBaseAsBefore && pendingCdSawOutput)) {
-            prevTracked = tracked;
+            if(tracked != pendingCdTarget) {
+                prevTracked = tracked;
+            }
             tracked = pendingCdTarget;
             confirmedCd = true;
         }
@@ -587,7 +638,7 @@ inline QString resolvePathFromScreenLinesWithAnchors(const QString &cachedOscPat
     };
 
     for(int i = 0; i + 1 < recentLines.size(); ++i) {
-        if(hasAnchors && lineIds.at(i) <= skipUpTo) {
+        if(hasAnchors && lineIds.at(i) > 0 && lineIds.at(i) <= skipUpTo) {
             continue;
         }
         const QString &ln = recentLines.at(i);
@@ -638,6 +689,10 @@ inline QString resolvePathFromScreenLinesWithAnchors(const QString &cachedOscPat
     commitPendingCdOnPrompt(curBase);
     markPreviousLinesConsumed();
 
+    if(inOutPrevPath && !prevTracked.isEmpty()) {
+        *inOutPrevPath = prevTracked;
+    }
+
     if(confirmedCd && pathMatchesBasename(tracked, curBase)) {
         return tracked;
     }
@@ -650,12 +705,29 @@ inline QString resolvePathFromScreenLinesWithAnchors(const QString &cachedOscPat
     return QString();
 }
 
+inline QString resolvePathWithTracker(PathTrackerState &state,
+                                      const QStringList &recentLines,
+                                      const QVector<qint64> &lineIds)
+{
+    const QString detected = resolvePathFromScreenLinesWithAnchors(
+        state.currentPath, recentLines, lineIds,
+        &state.lastProcessedLineId, state.currentIsOsc, &state.prevPath);
+    if(!detected.isEmpty() && detected != state.currentPath) {
+        if(!state.currentPath.isEmpty() && state.prevPath.isEmpty()) {
+            state.prevPath = state.currentPath;
+        }
+        state.currentPath = detected;
+        state.currentIsOsc = false;
+    }
+    return detected;
+}
+
 inline QString resolvePathFromScreenLines(const QString &cachedOscPath,
                                           const QStringList &recentLines,
                                           bool cachedIsAuthoritativeOsc = false)
 {
     return resolvePathFromScreenLinesWithAnchors(
-        cachedOscPath, recentLines, QVector<qint64>(), nullptr, cachedIsAuthoritativeOsc);
+        cachedOscPath, recentLines, QVector<qint64>(), nullptr, cachedIsAuthoritativeOsc, nullptr);
 }
 
 // Selects the best path between cached OSC path (OSC 7 or OSC 0/2 title) and live prompt line path.

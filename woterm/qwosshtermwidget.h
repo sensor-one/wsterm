@@ -12,6 +12,7 @@
 #pragma once
 
 #include "qwotermwidget.h"
+#include "qwosshpathresolver.h"
 
 #include <QPointer>
 #include <QVariantMap>
@@ -102,7 +103,7 @@ private:
     EStateConnect m_stateConnected;
     QString m_lastActivePath;
     QString m_lastPromptPath;
-    qint64 m_lastPathLineId;
+    SshPathResolver::PathTrackerState m_pathTracker;
     bool m_restoreLastActivePath;
     QPointer<QTimer> m_promptPathTimer;
 };

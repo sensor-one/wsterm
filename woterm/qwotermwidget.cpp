@@ -65,9 +65,6 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
     , m_selectCopy(true)
     , m_acEnabled(QWoSetting::termAutoCompleteEnabled())
     , m_acPendingProbe(false)
-    , m_acAwaitingEcho(false)
-    , m_acOutputSeq(0)
-    , m_acLastKeyOutputSeq(0)
     , m_connectionGeneration(1)
     , m_lastNotifiedConnState(ECS_None)
     , m_ttype(ttype)
@@ -115,9 +112,21 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
         notifyOutputActivity();
     });
     QObject::connect((QKxTermItem*)m_term, &QKxTermItem::contentUpdated, this, [=]() {
-        ++m_acOutputSeq;
-        if(m_acAwaitingEcho && m_acOutputSeq != m_acLastKeyOutputSeq) {
-            m_acAwaitingEcho = false;
+        if(!m_acEnabled || m_term == nullptr) {
+            return;
+        }
+        if(m_acEchoTracker.awaitingEcho) {
+            QString beforeCursor;
+            QString afterCursor;
+            const bool gotLine = m_term->currentCursorLineParts(&beforeCursor, &afterCursor);
+            if(!m_acEchoTracker.onTerminalContentUpdated(beforeCursor, afterCursor, gotLine)) {
+                // Still waiting for remaining chunked echo(es) or backspace echo to match local input
+                if(m_acPopup && m_acPopup->isVisible()) {
+                    m_acPopup->clearExplicitSelection();
+                    m_acPopup->hide();
+                }
+                return;
+            }
         }
         if(m_acPendingProbe && m_acTimer) {
             m_acTimer->start(25);
@@ -975,7 +984,7 @@ void QWoTermWidget::captureCurrentCommandLine()
 void QWoTermWidget::hideAutoCompletePopup()
 {
     m_acPendingProbe = false;
-    m_acAwaitingEcho = false;
+    m_acEchoTracker.reset();
     if(m_acTimer && m_acTimer->isActive()) {
         m_acTimer->stop();
     }
@@ -989,9 +998,9 @@ void QWoTermWidget::hideAutoCompletePopup()
 
 void QWoTermWidget::onAutoCompleteTimeout()
 {
-    // If no terminal echo has arrived since the user's last keystroke (e.g. high-latency SSH or
-    // no-echo password prompt), never trust the un-updated screen line; hide any stale popup and wait.
-    if(m_acAwaitingEcho || m_acOutputSeq == m_acLastKeyOutputSeq) {
+    // If local keystrokes/backspaces have not all been echoed onto the terminal cursor line yet
+    // (e.g. chunked/high-latency SSH echo or no-echo password prompt), never trust the partial line.
+    if(m_acEchoTracker.awaitingEcho) {
         if(m_acPopup && m_acPopup->isVisible()) {
             m_acPopup->clearExplicitSelection();
             m_acPopup->hide();
@@ -1052,7 +1061,7 @@ bool QWoTermWidget::onAutoCompleteAccepted(const QString &command, bool execute)
         return false;
     }
     const QString popupPrefix = m_acPopup ? m_acPopup->typedPrefix() : QString();
-    const bool stale = m_acPendingProbe || m_acAwaitingEcho || (m_acTimer && m_acTimer->isActive());
+    const bool stale = m_acPendingProbe || m_acEchoTracker.awaitingEcho || (m_acTimer && m_acTimer->isActive());
     QString beforeCursor;
     QString afterCursor;
     const bool gotLine = m_term->currentCursorLineParts(&beforeCursor, &afterCursor);
@@ -1094,7 +1103,7 @@ bool QWoTermWidget::eventFilter(QObject *obj, QEvent *ev)
         const Qt::KeyboardModifiers mods = ke->modifiers()
             & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
         const bool popupVis = (m_acPopup != nullptr && m_acPopup->isVisible());
-        const bool popupStale = m_acPendingProbe || m_acAwaitingEcho || (m_acTimer && m_acTimer->isActive());
+        const bool popupStale = m_acPendingProbe || m_acEchoTracker.awaitingEcho || (m_acTimer && m_acTimer->isActive());
 
         if(popupVis) {
             if(key == Qt::Key_Escape && mods == Qt::NoModifier) {
@@ -1152,20 +1161,34 @@ bool QWoTermWidget::eventFilter(QObject *obj, QEvent *ev)
                 && !ke->text().isEmpty()
                 && ke->text().at(0).unicode() >= 0x20;
             if(key == Qt::Key_Backspace || isPlainPrintable) {
-                // Immediately hide stale popup and wait for terminal echo before re-probing
+                // Immediately hide stale popup and record expected local input so chunked or
+                // unrelated terminal updates cannot re-enable autocomplete prematurely.
                 if(m_acPopup && m_acPopup->isVisible()) {
                     m_acPopup->clearExplicitSelection();
                     m_acPopup->hide();
                 }
-                m_acLastKeyOutputSeq = m_acOutputSeq;
-                m_acAwaitingEcho = true;
+                QString beforeCursor;
+                QString afterCursor;
+                const bool gotLine = m_term->currentCursorLineParts(&beforeCursor, &afterCursor);
+                m_acEchoTracker.onLocalKey(
+                    beforeCursor, afterCursor, gotLine,
+                    key == Qt::Key_Backspace,
+                    isPlainPrintable ? ke->text() : QString());
                 m_acPendingProbe = true;
                 if(m_acTimer) {
                     m_acTimer->start(75);
                 }
-            }else if(key == Qt::Key_Return || key == Qt::Key_Enter) {
+            }else if(key == Qt::Key_Return || key == Qt::Key_Enter
+                     || key == Qt::Key_Left || key == Qt::Key_Right || key == Qt::Key_Home
+                     || key == Qt::Key_End || key == Qt::Key_Up || key == Qt::Key_Down
+                     || key == Qt::Key_Tab || key == Qt::Key_Escape
+                     || (mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) != Qt::NoModifier) {
                 hideAutoCompletePopup();
             }
+        }
+    }else if(type == QEvent::InputMethod) {
+        if(obj == m_term) {
+            hideAutoCompletePopup();
         }
     }else if(type == QEvent::FocusIn) {
         if(obj == m_term) {

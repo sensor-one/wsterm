@@ -99,6 +99,8 @@ private:
     bool handleComxConnect(bool start);
 
     QString socketName(const QAbstractSocket* socket) const;
+    QString currentEndpointKey(bool *outConnected) const;
+    void syncTermConnectionState(bool forceBump = false);
 
     void handleDataRecv(const QString& who, const QByteArray& buf);    
     void handleDataSend(const QString& who, const QByteArray& buf);

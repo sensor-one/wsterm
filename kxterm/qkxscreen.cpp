@@ -22,6 +22,7 @@ QKxScreen::QKxScreen(QObject *parent)
     , m_cursorVisible(false)
     , m_screenReverse(false)
     , m_icapture(1)
+    , m_nextLogicalLineId(1)
 {
 }
 
@@ -236,6 +237,9 @@ void QKxScreen::resize(int row, int column)
     int p = 0;
     while(p < totalInput) {
         const TermTextSize lineType = allLines.at(p).t;
+        const qint64 origLogicalId = (allLines.at(p).logicalId > 0)
+            ? allLines.at(p).logicalId
+            : m_nextLogicalLineId++;
         int end = p;
         while(end + 1 < totalInput) {
             const TermLine &nextLine = allLines.at(end + 1);
@@ -319,6 +323,7 @@ void QKxScreen::resize(int row, int column)
         if(N == 0) {
             TermLine emptyLine;
             emptyLine.t = lineType;
+            emptyLine.logicalId = origLogicalId;
             int chunkAbsY = reflowed.size();
             reflowed.append(emptyLine);
             if(curLogicalIdx >= 0) {
@@ -338,6 +343,7 @@ void QKxScreen::resize(int row, int column)
             while(idx < N) {
                 TermLine chunk;
                 chunk.t = lineType;
+                chunk.logicalId = origLogicalId;
                 const bool isContinuation = (idx > 0);
                 const int chunkStart = idx;
 
@@ -626,6 +632,9 @@ void QKxScreen::putChar(wchar_t c, int char_width, const TermCursor &tc)
         m_image.resize(tc.y+1);
     }
     TermLine &line = m_image[tc.y];
+    if(line.logicalId == 0) {
+        line.logicalId = m_nextLogicalLineId++;
+    }
     if(line.cs.length() < (tc.x + char_width)) {
         line.cs.resize(tc.x+char_width);
     }
@@ -662,6 +671,9 @@ void QKxScreen::putGlyph(int row, int col, char32_t c, const QString &extra, int
         m_image.resize(row + 1);
     }
     TermLine &line = m_image[row];
+    if(line.logicalId == 0) {
+        line.logicalId = m_nextLogicalLineId++;
+    }
     line.t = textSize;
     if(line.cs.length() < col + width) {
         line.cs.resize(col + width);
@@ -724,6 +736,9 @@ void QKxScreen::eraseRect(int startRow, int endRow, int startCol, int endCol, co
             m_image.resize(y + 1);
         }
         TermLine &line = m_image[y];
+        if(startCol <= 0 && endCol >= m_columns) {
+            line.logicalId = 0;
+        }
         if(defaultAttrs && endCol >= m_columns) {
             if(startCol <= 0) {
                 line.cs.clear();
@@ -857,6 +872,9 @@ void QKxScreen::clearRegion(int x1, int y1, int x2, int y2, const TermCursor &tc
     const bool defaultAttrs = (tc.attrs.flags == 0 && tc.attrs.fg.isDefault() && tc.attrs.bg.isDefault());
     for(int y = y1; y <= y2; y++) {
         TermLine &line = m_image[y];
+        if(x1 <= 0 && x2 >= m_columns - 1) {
+            line.logicalId = 0;
+        }
         if(defaultAttrs && x2 >= m_columns - 1) {
             if(x1 <= 0) {
                 line.cs.clear();

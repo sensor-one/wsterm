@@ -310,10 +310,12 @@ typedef struct TermLine {
     TermTextSize t;
     QVector<TermChar> cs;
     int xcur;
+    qint64 logicalId;
 
     TermLine() {
         t = TS_Normal;
         xcur = -1;
+        logicalId = 0;
         cs.reserve(50);
     }
 } TermLine;

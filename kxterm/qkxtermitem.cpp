@@ -1748,7 +1748,6 @@ QStringList QKxTermItem::recentPrimaryLinesWithIds(int maxLogicalLines, QVector<
     if(cur.y < 0 || cur.y >= scr->rows()) {
         return result;
     }
-    const qint64 droppedOffset = scr->history() ? scr->history()->droppedLineCount() : 0;
     const int histOffset = scr->history() ? scr->history()->lineCount() : 0;
     const int minAbsRow = qMax(0, histOffset + cur.y - (maxLogicalLines * 4));
     int endRow = histOffset + cur.y;
@@ -1776,7 +1775,8 @@ QStringList QKxTermItem::recentPrimaryLinesWithIds(int maxLogicalLines, QVector<
             }
         }
         reversed.append(out.trimmed());
-        reversedIds.append(droppedOffset + static_cast<qint64>(startRow));
+        // Stable logical line ID preserved across terminal width reflow and history trimming
+        reversedIds.append(scr->lineAt(startRow).logicalId);
         endRow = startRow - 1;
     }
     result.reserve(reversed.size());

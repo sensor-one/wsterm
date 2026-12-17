@@ -58,10 +58,16 @@ inline bool isPasswordPromptLine(const QString &line)
 // Extracts the command text typed after the shell prompt delimiter on the current cursor line.
 // Preserves trailing spaces (e.g. "docker ") so prefix auto-completion works as the user types.
 // Sets *outHasLeadingSpace = true if the user typed an explicit leading space (ignorespace).
-inline QString extractTypedCommand(const QString &lineBeforeCursor, bool *outHasLeadingSpace = nullptr)
+// Sets *outHasPrompt = true if a recognized shell prompt delimiter was found (even when typed text is empty).
+inline QString extractTypedCommand(const QString &lineBeforeCursor,
+                                   bool *outHasLeadingSpace = nullptr,
+                                   bool *outHasPrompt = nullptr)
 {
     if(outHasLeadingSpace) {
         *outHasLeadingSpace = false;
+    }
+    if(outHasPrompt) {
+        *outHasPrompt = false;
     }
     if(lineBeforeCursor.isEmpty() || isPasswordPromptLine(lineBeforeCursor)) {
         return QString();
@@ -135,7 +141,13 @@ inline QString extractTypedCommand(const QString &lineBeforeCursor, bool *outHas
             delimIdx = mSimple.capturedStart(1);
         }
     }
-    if(delimIdx <= 0 || delimIdx + 1 >= ltrimmed.size()) {
+    if(delimIdx <= 0) {
+        return QString();
+    }
+    if(outHasPrompt) {
+        *outHasPrompt = true;
+    }
+    if(delimIdx + 1 >= ltrimmed.size()) {
         return QString();
     }
 
@@ -221,6 +233,80 @@ inline QStringList extractHistoryLinesFromDispatch(const QString &dispatchedText
     }
     return out;
 }
+
+// Tracks locally typed keystrokes against asynchronous/chunked terminal echo so autocomplete
+// never pops up or accepts a suffix while earlier keystrokes or backspaces are still in flight.
+struct AutoCompleteEchoTracker {
+    bool awaitingEcho;
+    bool expectedValid;
+    QString expectedCommand;
+
+    AutoCompleteEchoTracker()
+        : awaitingEcho(false)
+        , expectedValid(false)
+    {
+    }
+
+    void reset()
+    {
+        awaitingEcho = false;
+        expectedValid = false;
+        expectedCommand.clear();
+    }
+
+    void onLocalKey(const QString &liveBeforeCursor,
+                    const QString &liveAfterCursor,
+                    bool gotLine,
+                    bool isBackspace,
+                    const QString &printableText)
+    {
+        if(!awaitingEcho) {
+            expectedValid = false;
+            expectedCommand.clear();
+            if(gotLine && liveAfterCursor.trimmed().isEmpty()) {
+                bool hasLead = false;
+                bool hasPrompt = false;
+                const QString extracted = extractTypedCommand(liveBeforeCursor, &hasLead, &hasPrompt);
+                if(hasPrompt && !hasLead) {
+                    expectedCommand = extracted;
+                    expectedValid = true;
+                }
+            }
+        }
+        if(expectedValid) {
+            if(isBackspace) {
+                if(!expectedCommand.isEmpty()) {
+                    expectedCommand.chop(1);
+                }else{
+                    expectedValid = false;
+                }
+            }else if(!printableText.isEmpty()) {
+                expectedCommand.append(printableText);
+            }
+        }
+        awaitingEcho = true;
+    }
+
+    bool onTerminalContentUpdated(const QString &liveBeforeCursor,
+                                  const QString &liveAfterCursor,
+                                  bool gotLine)
+    {
+        if(!awaitingEcho) {
+            return true;
+        }
+        if(!expectedValid || !gotLine || !liveAfterCursor.trimmed().isEmpty()) {
+            return false;
+        }
+        bool hasLead = false;
+        bool hasPrompt = false;
+        const QString liveTyped = extractTypedCommand(liveBeforeCursor, &hasLead, &hasPrompt);
+        if(hasPrompt && !hasLead && liveTyped == expectedCommand) {
+            awaitingEcho = false;
+            return true;
+        }
+        return false;
+    }
+};
 
 // Safely computes the completion suffix to send when accepting an autocomplete suggestion.
 // Never falls back to a stale popup prefix if the live terminal line changed or echo is pending.

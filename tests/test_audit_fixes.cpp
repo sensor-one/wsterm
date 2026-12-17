@@ -356,6 +356,59 @@ int main(int argc, char **argv)
             visTerm.parse("a");
             check(!visTerm.isVisible() && contentUpdates == 3 && bgOutputs == 1,
                   "P1-1: hidden QKxTermItem emits both contentUpdated and background outputArrived");
+
+            // Chunked / staggered echo consistency: typing "pu" fast before echo arrives must stay
+            // awaitingEcho when only chunk "p" (or unrelated output) echoes back, and only release
+            // once the live cursor line equals "git pu".
+            visTerm.show();
+            QCoreApplication::processEvents();
+            visTerm.parse("\033[2J\033[Hu@host:~$ git ");
+            WoCommandHistoryUtil::AutoCompleteEchoTracker tracker;
+            QString b, a;
+            bool got = visTerm.currentCursorLineParts(&b, &a);
+            tracker.onLocalKey(b, a, got, false, QStringLiteral("p"));
+            tracker.onLocalKey(b, a, got, false, QStringLiteral("u"));
+            check(tracker.awaitingEcho && tracker.expectedCommand == "git pu",
+                  "P1-1 chunked: tracker accumulates burst keys 'p'+'u' into expected 'git pu'");
+
+            // Unrelated output arrives without echoing 'p' or 'u'
+            visTerm.parse("\033[0m");
+            got = visTerm.currentCursorLineParts(&b, &a);
+            check(!tracker.onTerminalContentUpdated(b, a, got) && tracker.awaitingEcho,
+                  "P1-1 chunked: unrelated output does not prematurely clear awaitingEcho");
+
+            // First chunk 'p' echoes, 'u' is still in flight
+            visTerm.parse("p");
+            got = visTerm.currentCursorLineParts(&b, &a);
+            check(!tracker.onTerminalContentUpdated(b, a, got) && tracker.awaitingEcho,
+                  "P1-1 chunked: partial chunk 'p' keeps awaitingEcho=true until 'u' also echoes");
+
+            // Second chunk 'u' echoes -> now live screen matches 'git pu'
+            visTerm.parse("u");
+            got = visTerm.currentCursorLineParts(&b, &a);
+            check(tracker.onTerminalContentUpdated(b, a, got) && !tracker.awaitingEcho,
+                  "P1-1 chunked: final chunk 'u' matches expected command and releases awaitingEcho");
+
+            // Burst from empty prompt + Backspace: "git" then Backspace -> expected "gi"
+            visTerm.parse("\033[2J\033[Hu@host:~$ ");
+            tracker.reset();
+            got = visTerm.currentCursorLineParts(&b, &a);
+            tracker.onLocalKey(b, a, got, false, QStringLiteral("g"));
+            tracker.onLocalKey(b, a, got, false, QStringLiteral("i"));
+            tracker.onLocalKey(b, a, got, false, QStringLiteral("t"));
+            tracker.onLocalKey(b, a, got, true, QString());
+            check(tracker.awaitingEcho && tracker.expectedCommand == "gi",
+                  "P1-1 chunked: burst from empty prompt + backspace computes expected 'gi'");
+
+            visTerm.parse("git");
+            got = visTerm.currentCursorLineParts(&b, &a);
+            check(!tracker.onTerminalContentUpdated(b, a, got) && tracker.awaitingEcho,
+                  "P1-1 chunked: screen showing 'git' before backspace echo keeps awaitingEcho=true");
+
+            visTerm.parse("\b \b");
+            got = visTerm.currentCursorLineParts(&b, &a);
+            check(tracker.onTerminalContentUpdated(b, a, got) && !tracker.awaitingEcho,
+                  "P1-1 chunked: after backspace echo live line matches 'gi' and releases awaitingEcho");
         }
 
         // P1-2: Line-by-line locked broadcast excludes unready targets at start, evicts dropped targets,

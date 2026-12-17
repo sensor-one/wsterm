@@ -12,6 +12,7 @@
 #pragma once
 
 #include <qkxtermwidget.h>
+#include "qwocommandhistory.h"
 
 #include <QPointer>
 
@@ -170,9 +171,7 @@ protected:
     bool m_selectCopy;
     bool m_acEnabled;
     bool m_acPendingProbe;
-    bool m_acAwaitingEcho;
-    quint64 m_acOutputSeq;
-    quint64 m_acLastKeyOutputSeq;
+    WoCommandHistoryUtil::AutoCompleteEchoTracker m_acEchoTracker;
     quint64 m_connectionGeneration;
     EConnectionState m_lastNotifiedConnState;
     QPointer<QTimer> m_acTimer;
