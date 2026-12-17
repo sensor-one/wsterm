@@ -37,9 +37,18 @@ QWoSftpRenameDialog::QWoSftpRenameDialog(const QString &path, const QString &nam
 
     QObject::connect(ui->pathSave, SIGNAL(textChanged(QString)), this, SLOT(onSavePathChanged(QString)));
     QObject::connect(ui->nameNew, SIGNAL(textChanged(QString)), this, SLOT(onSavePathChanged(QString)));
+    QObject::connect(ui->nameNew, SIGNAL(returnPressed()), this, SLOT(onButtonCommitClicked()));
     QObject::connect(ui->btnCancel, SIGNAL(clicked()), this, SLOT(close()));
     QObject::connect(ui->btnCommit, SIGNAL(clicked()), this, SLOT(onButtonCommitClicked()));
     QObject::connect(ui->chkModify, SIGNAL(clicked()), this, SLOT(onButtonPathModifyClicked()));
+    ui->btnCommit->setDefault(true);
+    ui->nameNew->setFocus();
+    const int dotIdx = name.lastIndexOf(QLatin1Char('.'));
+    if(dotIdx > 0) {
+        ui->nameNew->setSelection(0, dotIdx);
+    }else{
+        ui->nameNew->selectAll();
+    }
     adjustSize();
 }
 

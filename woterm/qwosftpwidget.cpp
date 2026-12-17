@@ -40,6 +40,8 @@
 #include "qkxfilesystemwatcher.h"
 
 #include <QResizeEvent>
+#include <QKeyEvent>
+#include <QKeySequence>
 #include <QSortFilterProxyModel>
 #include <QDebug>
 #include <QMenu>
@@ -429,7 +431,35 @@ bool QWoSftpWidget::eventFilter(QObject *obj, QEvent *ev)
 {
     QEvent::Type t = ev->type();
     //qDebug() << "eventFilter" << t << obj->objectName();
-    if(m_local && obj == m_local->viewport()) {
+    if(m_local && obj == m_local) {
+        if(t == QEvent::KeyPress) {
+            QKeyEvent *ke = static_cast<QKeyEvent*>(ev);
+            const Qt::KeyboardModifiers mods = ke->modifiers()
+                & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+            if(mods == Qt::NoModifier) {
+                if(ke->key() == Qt::Key_F2) {
+                    if(localSelections().size() == 1) {
+                        onLocalMenuFileRename();
+                    }
+                    return true;
+                }
+                if(ke->key() == Qt::Key_F5) {
+                    onLocalMenuReloadDirectory();
+                    return true;
+                }
+                if(ke->key() == Qt::Key_Delete) {
+                    if(!localSelections().isEmpty()) {
+                        onLocalMenuRemoveSelection();
+                    }
+                    return true;
+                }
+                if(ke->key() == Qt::Key_Backspace) {
+                    onLocalMenuReturnTopDirectory();
+                    return true;
+                }
+            }
+        }
+    } else if(m_local && obj == m_local->viewport()) {
         if(t == QEvent::MouseButtonPress) {
             QMouseEvent *me = (QMouseEvent*)ev;
             if(me->button() == Qt::LeftButton) {
@@ -440,7 +470,33 @@ bool QWoSftpWidget::eventFilter(QObject *obj, QEvent *ev)
             }
         }
     } else if(obj == m_remote) {
-        if(t == QEvent::Resize) {
+        if(t == QEvent::KeyPress) {
+            QKeyEvent *ke = static_cast<QKeyEvent*>(ev);
+            const Qt::KeyboardModifiers mods = ke->modifiers()
+                & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+            if(mods == Qt::NoModifier) {
+                if(ke->key() == Qt::Key_F2) {
+                    if(remoteSelections().size() == 1) {
+                        onRemoteMenuRename();
+                    }
+                    return true;
+                }
+                if(ke->key() == Qt::Key_F5) {
+                    onRemoteMenuReloadDirectory();
+                    return true;
+                }
+                if(ke->key() == Qt::Key_Delete) {
+                    if(!remoteSelections().isEmpty()) {
+                        onRemoteMenuRemoveSelection();
+                    }
+                    return true;
+                }
+                if(ke->key() == Qt::Key_Backspace) {
+                    onRemoteMenuReturnTopDirectory();
+                    return true;
+                }
+            }
+        } else if(t == QEvent::Resize) {
             QResizeEvent *re = (QResizeEvent*)ev;
             QSize sz = re->size();
             if(m_loading) {
@@ -1097,8 +1153,8 @@ void QWoSftpWidget::onRemoteContextMenuRequested(const QPoint& pos)
     QMenu menu(this);
     if(lsfi.isEmpty()) {
         menu.addAction(tr("Select all"), this, SLOT(onRemoteMenuSelectAll()));
-        menu.addAction(QIcon("../private/skins/black/back3.png"), tr("&Back"), this, SLOT(onRemoteMenuReturnTopDirectory()));
-        menu.addAction(QIcon("../private/skins/black/reload.png"), tr("Refresh"), this, SLOT(onRemoteMenuReloadDirectory()));
+        menu.addAction(QIcon("../private/skins/black/back3.png"), tr("&Back"), this, SLOT(onRemoteMenuReturnTopDirectory()), QKeySequence(Qt::Key_Backspace));
+        menu.addAction(QIcon("../private/skins/black/reload.png"), tr("Refresh"), this, SLOT(onRemoteMenuReloadDirectory()), QKeySequence(Qt::Key_F5));
         menu.addAction(QIcon("../private/skins/black/home.png"), tr("Home Directory"), this, SLOT(onRemoteMenuGoHomeDirectory()));
         menu.addAction(QIcon("../private/skins/black/mkdir.png"), tr("&Create Directory"), this, SLOT(onRemoteMenuCreateDirectory()));
         menu.addAction(QIcon("../private/skins/black/file.png"), tr("&Create File"), this, SLOT(onRemoteMenuCreateFile()));
@@ -1108,15 +1164,15 @@ void QWoSftpWidget::onRemoteContextMenuRequested(const QPoint& pos)
     }else{
         FileInfo fi = lsfi.at(0);
         menu.addAction(tr("Deselect all"), this, SLOT(onRemoteMenuDeselectAll()));
-        menu.addAction(QIcon("../private/skins/black/back3.png"), tr("&Back"), this, SLOT(onRemoteMenuReturnTopDirectory()));
-        menu.addAction(QIcon("../private/skins/black/reload.png"), tr("Refresh"), this, SLOT(onRemoteMenuReloadDirectory()));
+        menu.addAction(QIcon("../private/skins/black/back3.png"), tr("&Back"), this, SLOT(onRemoteMenuReturnTopDirectory()), QKeySequence(Qt::Key_Backspace));
+        menu.addAction(QIcon("../private/skins/black/reload.png"), tr("Refresh"), this, SLOT(onRemoteMenuReloadDirectory()), QKeySequence(Qt::Key_F5));
         menu.addAction(QIcon("../private/skins/black/home.png"), tr("Home Directory"), this, SLOT(onRemoteMenuGoHomeDirectory()));
         menu.addAction(QIcon("../private/skins/black/mkdir.png"), tr("&Create Directory"), this, SLOT(onRemoteMenuCreateDirectory()));
         menu.addAction(QIcon("../private/skins/black/file.png"), tr("&Create File"), this, SLOT(onRemoteMenuCreateFile()));
-        menu.addAction(QIcon("../private/skins/black/rmfile.png"), tr("&Delete selections"), this, SLOT(onRemoteMenuRemoveSelection()));
+        menu.addAction(QIcon("../private/skins/black/rmfile.png"), tr("&Delete selections"), this, SLOT(onRemoteMenuRemoveSelection()), QKeySequence(Qt::Key_Delete));
         menu.addAction(QIcon("../private/skins/black/permission.png"), tr("Modify the permission"), this, SLOT(onRemoteModifyItemPermission()));
         if(lsfi.length() == 1) {
-            menu.addAction(tr("Rename"), this, SLOT(onRemoteMenuRename()));
+            menu.addAction(tr("Rename"), this, SLOT(onRemoteMenuRename()), QKeySequence(Qt::Key_F2));
             if(fi.isFile()) {
                 menu.addAction(tr("&Edit file content"), this, SLOT(onRemoteMenuEditFileContent()));
                 menu.addAction(tr("&Open file"), this, SLOT(onRemoteMenuOpenFile()));
@@ -1266,8 +1322,8 @@ void QWoSftpWidget::onLocalContextMenuRequested(const QPoint &pos)
     QMenu menu(this);
     if(lsfi.isEmpty()) {
         menu.addAction(tr("Select all"), this, SLOT(onLocalMenuSelectAll()));
-        menu.addAction(QIcon("../private/skins/black/back3.png"), tr("&Back"), this, SLOT(onLocalMenuReturnTopDirectory()));
-        menu.addAction(QIcon("../private/skins/black/reload.png"), tr("Refresh"), this, SLOT(onLocalMenuReloadDirectory()));
+        menu.addAction(QIcon("../private/skins/black/back3.png"), tr("&Back"), this, SLOT(onLocalMenuReturnTopDirectory()), QKeySequence(Qt::Key_Backspace));
+        menu.addAction(QIcon("../private/skins/black/reload.png"), tr("Refresh"), this, SLOT(onLocalMenuReloadDirectory()), QKeySequence(Qt::Key_F5));
         menu.addAction(QIcon("../private/skins/black/home.png"), tr("Home directory"), this, SLOT(onLocalMenuGoHomeDirectory()));
         menu.addAction(QIcon("../private/skins/black/mkdir.png"), tr("&Create directory"), this, SLOT(onLocalMenuCreateDirectory()));
     }else{
@@ -1275,13 +1331,13 @@ void QWoSftpWidget::onLocalContextMenuRequested(const QPoint &pos)
 
         menu.addAction(tr("Deselect all"), this, SLOT(onLocalMenuDeselectAll()));
         if(lsfi.size() == 1) {
-            menu.addAction(tr("Rename"), this, SLOT(onLocalMenuFileRename()));
+            menu.addAction(tr("Rename"), this, SLOT(onLocalMenuFileRename()), QKeySequence(Qt::Key_F2));
         }
-        menu.addAction(QIcon("../private/skins/black/back3.png"), tr("&Back"), this, SLOT(onLocalMenuReturnTopDirectory()));
-        menu.addAction(QIcon("../private/skins/black/reload.png"), tr("Refresh"), this, SLOT(onLocalMenuReloadDirectory()));
+        menu.addAction(QIcon("../private/skins/black/back3.png"), tr("&Back"), this, SLOT(onLocalMenuReturnTopDirectory()), QKeySequence(Qt::Key_Backspace));
+        menu.addAction(QIcon("../private/skins/black/reload.png"), tr("Refresh"), this, SLOT(onLocalMenuReloadDirectory()), QKeySequence(Qt::Key_F5));
         menu.addAction(QIcon("../private/skins/black/home.png"), tr("Home directory"), this, SLOT(onLocalMenuGoHomeDirectory()));
         menu.addAction(QIcon("../private/skins/black/mkdir.png"), tr("&Create directory"), this, SLOT(onLocalMenuCreateDirectory()));
-        menu.addAction(QIcon("../private/skins/black/rmfile.png"), tr("&Delete selections"), this, SLOT(onLocalMenuRemoveSelection()));
+        menu.addAction(QIcon("../private/skins/black/rmfile.png"), tr("&Delete selections"), this, SLOT(onLocalMenuRemoveSelection()), QKeySequence(Qt::Key_Delete));
         if(fi.isDir()) {
             menu.addAction(QIcon("../private/skins/black/enter.png"), tr("Enter"), this, SLOT(onLocalMenuEnterDirectory()));
         }else if(fi.isSymLink()) {
@@ -1304,7 +1360,7 @@ void QWoSftpWidget::onLocalMenuDeselectAll()
 void QWoSftpWidget::onLocalMenuFileRename()
 {
     QList<QFileInfo> lsfi = localSelections();
-    if(lsfi.isEmpty()) {
+    if(lsfi.size() != 1) {
         return;
     }
     QFileInfo fi = lsfi.at(0);
@@ -1550,6 +1606,9 @@ void QWoSftpWidget::onRemoteMenuCreateFile()
 void QWoSftpWidget::onRemoteMenuRemoveSelection()
 {
     auto lsfi = remoteSelections();
+    if(lsfi.isEmpty()) {
+        return;
+    }
     if(QKxMessageBox::information(this, tr("Remove file"), tr("After deleting the file, it will not be recoverable. Please confirm whether to continue deleting the file."), QMessageBox::Yes|QMessageBox::No) != QMessageBox::Yes) {
         return;
     }
@@ -1752,6 +1811,9 @@ void QWoSftpWidget::onRemoteMenuRename()
     }
     QString path = m_remoteModel->path();
     const FileInfo& fi = lsfi.takeFirst();
+    if(fi.name == QLatin1String(".") || fi.name == QLatin1String("..")) {
+        return;
+    }
     QWoSftpRenameDialog dlg(path, fi.name, this);
     if(dlg.exec() == QDialog::Accepted+1) {
         QString pathOld = path + "/" + fi.name;
