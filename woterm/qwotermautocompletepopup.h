@@ -34,6 +34,8 @@ public:
                          const QString &typedPrefix,
                          const QRect &anchorGlobalRect);
     void moveSelection(int delta);
+    bool hasExplicitSelection() const;
+    void clearExplicitSelection();
     QString currentCommand() const;
     QString typedPrefix() const;
 
@@ -48,4 +50,5 @@ private:
     QPointer<QListWidget> m_list;
     QPointer<QLabel> m_hintLabel;
     QString m_typedPrefix;
+    bool m_explicitSelection;
 };

@@ -252,6 +252,55 @@ inline TermT *resolveSinglePaneTarget(const TermPtrList &tabPanes,
     return nullptr;
 }
 
+// Filters a target list to only currently ready targets when locking targets for a
+// multi-line or timed broadcast, so unready terminals cannot join mid-sequence if they
+// finish connecting after earlier lines were already sent.
+template <typename TermPtrList, typename ReadyPred>
+inline TermPtrList filterReadyTargetsForLock(const TermPtrList &candidates, ReadyPred isReady)
+{
+    TermPtrList ready;
+    ready.reserve(candidates.size());
+    for(int i = 0; i < candidates.size(); ++i) {
+        auto ptr = candidates.at(i);
+        if(ptr && isReady(ptr)) {
+            ready.append(ptr);
+        }
+    }
+    return ready;
+}
+
+// Dispatches a single chunk to locked targets, permanently evicting any target that is
+// closed, disconnected, read-only, or fails to encode so a reconnecting terminal never
+// receives later lines of an already-broken command sequence.
+template <typename TermPtrList, typename ReadyPred, typename SendFn>
+inline void dispatchLockedSequenceChunk(TermPtrList &lockedTargets,
+                                        ReadyPred isReady,
+                                        SendFn trySend,
+                                        int *outSentCount,
+                                        int *outSkippedCount)
+{
+    int sent = 0;
+    int skipped = 0;
+    TermPtrList surviving;
+    surviving.reserve(lockedTargets.size());
+    for(int i = 0; i < lockedTargets.size(); ++i) {
+        auto ptr = lockedTargets.at(i);
+        if(!ptr || !isReady(ptr) || !trySend(ptr)) {
+            ++skipped;
+            continue;
+        }
+        ++sent;
+        surviving.append(ptr);
+    }
+    lockedTargets = surviving;
+    if(outSentCount) {
+        *outSentCount = sent;
+    }
+    if(outSkippedCount) {
+        *outSkippedCount = skipped;
+    }
+}
+
 inline QVariantMap defaultRdpSettings()
 {
     QVariantMap defaults;

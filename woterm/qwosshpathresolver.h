@@ -300,16 +300,17 @@ inline QString extractCdTargetFromLine(const QString &line)
         return QString();
     }
 
-    // Find prompt delimiter separating prompt prefix from command text
-    int delimIdx = Detail::findPromptDelimiterIndex(trimmed, false);
+    // Find prompt delimiter separating prompt prefix from command text.
+    // Prefer complete classic prompts first so redirection '>' inside commands is never matched.
+    int delimIdx = -1;
+    static const QRegularExpression rxNoSpaceDelim(
+        QStringLiteral("^(?:\\([^)]*\\)\\s*)?(?:\\[[^\\]]+\\]|[A-Za-z0-9._-]+@[A-Za-z0-9._-]+\\s*:[^$#%>\\x{276F}\\x{279C}]*?)\\s*([$#%>\\x{276F}\\x{279C}])(?:\\s+|$)"));
+    QRegularExpressionMatch md = rxNoSpaceDelim.match(trimmed);
+    if(md.hasMatch()) {
+        delimIdx = md.capturedStart(1);
+    }
     if(delimIdx <= 0) {
-        // Also handle classic user@host:/path$ without whitespace before '$'
-        static const QRegularExpression rxNoSpaceDelim(
-            QStringLiteral("^(?:\\([^)]*\\)\\s*)?(?:\\[[^\\]]+\\]|[A-Za-z0-9._-]+@[A-Za-z0-9._-]+:[^\\s$#%>]*)\\s*([$#%>\\x{276F}\\x{279C}])(?:\\s+|$)"));
-        QRegularExpressionMatch md = rxNoSpaceDelim.match(trimmed);
-        if(md.hasMatch()) {
-            delimIdx = md.capturedStart(1);
-        }
+        delimIdx = Detail::findPromptDelimiterIndex(trimmed, false);
     }
     if(delimIdx <= 0 || delimIdx + 1 >= trimmed.size()) {
         return QString();
@@ -462,9 +463,51 @@ inline bool pathMatchesBasename(const QString &fullPath, const QString &shortBas
     return p == b;
 }
 
+namespace Detail {
+
+inline bool isCdFailureLine(const QString &line)
+{
+    const QString trimmed = line.trimmed();
+    if(trimmed.isEmpty()) {
+        return false;
+    }
+    static const QRegularExpression rxCdErrorPrefix(
+        QStringLiteral("^(?:-?(?:ba|z|da|k|a|c|tc|fi)?sh\\s*:\\s*)?(?:line\\s+\\d+\\s*:\\s*)?(?:\\d+\\s*:\\s*)?(?:cd|pushd)\\s*:"),
+        QRegularExpression::CaseInsensitiveOption);
+    if(rxCdErrorPrefix.match(trimmed).hasMatch()) {
+        return true;
+    }
+    const QString low = trimmed.toLower();
+    if(low.contains(QStringLiteral("permission denied"))
+       || low.contains(QStringLiteral("no such file"))
+       || low.contains(QStringLiteral("not a directory"))
+       || low.contains(QStringLiteral("can't cd to"))
+       || low.contains(QStringLiteral("cannot cd to"))
+       || low.contains(QStringLiteral("too many arguments"))
+       || low.contains(QStringLiteral("too many levels of symbolic links"))
+       || low.contains(QStringLiteral("file name too long"))
+       || low.contains(QStringLiteral("oldpwd not set"))
+       || low.contains(QStringLiteral("home not set"))
+       || low.contains(QStringLiteral("directory not found"))
+       || low.contains(QStringLiteral("does not exist"))
+       || low.contains(QStringLiteral("access denied"))
+       || low.contains(QStringLiteral("access is denied"))
+       || trimmed.contains(QString::fromUtf8("\xE6\xB2\xA1\xE6\x9C\x89\xE9\x82\xA3\xE4\xB8\xAA\xE6\x96\x87\xE4\xBB\xB6"))
+       || trimmed.contains(QString::fromUtf8("\xE6\x9D\x83\xE9\x99\x90\xE4\xB8\x8D\xE5\xA4\x9F"))
+       || trimmed.contains(QString::fromUtf8("\xE4\xB8\x8D\xE6\x98\xAF\xE7\x9B\xAE\xE5\xBD\x95"))) {
+        return true;
+    }
+    return false;
+}
+
+} // namespace Detail
+
 // Resolves remote directory using live prompt parsing, recent screen `cd` history + basename
 // cross-verification (for RHEL/Rocky/CentOS \W short prompts without OSC), and cached OSC fallback.
-inline QString resolvePathFromScreenLines(const QString &cachedOscPath, const QStringList &recentLines)
+// When cachedIsAuthoritativeOsc is true, a matching OSC path takes priority over speculative same-basename `cd`.
+inline QString resolvePathFromScreenLines(const QString &cachedOscPath,
+                                          const QStringList &recentLines,
+                                          bool cachedIsAuthoritativeOsc = false)
 {
     const QString cached = sanitizeRemotePath(cachedOscPath);
     if(recentLines.isEmpty()) {
@@ -478,58 +521,102 @@ inline QString resolvePathFromScreenLines(const QString &cachedOscPath, const QS
     }
 
     const QString curBase = parsePromptShortBasename(curLine);
+    // Do not adopt an unconfirmed pending `cd` target before a new prompt has arrived.
+    if(curBase.isEmpty()) {
+        return cached;
+    }
+
+    // Keep trusted OSC path priority when it already agrees with the live prompt's short basename.
+    if(cachedIsAuthoritativeOsc && !cached.isEmpty() && pathMatchesBasename(cached, curBase)) {
+        return cached;
+    }
 
     QString tracked = cached.isEmpty() ? QStringLiteral("~") : cached;
     QString prevTracked;
-    QString lastCdResolved;
-    bool sawCd = false;
+    bool confirmedCd = false;
+
+    bool pendingCd = false;
+    bool pendingCdFailed = false;
+    bool pendingCdSawOutput = false;
+    QString pendingCdTarget;
+    QString pendingCdPreTracked;
+
+    auto commitPendingCdOnPrompt = [&](const QString &promptBase) {
+        if(!pendingCd) {
+            return;
+        }
+        const bool sameBaseAsBefore = pathMatchesBasename(pendingCdPreTracked, promptBase);
+        const bool targetMatchesPrompt = pathMatchesBasename(pendingCdTarget, promptBase);
+        if(!pendingCdFailed && targetMatchesPrompt && !(sameBaseAsBefore && pendingCdSawOutput)) {
+            prevTracked = tracked;
+            tracked = pendingCdTarget;
+            confirmedCd = true;
+        }
+        pendingCd = false;
+        pendingCdFailed = false;
+        pendingCdSawOutput = false;
+        pendingCdTarget.clear();
+        pendingCdPreTracked.clear();
+    };
 
     for(int i = 0; i + 1 < recentLines.size(); ++i) {
         const QString &ln = recentLines.at(i);
         const QString linePath = parsePromptLinePath(ln);
+        const QString lineBase = parsePromptShortBasename(ln);
+
         if(!linePath.isEmpty()) {
+            pendingCd = false;
+            pendingCdFailed = false;
+            pendingCdSawOutput = false;
+            pendingCdTarget.clear();
+            pendingCdPreTracked.clear();
             if(tracked != linePath) {
                 prevTracked = tracked;
                 tracked = linePath;
             }
+        }else if(!lineBase.isEmpty()) {
+            commitPendingCdOnPrompt(lineBase);
+        }else if(pendingCd) {
+            if(Detail::isCdFailureLine(ln)) {
+                pendingCdFailed = true;
+            }else if(!ln.trimmed().isEmpty()) {
+                pendingCdSawOutput = true;
+            }
+            continue;
         }
+
         const QString cdTarget = extractCdTargetFromLine(ln);
         if(!cdTarget.isEmpty()) {
             const bool isAbsOrHome = (cdTarget == QStringLiteral("~")
                                       || cdTarget.startsWith(QStringLiteral("~/"))
                                       || cdTarget.startsWith(QLatin1Char('/')));
-            const QString lineBase = parsePromptShortBasename(ln);
             // Skip stale relative `cd` lines from an earlier directory that was already applied into `cached`
             if(!isAbsOrHome && !lineBase.isEmpty() && !pathMatchesBasename(tracked, lineBase)) {
                 continue;
             }
             const QString nextPath = applyCdTarget(tracked, prevTracked, cdTarget);
             if(!nextPath.isEmpty()) {
-                prevTracked = tracked;
-                tracked = nextPath;
-                lastCdResolved = nextPath;
-                sawCd = true;
+                pendingCd = true;
+                pendingCdFailed = false;
+                pendingCdSawOutput = false;
+                pendingCdTarget = nextPath;
+                pendingCdPreTracked = tracked;
             }
         }
     }
 
-    if(!curBase.isEmpty()) {
-        if(sawCd && pathMatchesBasename(tracked, curBase)) {
-            return tracked;
-        }
-        if(!cached.isEmpty() && pathMatchesBasename(cached, curBase)) {
-            return cached;
-        }
-        if(curBase == QStringLiteral("~") || curBase == QStringLiteral("/")) {
-            return curBase;
-        }
-        return QString();
-    }
+    commitPendingCdOnPrompt(curBase);
 
-    if(sawCd && !lastCdResolved.isEmpty()) {
-        return lastCdResolved;
+    if(confirmedCd && pathMatchesBasename(tracked, curBase)) {
+        return tracked;
     }
-    return cached;
+    if(!cached.isEmpty() && pathMatchesBasename(cached, curBase)) {
+        return cached;
+    }
+    if(curBase == QStringLiteral("~") || curBase == QStringLiteral("/")) {
+        return curBase;
+    }
+    return QString();
 }
 
 // Selects the best path between cached OSC path (OSC 7 or OSC 0/2 title) and live prompt line path.

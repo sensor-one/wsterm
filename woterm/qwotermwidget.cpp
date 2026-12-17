@@ -65,6 +65,9 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
     , m_selectCopy(true)
     , m_acEnabled(QWoSetting::termAutoCompleteEnabled())
     , m_acPendingProbe(false)
+    , m_acAwaitingEcho(false)
+    , m_acOutputSeq(0)
+    , m_acLastKeyOutputSeq(0)
     , m_ttype(ttype)
 {
     static int idx = 0;
@@ -108,7 +111,15 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
 
     QObject::connect((QKxTermItem*)m_term, &QKxTermItem::outputArrived, this, [=]() {
         notifyOutputActivity();
+        ++m_acOutputSeq;
+        if(m_acAwaitingEcho && m_acOutputSeq != m_acLastKeyOutputSeq) {
+            m_acAwaitingEcho = false;
+        }
         if(m_acPendingProbe && m_acTimer) {
+            m_acTimer->start(25);
+        }else if(m_acPopup && m_acPopup->isVisible() && m_acTimer) {
+            // Re-validate visible popup whenever unsolicited terminal output changes the screen
+            m_acPendingProbe = true;
             m_acTimer->start(25);
         }
     });
@@ -930,7 +941,7 @@ bool QWoTermWidget::handleRightClickAction(QContextMenuEvent *ev)
 
 void QWoTermWidget::captureCurrentCommandLine()
 {
-    if(m_term == nullptr || m_term->isAltScreen() || m_term->readOnly()) {
+    if(!m_acEnabled || m_term == nullptr || m_term->isAltScreen() || m_term->readOnly()) {
         return;
     }
     const EConnectionState st = connectionState();
@@ -948,16 +959,29 @@ void QWoTermWidget::captureCurrentCommandLine()
 void QWoTermWidget::hideAutoCompletePopup()
 {
     m_acPendingProbe = false;
+    m_acAwaitingEcho = false;
     if(m_acTimer && m_acTimer->isActive()) {
         m_acTimer->stop();
     }
-    if(m_acPopup && m_acPopup->isVisible()) {
-        m_acPopup->hide();
+    if(m_acPopup) {
+        m_acPopup->clearExplicitSelection();
+        if(m_acPopup->isVisible()) {
+            m_acPopup->hide();
+        }
     }
 }
 
 void QWoTermWidget::onAutoCompleteTimeout()
 {
+    // If no terminal echo has arrived since the user's last keystroke (e.g. high-latency SSH or
+    // no-echo password prompt), never trust the un-updated screen line; hide any stale popup and wait.
+    if(m_acAwaitingEcho || m_acOutputSeq == m_acLastKeyOutputSeq) {
+        if(m_acPopup && m_acPopup->isVisible()) {
+            m_acPopup->clearExplicitSelection();
+            m_acPopup->hide();
+        }
+        return;
+    }
     m_acPendingProbe = false;
     if(!m_acEnabled || m_term == nullptr || !m_term->hasFocus()
        || m_term->isAltScreen() || m_term->readOnly()) {
@@ -1004,31 +1028,34 @@ void QWoTermWidget::onAutoCompleteTimeout()
     m_acPopup->showSuggestions(items, typed, anchorGlobal);
 }
 
-void QWoTermWidget::onAutoCompleteAccepted(const QString &command, bool execute)
+bool QWoTermWidget::onAutoCompleteAccepted(const QString &command, bool execute)
 {
-    if(command.isEmpty() || m_term == nullptr || m_term->isAltScreen() || m_term->readOnly()) {
+    if(!m_acEnabled || command.isEmpty() || m_term == nullptr
+       || m_term->isAltScreen() || m_term->readOnly()) {
         hideAutoCompletePopup();
-        return;
+        return false;
     }
-    QString livePrefix = m_acPopup ? m_acPopup->typedPrefix() : QString();
+    const QString popupPrefix = m_acPopup ? m_acPopup->typedPrefix() : QString();
+    const bool stale = m_acPendingProbe || m_acAwaitingEcho || (m_acTimer && m_acTimer->isActive());
     QString beforeCursor;
     QString afterCursor;
-    if(m_term->currentCursorLineParts(&beforeCursor, &afterCursor) && afterCursor.trimmed().isEmpty()) {
-        bool hasLead = false;
-        const QString extracted = WoCommandHistoryUtil::extractTypedCommand(beforeCursor, &hasLead);
-        if(!hasLead && !extracted.isEmpty() && command.startsWith(extracted, Qt::CaseSensitive)) {
-            livePrefix = extracted;
-        }
-    }
+    const bool gotLine = m_term->currentCursorLineParts(&beforeCursor, &afterCursor);
+    bool suffixValid = false;
+    QString payload = gotLine
+        ? WoCommandHistoryUtil::computeAutoCompleteSuffix(
+              command, popupPrefix, beforeCursor, afterCursor, stale, &suffixValid)
+        : QString();
+
     hideAutoCompletePopup();
 
-    if(!command.startsWith(livePrefix, Qt::CaseSensitive)) {
-        return;
+    if(!suffixValid) {
+        return false;
     }
-    QString payload = command.mid(livePrefix.size());
     if(execute) {
         payload.append(QLatin1Char('\r'));
-        QWoCommandHistory::instance()->recordCommand(command, m_target);
+        if(m_acEnabled) {
+            QWoCommandHistory::instance()->recordCommand(command, m_target);
+        }
     }
     if(!payload.isEmpty()) {
         const QByteArray encoded = WoCommandDispatch::encodeForCodec(payload, currentTextCodec());
@@ -1039,6 +1066,7 @@ void QWoTermWidget::onAutoCompleteAccepted(const QString &command, bool execute)
     if(m_term) {
         m_term->setFocus();
     }
+    return true;
 }
 
 bool QWoTermWidget::eventFilter(QObject *obj, QEvent *ev)
@@ -1050,27 +1078,46 @@ bool QWoTermWidget::eventFilter(QObject *obj, QEvent *ev)
         const Qt::KeyboardModifiers mods = ke->modifiers()
             & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
         const bool popupVis = (m_acPopup != nullptr && m_acPopup->isVisible());
+        const bool popupStale = m_acPendingProbe || m_acAwaitingEcho || (m_acTimer && m_acTimer->isActive());
 
         if(popupVis) {
-            if(key == Qt::Key_Up && mods == Qt::NoModifier) {
-                m_acPopup->moveSelection(-1);
-                return true;
-            }
-            if(key == Qt::Key_Down && mods == Qt::NoModifier) {
-                m_acPopup->moveSelection(1);
-                return true;
-            }
             if(key == Qt::Key_Escape && mods == Qt::NoModifier) {
                 hideAutoCompletePopup();
                 return true;
             }
-            if(key == Qt::Key_Tab && mods == Qt::NoModifier) {
-                onAutoCompleteAccepted(m_acPopup->currentCommand(), false);
-                return true;
-            }
-            if((key == Qt::Key_Return || key == Qt::Key_Enter) && mods == Qt::NoModifier) {
-                onAutoCompleteAccepted(m_acPopup->currentCommand(), true);
-                return true;
+            if(!popupStale) {
+                if(key == Qt::Key_Up && mods == Qt::NoModifier) {
+                    m_acPopup->moveSelection(-1);
+                    return true;
+                }
+                if(key == Qt::Key_Down && mods == Qt::NoModifier) {
+                    m_acPopup->moveSelection(1);
+                    return true;
+                }
+                if(key == Qt::Key_Tab && mods == Qt::NoModifier) {
+                    if(onAutoCompleteAccepted(m_acPopup->currentCommand(), false)) {
+                        return true;
+                    }
+                    // If screen line changed, fall through so shell handles Tab normally
+                }
+                if((key == Qt::Key_Return || key == Qt::Key_Enter) && mods == Qt::NoModifier) {
+                    if(m_acPopup->hasExplicitSelection()) {
+                        if(onAutoCompleteAccepted(m_acPopup->currentCommand(), true)) {
+                            return true;
+                        }
+                    }else{
+                        // User did not explicitly pick a suggestion with Up/Down:
+                        // never mutate the user's typed command on plain Enter.
+                        hideAutoCompletePopup();
+                        captureCurrentCommandLine();
+                    }
+                }
+            }else if(key == Qt::Key_Return || key == Qt::Key_Enter
+                     || key == Qt::Key_Tab || key == Qt::Key_Up || key == Qt::Key_Down) {
+                hideAutoCompletePopup();
+                if((key == Qt::Key_Return || key == Qt::Key_Enter) && mods == Qt::NoModifier) {
+                    captureCurrentCommandLine();
+                }
             }
             if(key == Qt::Key_Left || key == Qt::Key_Right || key == Qt::Key_Home
                || key == Qt::Key_End || key == Qt::Key_PageUp || key == Qt::Key_PageDown
@@ -1089,6 +1136,13 @@ bool QWoTermWidget::eventFilter(QObject *obj, QEvent *ev)
                 && !ke->text().isEmpty()
                 && ke->text().at(0).unicode() >= 0x20;
             if(key == Qt::Key_Backspace || isPlainPrintable) {
+                // Immediately hide stale popup and wait for terminal echo before re-probing
+                if(m_acPopup && m_acPopup->isVisible()) {
+                    m_acPopup->clearExplicitSelection();
+                    m_acPopup->hide();
+                }
+                m_acLastKeyOutputSeq = m_acOutputSeq;
+                m_acAwaitingEcho = true;
                 m_acPendingProbe = true;
                 if(m_acTimer) {
                     m_acTimer->start(75);

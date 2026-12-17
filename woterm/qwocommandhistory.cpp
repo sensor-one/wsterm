@@ -60,6 +60,9 @@ QString QWoCommandHistory::storagePath() const
 
 void QWoCommandHistory::recordCommand(const QString &rawCommand, const QString &sessionKey)
 {
+    if(!QWoSetting::termAutoCompleteEnabled()) {
+        return;
+    }
     if(WoCommandHistoryUtil::isSensitiveOrIgnoredCommand(rawCommand)) {
         return;
     }

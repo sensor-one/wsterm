@@ -2179,10 +2179,32 @@ QList<QPointer<QWoTermWidget>> QWoMainWindow::collectCommandInputTargets(int tar
     return targets;
 }
 
+static bool isCommandInputTerminalReady(QWoTermWidget *t)
+{
+    if(t == nullptr) {
+        return false;
+    }
+    const QWoTermWidget::EConnectionState st = t->connectionState();
+    // Skip disconnected / connecting terminals so we never count dropped writes or trigger reconnect popups.
+    if(st == QWoTermWidget::ECS_Disconnected || st == QWoTermWidget::ECS_Connecting) {
+        return false;
+    }
+    if(t->termItem() && t->termItem()->readOnly()) {
+        return false;
+    }
+    return true;
+}
+
 void QWoMainWindow::onLockCommandInputTargets(int targetMode, int *outCount)
 {
     bool ambiguous = false;
-    m_cmdInputLockedTargets = collectCommandInputTargets(targetMode, &ambiguous);
+    const QList<QPointer<QWoTermWidget>> candidates = collectCommandInputTargets(targetMode, &ambiguous);
+    // Lock ONLY targets that are ready at the start of a multi-line or timed sequence so
+    // an unready terminal cannot join halfway through after connecting later.
+    m_cmdInputLockedTargets = WoCommandDispatch::filterReadyTargetsForLock(
+        candidates, [](const QPointer<QWoTermWidget> &p) {
+            return isCommandInputTerminalReady(p.data());
+        });
     m_cmdInputTargetsLocked = !m_cmdInputLockedTargets.isEmpty();
     if(outCount) {
         *outCount = m_cmdInputLockedTargets.size();
@@ -2211,49 +2233,47 @@ void QWoMainWindow::dispatchCommandInput(const QString &text, const QByteArray &
     int skippedCount = 0;
     bool ambiguousPane = false;
 
-    auto isTerminalReady = [](QWoTermWidget *t) -> bool {
+    const bool recordHist = !isRawBytes && QWoSetting::termAutoCompleteEnabled();
+    const QStringList historyLines = recordHist
+        ? WoCommandHistoryUtil::extractHistoryLinesFromDispatch(text)
+        : QStringList();
+
+    auto sendToTarget = [&](const QPointer<QWoTermWidget> &tp) -> bool {
+        QWoTermWidget *t = tp.data();
         if(t == nullptr) {
             return false;
-        }
-        const QWoTermWidget::EConnectionState st = t->connectionState();
-        // Skip disconnected / connecting terminals so we never count dropped writes or trigger reconnect popups.
-        if(st == QWoTermWidget::ECS_Disconnected || st == QWoTermWidget::ECS_Connecting) {
-            return false;
-        }
-        if(t->termItem() && t->termItem()->readOnly()) {
-            return false;
-        }
-        return true;
-    };
-
-    // Timed / line-by-line runs use the targets captured at start, so switching tabs or
-    // focus mid-run never redirects the remaining commands into another session.
-    const QList<QPointer<QWoTermWidget>> targets = m_cmdInputTargetsLocked
-        ? m_cmdInputLockedTargets
-        : collectCommandInputTargets(targetMode, &ambiguousPane);
-
-    for(int i = 0; i < targets.size(); ++i) {
-        QWoTermWidget *t = targets.at(i);
-        if(t == nullptr || !isTerminalReady(t)) {
-            // Closed (null) or disconnected/read-only targets are skipped
-            ++skippedCount;
-            continue;
         }
         const QByteArray encoded = isRawBytes
             ? rawBytes
             : QWoCommandInputWidget::encodeForCodec(text, t->currentTextCodec());
         if(encoded.isEmpty()) {
-            ++skippedCount;
-            continue;
+            return false;
         }
         t->sendInput(encoded);
-        ++sentCount;
-        if(!isRawBytes && !text.contains(QLatin1Char('\n'))) {
-            QString cleanCmd = text;
-            cleanCmd.remove(QLatin1Char('\r'));
-            if(!cleanCmd.trimmed().isEmpty()) {
-                QWoCommandHistory::instance()->recordCommand(cleanCmd, t->target());
+        for(int h = 0; h < historyLines.size(); ++h) {
+            QWoCommandHistory::instance()->recordCommand(historyLines.at(h), t->target());
+        }
+        return true;
+    };
+
+    // Timed / line-by-line runs use the ready targets captured at start, and permanently evict
+    // any target that disconnects/fails mid-sequence so it never receives partial remaining lines.
+    if(m_cmdInputTargetsLocked) {
+        WoCommandDispatch::dispatchLockedSequenceChunk(
+            m_cmdInputLockedTargets,
+            [](const QPointer<QWoTermWidget> &p) { return isCommandInputTerminalReady(p.data()); },
+            sendToTarget,
+            &sentCount,
+            &skippedCount);
+    }else{
+        const QList<QPointer<QWoTermWidget>> targets = collectCommandInputTargets(targetMode, &ambiguousPane);
+        for(int i = 0; i < targets.size(); ++i) {
+            const QPointer<QWoTermWidget> &tp = targets.at(i);
+            if(!isCommandInputTerminalReady(tp.data()) || !sendToTarget(tp)) {
+                ++skippedCount;
+                continue;
             }
+            ++sentCount;
         }
     }
 

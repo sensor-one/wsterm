@@ -13687,8 +13687,8 @@ Tip: Setting Terminal Copy to Ctrl+C smartly copies when text is selected and se
 <context>
     <name>QWoTermAutoCompletePopup</name>
     <message>
-        <source>Tab: Complete  Enter: Run  Esc: Close</source>
-        <translation>Tab 补全  Enter 执行  Esc 关闭</translation>
+        <source>Tab: Complete  Up/Down+Enter: Run  Esc: Close</source>
+        <translation>Tab 补全  ↑/↓+Enter 执行  Esc 关闭</translation>
     </message>
 </context>
 </TS>

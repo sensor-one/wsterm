@@ -132,6 +132,7 @@ public:
 
 QWoTermAutoCompletePopup::QWoTermAutoCompletePopup(QWidget *parent)
     : QFrame(parent, Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus)
+    , m_explicitSelection(false)
 {
     setObjectName(QStringLiteral("termAutoCompletePopup"));
     setAttribute(Qt::WA_ShowWithoutActivating, true);
@@ -155,7 +156,7 @@ QWoTermAutoCompletePopup::QWoTermAutoCompletePopup(QWidget *parent)
     m_list->setItemDelegate(new AutoCompleteItemDelegate(m_list));
     lay->addWidget(m_list);
 
-    m_hintLabel = new QLabel(tr("Tab: Complete  Enter: Run  Esc: Close"), this);
+    m_hintLabel = new QLabel(tr("Tab: Complete  Up/Down+Enter: Run  Esc: Close"), this);
     m_hintLabel->setObjectName(QStringLiteral("termAutoCompleteHint"));
     m_hintLabel->setFocusPolicy(Qt::NoFocus);
     m_hintLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
@@ -179,6 +180,7 @@ void QWoTermAutoCompletePopup::showSuggestions(const QList<WoCommandSuggestion> 
     }
 
     m_typedPrefix = typedPrefix;
+    m_explicitSelection = false;
     m_list->clear();
 
     QFontMetrics fm(m_list->font());
@@ -255,8 +257,19 @@ void QWoTermAutoCompletePopup::moveSelection(int delta)
             cur += m_list->count();
         }
     }
+    m_explicitSelection = true;
     m_list->setCurrentRow(cur);
     m_list->scrollToItem(m_list->currentItem());
+}
+
+bool QWoTermAutoCompletePopup::hasExplicitSelection() const
+{
+    return m_explicitSelection && m_list && m_list->currentItem() != nullptr;
+}
+
+void QWoTermAutoCompletePopup::clearExplicitSelection()
+{
+    m_explicitSelection = false;
 }
 
 QString QWoTermAutoCompletePopup::currentCommand() const

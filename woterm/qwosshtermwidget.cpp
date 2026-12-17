@@ -104,8 +104,9 @@ QString QWoSshTermWidget::currentRemotePath() const
     if(m_term) {
         recentLines = m_term->recentPrimaryLines(12);
     }
+    const bool cachedIsOsc = m_lastPromptPath.isEmpty() && !m_lastActivePath.isEmpty();
     const QString cached = m_lastPromptPath.isEmpty() ? m_lastActivePath : m_lastPromptPath;
-    return SshPathResolver::resolvePathFromScreenLines(cached, recentLines);
+    return SshPathResolver::resolvePathFromScreenLines(cached, recentLines, cachedIsOsc);
 }
 
 void QWoSshTermWidget::stop()
@@ -168,9 +169,10 @@ void QWoSshTermWidget::onDataArrived(const QByteArray &buf)
             }else if(err == 1) {
                 QMetaObject::invokeMethod(this, "onZmodemSend", Qt::QueuedConnection, Q_ARG(bool, false));
             }
-            if(m_promptPathTimer && (buf.contains('\n') || buf.contains('\r'))) {
-                m_promptPathTimer->start();
-            }
+        }
+        // Probe prompt path on primary screen even when DECCKM (appMode) is enabled (e.g. zsh/oh-my-zsh)
+        if(m_promptPathTimer && !m_term->isAltScreen() && (buf.contains('\n') || buf.contains('\r'))) {
+            m_promptPathTimer->start();
         }
 
     }

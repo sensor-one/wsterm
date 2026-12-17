@@ -141,7 +141,7 @@ protected slots:
     void onFloatThisTab();
     void onTimeoutToSelectCopy();
     void onAutoCompleteTimeout();
-    void onAutoCompleteAccepted(const QString &command, bool execute);
+    bool onAutoCompleteAccepted(const QString &command, bool execute);
 private:
     void resetProperty(QVariantMap data, bool force=false);
     void captureCurrentCommandLine();
@@ -166,6 +166,9 @@ protected:
     bool m_selectCopy;
     bool m_acEnabled;
     bool m_acPendingProbe;
+    bool m_acAwaitingEcho;
+    quint64 m_acOutputSeq;
+    quint64 m_acLastKeyOutputSeq;
     QPointer<QTimer> m_acTimer;
     QPointer<QWoTermAutoCompletePopup> m_acPopup;
     ETermType m_ttype;

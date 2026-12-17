@@ -83,6 +83,44 @@ int main(int argc, char **argv)
     check(SshPathResolver::applyCdTarget(QStringLiteral("/home"), QString(), QStringLiteral("~/src")) == "~/src",
           "cd ~/dir still resolves under home");
 
+    // 1c. P2-3: Failed same-basename cd, pre-prompt cd, and trusted OSC path priority
+    check(SshPathResolver::resolvePathFromScreenLines(
+              QStringLiteral("/srv/app"),
+              QStringList() << "[root@r app]# cd /backup/app"
+                            << "bash: cd: /backup/app: Permission denied"
+                            << "[root@r app]# ") == "/srv/app",
+          "P2-3: Failed cd to same-basename dir (/srv/app -> /backup/app) keeps /srv/app");
+    check(SshPathResolver::resolvePathFromScreenLines(
+              QStringLiteral("/srv/app"),
+              QStringList() << "[root@r app]# cd /backup/app"
+                            << QString::fromUtf8("bash: cd: /backup/app: \xE6\x9D\x83\xE9\x99\x90\xE4\xB8\x8D\xE5\xA4\x9F")
+                            << "[root@r app]# ") == "/srv/app",
+          "P2-3: Localized failed cd to same-basename dir keeps /srv/app");
+    check(SshPathResolver::resolvePathFromScreenLines(
+              QStringLiteral("/srv/app"),
+              QStringList() << "[root@r app]# cd /backup/app"
+                            << "unexpected diagnostic output"
+                            << "[root@r app]# ") == "/srv/app",
+          "P2-3: Same-basename cd with unexpected output stays conservative and keeps /srv/app");
+    check(SshPathResolver::resolvePathFromScreenLines(
+              QStringLiteral("/srv/app"),
+              QStringList() << "[root@r app]# cd /backup/app"
+                            << "") == "/srv/app",
+          "P2-3: Pending cd is never adopted before a new prompt arrives");
+    check(SshPathResolver::resolvePathFromScreenLines(
+              QStringLiteral("/srv/app"),
+              QStringList() << "[root@r app]# cd /backup/app"
+                            << "[root@r app]# ",
+              true) == "/srv/app",
+          "P2-3: Trusted OSC path takes priority over speculative same-basename cd");
+    check(SshPathResolver::resolvePathFromScreenLines(
+              QStringLiteral("/home"),
+              QStringList() << "[root@r home]# cd /srv/app"
+                            << "[root@r app]# cd /backup/app"
+                            << "bash: cd: /backup/app: Permission denied"
+                            << "[root@r app]# ") == "/srv/app",
+          "P2-3: Multi-step Rocky cd followed by failed same-basename cd keeps /srv/app");
+
     // 2. Live prompt vs cached OSC fallback selection
     check(SshPathResolver::selectBestRemotePath("~/old", "root@srv:/etc/systemd# ") == "/etc/systemd",
           "Live prompt overrides stale cached title path (e.g. after sudo -i)");
@@ -123,8 +161,10 @@ int main(int argc, char **argv)
               "recentPrimaryLines + resolvePathFromScreenLines resolves Rocky short prompt");
 
         // DECCKM (application cursor keys) is kept on by zsh/oh-my-zsh at an idle prompt;
-        // primary screen reading must still work there.
+        // primary screen reading and prompt-probe gating must use !isAltScreen(), not !appMode().
         term.parse("\033[?1h\033[2J\033[Hskdong ~/work/repo 11:04 > ");
+        check(term.appMode() && !term.isAltScreen(),
+              "P2-4: DECCKM sets appMode=true while keeping isAltScreen=false on primary screen");
         check(SshPathResolver::resolvePathFromScreenLines(QString(), term.recentPrimaryLines(6)) == "~/work/repo",
               "recentPrimaryLines still reads primary screen while DECCKM is enabled (zsh)");
         check(SshPathResolver::parsePromptLinePath(term.currentCursorLineText()) == "~/work/repo",

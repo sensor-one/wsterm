@@ -77,17 +77,62 @@ inline QString extractTypedCommand(const QString &lineBeforeCursor, bool *outHas
         return QString();
     }
 
-    int delimIdx = SshPathResolver::Detail::findPromptDelimiterIndex(ltrimmed, false);
+    int delimIdx = -1;
+
+    // 1. Prefer complete, anchored shell prompts FIRST so shell redirections like
+    //    "echo ok > notes.txt" inside a command are never mistaken for a prompt delimiter.
+    //    Classic user@host:/path$ , [user@host dir]# , PS C:\Users\foo> , C:\Users\foo>
+    static const QRegularExpression rxColonPrompt(
+        QStringLiteral("^(?:\\([^)]*\\)\\s*)?[A-Za-z0-9._-]+@[A-Za-z0-9._-]+\\s*:[^$#%>\\x{276F}\\x{279C}]*?\\s*(?:\\([^)]*\\)\\s*)?([$#%>\\x{276F}\\x{279C}])(?:\\s|$)"));
+    QRegularExpressionMatch mColon = rxColonPrompt.match(ltrimmed);
+    if(mColon.hasMatch()) {
+        delimIdx = mColon.capturedStart(1);
+    }
     if(delimIdx <= 0) {
-        // Classic prompts without space before delimiter:
-        //   user@host:/path$ cmd
-        //   [user@host dir]# cmd
-        //   PS C:\Users\foo> cmd   /   C:\Users\foo> cmd
-        static const QRegularExpression rxClassicDelim(
-            QStringLiteral("^(?:\\([^)]*\\)\\s*)?(?:\\[[^\\]]+\\]|[A-Za-z0-9._-]+@[A-Za-z0-9._-]+:[^\\s$#%>]*|(?:PS\\s+)?[A-Za-z]:\\\\[^>]*)\\s*([$#%>\\x{276F}\\x{279C}])(?:\\s|$)"));
-        QRegularExpressionMatch md = rxClassicDelim.match(ltrimmed);
-        if(md.hasMatch()) {
-            delimIdx = md.capturedStart(1);
+        static const QRegularExpression rxBracketPrompt(
+            QStringLiteral("^(?:\\([^)]*\\)\\s*)?\\[[^\\]]+\\]\\s*([$#%>\\x{276F}\\x{279C}])(?:\\s|$)"));
+        QRegularExpressionMatch mBr = rxBracketPrompt.match(ltrimmed);
+        if(mBr.hasMatch()) {
+            delimIdx = mBr.capturedStart(1);
+        }
+    }
+    if(delimIdx <= 0) {
+        static const QRegularExpression rxWinPrompt(
+            QStringLiteral("^(?:\\([^)]*\\)\\s*)?(?:PS\\s+)?[A-Za-z]:\\\\[^>]*?(>)(?:\\s|$)"));
+        QRegularExpressionMatch mWin = rxWinPrompt.match(ltrimmed);
+        if(mWin.hasMatch()) {
+            delimIdx = mWin.capturedStart(1);
+        }
+    }
+    if(delimIdx <= 0) {
+        static const QRegularExpression rxBarePathPrompt(
+            QStringLiteral("^(?:\\([^)]*\\)\\s*)?(?:\\\\?~(?:/[^\\s$#%>]*)?|/[^\\s$#%>]*)\\s+([$#%>\\x{276F}\\x{279C}])(?:\\s|$)"));
+        QRegularExpressionMatch mBare = rxBarePathPrompt.match(ltrimmed);
+        if(mBare.hasMatch()) {
+            delimIdx = mBare.capturedStart(1);
+        }
+    }
+    if(delimIdx <= 0) {
+        // Modern Powerline/Starship/NerdFont prompts with distinctive Unicode glyph or PUA icons
+        delimIdx = SshPathResolver::Detail::findPromptDelimiterIndex(ltrimmed, true);
+    }
+    if(delimIdx <= 0) {
+        // Plain-ASCII Starship timestamp prompt (e.g. "skdong ~/work 11:04 > cmd")
+        static const QRegularExpression rxTimePrompt(
+            QStringLiteral("^.+?\\b\\d{1,2}:\\d{2}(?::\\d{2})?\\s*([$#%>])(?:\\s|$)"));
+        QRegularExpressionMatch mTime = rxTimePrompt.match(ltrimmed);
+        if(mTime.hasMatch()) {
+            delimIdx = mTime.capturedStart(1);
+        }
+    }
+    if(delimIdx <= 0) {
+        // Simple shell prompts without user@host (e.g. "bash-5.1$ ", "sh-4.4# ", "zsh% ", "Router# ")
+        // Deliberately excludes space-separated '>' so redirections are never misread as prompts.
+        static const QRegularExpression rxSimplePrompt(
+            QStringLiteral("^(?:\\([^)]*\\)\\s*)?[A-Za-z0-9._~:/()-]+([$#%])(?:\\s|$)"));
+        QRegularExpressionMatch mSimple = rxSimplePrompt.match(ltrimmed);
+        if(mSimple.hasMatch()) {
+            delimIdx = mSimple.capturedStart(1);
         }
     }
     if(delimIdx <= 0 || delimIdx + 1 >= ltrimmed.size()) {
@@ -132,14 +177,85 @@ inline bool isSensitiveOrIgnoredCommand(const QString &rawCmd)
         return true;
     }
 
+    // Filter environment/variable/flag assignments containing credential/secret keywords
+    // (e.g. "export TOKEN=demo-value", "GITHUB_TOKEN=...", "$env:API_TOKEN=...", "--token=...")
+    static const QRegularExpression rxSensitiveAssign(
+        QStringLiteral("(?:^|[\\s;$:])[A-Za-z0-9_.-]*(?:PASS(?:W(?:OR)?D)?|TOKEN|SECRET|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|AUTH(?:_?HEADER)?|CREDENTIAL|COOKIE|JWT)[A-Za-z0-9_.-]*\\s*=\\s*\\S"),
+        QRegularExpression::CaseInsensitiveOption);
+    if(rxSensitiveAssign.match(cmd).hasMatch()) {
+        return true;
+    }
+
+    // Filter HTTP auth headers, CLI secret flags, and URLs with embedded user:pass@host credentials
     static const QRegularExpression rxSensitiveCmd(
-        QStringLiteral("(?:^|\\s)(?:sshpass\\s+-p|chpasswd|mysql(?:dump)?\\b.*(?:\\s-p\\S|--password=\\S)|mariadb\\b.*(?:\\s-p\\S|--password=\\S)|curl\\b.*\\s(?:-u|--user)\\s+\\S+:\\S+)"),
+        QStringLiteral("(?:^|\\s)(?:sshpass\\s+-p|chpasswd|mysql(?:dump)?\\b.*(?:\\s-p\\S|--password=\\S)|mariadb\\b.*(?:\\s-p\\S|--password=\\S)|curl\\b.*\\s(?:-u|--user)\\s+\\S+:\\S+|redis-cli\\b.*\\s-a\\s+\\S+|docker\\s+login\\b.*\\s-p\\s+\\S+|(?:--password|--passwd|--token|--access-token|--auth-token|--api-key|--secret|--client-secret)\\s+\\S)|(?:authorization|x-api-key|x-auth-token)\\s*:\\s*\\S|[a-z][a-z0-9+.-]*://[^/\\s:@]+:[^/\\s@]+@"),
         QRegularExpression::CaseInsensitiveOption);
     if(rxSensitiveCmd.match(cmd).hasMatch()) {
         return true;
     }
 
     return false;
+}
+
+// Splits a dispatched text payload (CR, LF, or CRLF delimited) into individual command lines
+// suitable for history recording, preserving ignorespace semantics and never merging lines.
+inline QStringList extractHistoryLinesFromDispatch(const QString &dispatchedText)
+{
+    QStringList out;
+    if(dispatchedText.isEmpty()) {
+        return out;
+    }
+    QString normalized = dispatchedText;
+    normalized.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    normalized.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+    const QStringList lines = normalized.split(QLatin1Char('\n'));
+    for(int i = 0; i < lines.size(); ++i) {
+        const QString &ln = lines.at(i);
+        if(ln.isEmpty() || ln.at(0).isSpace()) {
+            continue;
+        }
+        const QString trimmed = ln.trimmed();
+        if(!trimmed.isEmpty()) {
+            out.append(trimmed);
+        }
+    }
+    return out;
+}
+
+// Safely computes the completion suffix to send when accepting an autocomplete suggestion.
+// Never falls back to a stale popup prefix if the live terminal line changed or echo is pending.
+inline QString computeAutoCompleteSuffix(const QString &command,
+                                         const QString &popupTypedPrefix,
+                                         const QString &liveBeforeCursor,
+                                         const QString &liveAfterCursor,
+                                         bool pendingRefreshOrEcho,
+                                         bool *outValid = nullptr)
+{
+    if(outValid) {
+        *outValid = false;
+    }
+    if(pendingRefreshOrEcho || command.isEmpty() || popupTypedPrefix.isEmpty()) {
+        return QString();
+    }
+    if(!liveAfterCursor.trimmed().isEmpty()) {
+        return QString();
+    }
+    bool hasLead = false;
+    const QString liveTyped = extractTypedCommand(liveBeforeCursor, &hasLead);
+    if(hasLead || liveTyped.isEmpty()) {
+        return QString();
+    }
+    // Live screen text must still match the prefix the popup was computed for
+    if(liveTyped != popupTypedPrefix) {
+        return QString();
+    }
+    if(!command.startsWith(liveTyped, Qt::CaseSensitive)) {
+        return QString();
+    }
+    if(outValid) {
+        *outValid = true;
+    }
+    return command.mid(liveTyped.size());
 }
 
 inline double computeEntryScore(const WoCommandHistoryEntry &entry,

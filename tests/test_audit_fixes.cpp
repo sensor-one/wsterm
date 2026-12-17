@@ -278,6 +278,129 @@ int main(int argc, char **argv)
         check(term.currentCursorLineParts(&before, &after)
                   && before == "root@box:~# docker" && after == " ps",
               "currentCursorLineParts detects non-empty text after cursor");
+
+        // 9. Round-8 regression tests: P1-A autocomplete timing/prefix safety, P1-B line-by-line
+        //    broadcast sequence completeness, P2-1 sensitive filter, P2-2 redirection & multiline history
+        check(WoCommandHistoryUtil::extractTypedCommand("u@host:~$ echo ok > notes.txt", &leadSpace)
+                  == "echo ok > notes.txt" && !leadSpace,
+              "P2-2: extractTypedCommand does not mistake '>' redirection for shell prompt");
+        check(WoCommandHistoryUtil::extractTypedCommand("[root@r home]# echo a > b.txt", &leadSpace)
+                  == "echo a > b.txt" && !leadSpace,
+              "P2-2: extractTypedCommand keeps redirection intact after bracket prompt");
+        check(WoCommandHistoryUtil::extractTypedCommand("PS C:\\Users\\dev> echo hi > out.txt", &leadSpace)
+                  == "echo hi > out.txt" && !leadSpace,
+              "P2-2: extractTypedCommand stops at first PowerShell '>' before redirection");
+
+        const QStringList histCr = WoCommandHistoryUtil::extractHistoryLinesFromDispatch("cd /tmp\rpwd\r");
+        check(histCr.size() == 2 && histCr.at(0) == "cd /tmp" && histCr.at(1) == "pwd",
+              "P2-2: extractHistoryLinesFromDispatch splits CR-delimited multiline commands separately");
+        const QStringList histCrlf = WoCommandHistoryUtil::extractHistoryLinesFromDispatch("cd /tmp\r\n secret\r\npwd\r\n");
+        check(histCrlf.size() == 2 && histCrlf.at(0) == "cd /tmp" && histCrlf.at(1) == "pwd",
+              "P2-2: extractHistoryLinesFromDispatch respects ignorespace and CRLF lines");
+
+        check(WoCommandHistoryUtil::isSensitiveOrIgnoredCommand("export TOKEN=demo-value"),
+              "P2-1: isSensitiveOrIgnoredCommand filters export TOKEN=...");
+        check(WoCommandHistoryUtil::isSensitiveOrIgnoredCommand("GITHUB_TOKEN=ghp_demo ./deploy.sh"),
+              "P2-1: isSensitiveOrIgnoredCommand filters inline *_TOKEN=...");
+        check(WoCommandHistoryUtil::isSensitiveOrIgnoredCommand("curl -H 'Authorization: Bearer demo' https://example.com"),
+              "P2-1: isSensitiveOrIgnoredCommand filters Authorization header");
+        check(WoCommandHistoryUtil::isSensitiveOrIgnoredCommand("git clone https://alice:secret@example.com/repo.git"),
+              "P2-1: isSensitiveOrIgnoredCommand filters URL embedded credentials");
+        check(!WoCommandHistoryUtil::isSensitiveOrIgnoredCommand("export PATH=/usr/local/bin:$PATH"),
+              "P2-1: isSensitiveOrIgnoredCommand allows normal export PATH=...");
+        check(!WoCommandHistoryUtil::isSensitiveOrIgnoredCommand("echo ok > notes.txt"),
+              "P2-1: isSensitiveOrIgnoredCommand allows normal redirection commands");
+
+        // P1-A: Autocomplete suffix validation refuses stale/pending/mismatched live lines
+        bool acOk = false;
+        const QString acSuffixOk = WoCommandHistoryUtil::computeAutoCompleteSuffix(
+            "git status --short", "git ", "u@host:~$ git ", "", false, &acOk);
+        check(acOk && acSuffixOk == "status --short",
+              "P1-A: computeAutoCompleteSuffix returns exact suffix when live line matches popup prefix");
+        WoCommandHistoryUtil::computeAutoCompleteSuffix(
+            "git status --short", "git ", "u@host:~$ git ", "", true, &acOk);
+        check(!acOk,
+              "P1-A: computeAutoCompleteSuffix rejects acceptance while refresh/echo is pending");
+        WoCommandHistoryUtil::computeAutoCompleteSuffix(
+            "git status --short", "git ", "u@host:~$ git p", "", false, &acOk);
+        check(!acOk,
+              "P1-A: computeAutoCompleteSuffix never falls back to stale prefix when user typed non-matching char");
+        WoCommandHistoryUtil::computeAutoCompleteSuffix(
+            "git status --short", "git ", "u@host:~$ git s", "", false, &acOk);
+        check(!acOk,
+              "P1-A: computeAutoCompleteSuffix rejects when live prefix diverged from popup prefix");
+        WoCommandHistoryUtil::computeAutoCompleteSuffix(
+            "git status --short", "git ", "u@host:~$ git ", " --all", false, &acOk);
+        check(!acOk,
+              "P1-A: computeAutoCompleteSuffix rejects when non-empty text exists after cursor");
+
+        // P1-B: Line-by-line locked broadcast excludes unready targets at start and evicts dropped targets mid-run
+        struct MockBroadcastTarget {
+            bool ready = true;
+            QStringList received;
+        };
+        {
+            // Case 1: Target B is connecting at start, becomes ready before line 2 -> B must NOT receive [line2, line3]
+            MockBroadcastTarget a, b;
+            a.ready = true;
+            b.ready = false;
+            QList<MockBroadcastTarget*> all;
+            all << &a << &b;
+            QList<MockBroadcastTarget*> locked = WoCommandDispatch::filterReadyTargetsForLock(
+                all, [](MockBroadcastTarget *t) { return t->ready; });
+            check(locked.size() == 1 && locked.at(0) == &a,
+                  "P1-B: filterReadyTargetsForLock excludes unready terminals at broadcast start");
+
+            const QStringList seq = QStringList() << "cd /tmp/build" << "rm -rf *" << "pwd";
+            for(int step = 0; step < seq.size(); ++step) {
+                if(step == 1) {
+                    b.ready = true; // connects mid-sequence
+                }
+                int sent = 0, skipped = 0;
+                WoCommandDispatch::dispatchLockedSequenceChunk(
+                    locked,
+                    [](MockBroadcastTarget *t) { return t->ready; },
+                    [&](MockBroadcastTarget *t) { t->received.append(seq.at(step)); return true; },
+                    &sent, &skipped);
+                check(sent == 1 && skipped == 0, "P1-B case 1: step dispatches only to initially ready target");
+            }
+            check(a.received == seq && b.received.isEmpty(),
+                  "P1-B case 1: late-connecting target never receives partial tail of command sequence");
+        }
+        {
+            // Case 2: Both A and B ready for line 1; B disconnects for line 2 and reconnects before line 3 ->
+            // B must be evicted on line 2 and NEVER receive line 3 after missing line 2.
+            MockBroadcastTarget a, b;
+            a.ready = true;
+            b.ready = true;
+            QList<MockBroadcastTarget*> all;
+            all << &a << &b;
+            QList<MockBroadcastTarget*> locked = WoCommandDispatch::filterReadyTargetsForLock(
+                all, [](MockBroadcastTarget *t) { return t->ready; });
+
+            const QStringList seq = QStringList() << "cd /tmp/build" << "mkdir sub && cd sub" << "rm -rf *";
+            int sent = 0, skipped = 0;
+            WoCommandDispatch::dispatchLockedSequenceChunk(
+                locked, [](MockBroadcastTarget *t) { return t->ready; },
+                [&](MockBroadcastTarget *t) { t->received.append(seq.at(0)); return true; }, &sent, &skipped);
+            check(sent == 2 && skipped == 0, "P1-B case 2: line 1 delivered to both targets");
+
+            b.ready = false; // disconnects before line 2
+            WoCommandDispatch::dispatchLockedSequenceChunk(
+                locked, [](MockBroadcastTarget *t) { return t->ready; },
+                [&](MockBroadcastTarget *t) { t->received.append(seq.at(1)); return true; }, &sent, &skipped);
+            check(sent == 1 && skipped == 1 && locked.size() == 1,
+                  "P1-B case 2: disconnected target is skipped and evicted on line 2");
+
+            b.ready = true; // reconnects before line 3
+            WoCommandDispatch::dispatchLockedSequenceChunk(
+                locked, [](MockBroadcastTarget *t) { return t->ready; },
+                [&](MockBroadcastTarget *t) { t->received.append(seq.at(2)); return true; }, &sent, &skipped);
+            check(sent == 1 && skipped == 0,
+                  "P1-B case 2: line 3 only sent to surviving target");
+            check(a.received == seq && b.received == (QStringList() << "cd /tmp/build"),
+                  "P1-B case 2: reconnected target never receives line 3 after missing line 2");
+        }
     }
 
     std::printf("test_audit_fixes: %d passed, %d failed\n", g_pass, g_fail);

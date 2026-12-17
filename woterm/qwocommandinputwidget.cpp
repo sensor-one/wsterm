@@ -389,6 +389,7 @@ void QWoCommandInputWidget::stopActiveSending()
     m_pendingLineChunks.clear();
     m_pendingLineIndex = 0;
     m_pendingClearAfterSeq = false;
+    m_pendingHistoryRaw.clear();
 
     unlockTargets();
     updateRunningUi();
@@ -480,10 +481,10 @@ QByteArray QWoCommandInputWidget::encodeForCodec(const QString &text, const QStr
     return WoCommandDispatch::encodeForCodec(text, codecName);
 }
 
-bool QWoCommandInputWidget::startSingleDispatch(const QString &raw, bool allowClearAfter, bool recordToHistory)
+QWoCommandInputWidget::DispatchOutcome QWoCommandInputWidget::startSingleDispatch(const QString &raw, bool allowClearAfter, bool recordToHistory)
 {
     if(raw.isEmpty()) {
-        return false;
+        return DispatchFailed;
     }
 
     const int targetMode = static_cast<int>(m_targetMode);
@@ -492,7 +493,7 @@ bool QWoCommandInputWidget::startSingleDispatch(const QString &raw, bool allowCl
         QString errMsg;
         if(!WoCommandDispatch::parseHexString(raw, &rawBytes, &errMsg)) {
             emit statusHintRequested(tr("Invalid Hex input: %1").arg(errMsg), 3000);
-            return false;
+            return DispatchFailed;
         }
         int sentCount = 0;
         emit sendRawBytesRequested(rawBytes, targetMode, &sentCount);
@@ -505,16 +506,16 @@ bool QWoCommandInputWidget::startSingleDispatch(const QString &raw, bool allowCl
             }
             m_historyIndex = -1;
             m_draftBackup.clear();
-            return true;
+            return DispatchCompletedSync;
         }
-        return false;
+        return DispatchFailed;
     }
 
     const bool useLineDelay = (m_lineDelayMs > 0);
     const QStringList chunks = WoCommandDispatch::prepareCommandChunks(
         raw, m_appendEnter, m_lineEnding, m_parseEscapes, useLineDelay);
     if(chunks.isEmpty()) {
-        return false;
+        return DispatchFailed;
     }
 
     if(chunks.size() == 1) {
@@ -529,15 +530,12 @@ bool QWoCommandInputWidget::startSingleDispatch(const QString &raw, bool allowCl
             }
             m_historyIndex = -1;
             m_draftBackup.clear();
-            return true;
+            return DispatchCompletedSync;
         }
-        return false;
+        return DispatchFailed;
     }
 
-    // Multi-line delayed dispatch
-    if(recordToHistory) {
-        recordHistory(raw);
-    }
+    // Multi-line delayed dispatch: defer history recording until first chunk actually succeeds
     if(!m_timedActive) {
         lockTargets();
     }
@@ -545,8 +543,10 @@ bool QWoCommandInputWidget::startSingleDispatch(const QString &raw, bool allowCl
     m_pendingLineChunks = chunks;
     m_pendingLineIndex = 0;
     m_pendingClearAfterSeq = allowClearAfter && m_clearAfterSend;
+    m_pendingHistoryRaw = recordToHistory ? raw : QString();
     updateRunningUi();
-    return dispatchNextLineChunk();
+    dispatchNextLineChunk();
+    return m_lineSeqActive ? DispatchRunningAsync : DispatchHandledBySeq;
 }
 
 bool QWoCommandInputWidget::dispatchNextLineChunk()
@@ -562,6 +562,11 @@ bool QWoCommandInputWidget::dispatchNextLineChunk()
     if(sentCount <= 0) {
         finishCurrentIteration(false);
         return false;
+    }
+
+    if(m_pendingLineIndex == 0 && !m_pendingHistoryRaw.isEmpty()) {
+        recordHistory(m_pendingHistoryRaw);
+        m_pendingHistoryRaw.clear();
     }
 
     ++m_pendingLineIndex;
@@ -584,6 +589,7 @@ void QWoCommandInputWidget::finishCurrentIteration(bool succeeded)
     m_pendingLineChunks.clear();
     m_pendingLineIndex = 0;
     m_pendingClearAfterSeq = false;
+    m_pendingHistoryRaw.clear();
 
     if(!succeeded) {
         if(m_timedActive) {
@@ -726,9 +732,9 @@ void QWoCommandInputWidget::onTimedSendToggled(bool checked)
     updateRunningUi();
 
     // Send first iteration immediately; finishCurrentIteration schedules subsequent ticks
-    const bool ok = startSingleDispatch(m_timedSnapshot, false, false);
-    if(!m_lineSeqActive) {
-        finishCurrentIteration(ok);
+    const DispatchOutcome outcome = startSingleDispatch(m_timedSnapshot, false, false);
+    if(outcome == DispatchCompletedSync || outcome == DispatchFailed) {
+        finishCurrentIteration(outcome == DispatchCompletedSync);
     }
 }
 
@@ -743,9 +749,9 @@ void QWoCommandInputWidget::onTimedTick()
     if(!m_timedActive) {
         return;
     }
-    const bool ok = startSingleDispatch(m_timedSnapshot, false, false);
-    if(!m_lineSeqActive) {
-        finishCurrentIteration(ok);
+    const DispatchOutcome outcome = startSingleDispatch(m_timedSnapshot, false, false);
+    if(outcome == DispatchCompletedSync || outcome == DispatchFailed) {
+        finishCurrentIteration(outcome == DispatchCompletedSync);
     }
 }
 

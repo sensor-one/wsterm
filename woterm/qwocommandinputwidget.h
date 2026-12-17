@@ -79,7 +79,13 @@ private:
     void updateEditorHints();
     void updateBroadcastVisual();
     void updateRunningUi();
-    bool startSingleDispatch(const QString& raw, bool allowClearAfter, bool recordToHistory);
+    enum DispatchOutcome {
+        DispatchFailed = 0,
+        DispatchCompletedSync = 1,
+        DispatchRunningAsync = 2,
+        DispatchHandledBySeq = 3
+    };
+    DispatchOutcome startSingleDispatch(const QString& raw, bool allowClearAfter, bool recordToHistory);
     bool dispatchNextLineChunk();
     void finishCurrentIteration(bool succeeded);
     void recordHistory(const QString& text);
@@ -141,6 +147,7 @@ private:
     QStringList m_pendingLineChunks;
     int m_pendingLineIndex;
     bool m_pendingClearAfterSeq;
+    QString m_pendingHistoryRaw;
 
     QStringList m_history;
     int m_historyIndex;
