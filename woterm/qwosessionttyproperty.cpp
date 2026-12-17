@@ -255,6 +255,14 @@ QWoSessionTTYProperty::QWoSessionTTYProperty(ETTYType type, QWidget *parent)
     QObject::connect(ui->btnSaveToAll, SIGNAL(clicked()), this, SLOT(onButtonSaveToAllClicked()));
     QObject::connect(ui->btnCancel, SIGNAL(clicked()), this, SLOT(close()));
 
+    const QList<QPushButton*> pushButtons = findChildren<QPushButton*>();
+    for(QPushButton *b : pushButtons) {
+        b->setAutoDefault(false);
+        b->setDefault(false);
+    }
+    ui->btnSave->setAutoDefault(true);
+    ui->btnSave->setDefault(true);
+
     {
         QObject::connect(ui->chkDragCopyPaste, &QRadioButton::clicked, this, [=](){
             if(ui->chkDragCopyPaste->isChecked()) {

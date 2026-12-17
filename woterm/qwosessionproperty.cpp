@@ -290,6 +290,14 @@ void QWoSessionProperty::init()
     QObject::connect(ui->btnSave, SIGNAL(clicked()), this, SLOT(onTypeSave()));
     QObject::connect(ui->btnCancel, SIGNAL(clicked()), this, SLOT(close()));
 
+    const QList<QPushButton*> pushButtons = findChildren<QPushButton*>();
+    for(QPushButton *b : pushButtons) {
+        b->setAutoDefault(false);
+        b->setDefault(false);
+    }
+    ui->btnConnect->setAutoDefault(true);
+    ui->btnConnect->setDefault(true);
+
     QObject::connect(ui->proxyBrowser, SIGNAL(clicked()), this, SLOT(onProxyJumpeBrowser()));
     QObject::connect(ui->identifyBrowser, SIGNAL(clicked()), this, SLOT(onIdentifyFileBrowser()));
     QObject::connect(ui->btnMore, SIGNAL(clicked()), this, SLOT(onMoreConfig()));

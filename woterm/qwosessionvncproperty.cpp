@@ -40,6 +40,14 @@ QWoSessionVNCProperty::QWoSessionVNCProperty(QWidget *parent)
     QObject::connect(ui->btnSave, SIGNAL(clicked()), this, SLOT(onButtonSaveClicked()));
     QObject::connect(ui->btnCancel, SIGNAL(clicked()), this, SLOT(close()));
 
+    const QList<QPushButton*> pushButtons = findChildren<QPushButton*>();
+    for(QPushButton *b : pushButtons) {
+        b->setAutoDefault(false);
+        b->setDefault(false);
+    }
+    ui->btnSave->setAutoDefault(true);
+    ui->btnSave->setDefault(true);
+
     adjustSize();
 }
 

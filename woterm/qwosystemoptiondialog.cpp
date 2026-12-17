@@ -533,6 +533,14 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
     QObject::connect(ui->btnCancel, SIGNAL(clicked()), this, SLOT(close()));
     QObject::connect(ui->skinChooser, SIGNAL(currentIndexChanged(QString)), this, SLOT(onSkinCurrentIndexChanged(QString)));
 
+    const QList<QPushButton*> pushButtons = findChildren<QPushButton*>();
+    for(QPushButton *b : pushButtons) {
+        b->setAutoDefault(false);
+        b->setDefault(false);
+    }
+    ui->btnSave->setAutoDefault(true);
+    ui->btnSave->setDefault(true);
+
     resize(600, 625);
 }
 

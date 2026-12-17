@@ -99,6 +99,14 @@ QWoSessionManage::QWoSessionManage(QWidget *parent)
     ui->filter->clear();
     ui->filter->setPlaceholderText(tr("Enter keyword to search target quickly"));
 
+    const QList<QPushButton*> pushButtons = findChildren<QPushButton*>();
+    for(QPushButton *b : pushButtons) {
+        b->setAutoDefault(false);
+        b->setDefault(false);
+    }
+    ui->btnOpen->setAutoDefault(true);
+    ui->btnOpen->setDefault(true);
+
     QMetaObject::invokeMethod(this, "refreshList", Qt::QueuedConnection);
 }
 
