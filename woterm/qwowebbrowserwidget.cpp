@@ -14,6 +14,11 @@
 
 #include <QApplication>
 #include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QMessageBox>
+#include <QSignalBlocker>
+#include <QSharedPointer>
+#include <QTemporaryDir>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
@@ -193,6 +198,32 @@ private:
     Fn m_fn;
 };
 
+class ClearCertHandler : public Wv2HandlerBase<ICoreWebView2ClearServerCertificateErrorActionsCompletedHandler>
+{
+public:
+    HRESULT STDMETHODCALLTYPE Invoke(HRESULT) override { return S_OK; }
+};
+
+QByteArray certificateDigest(ICoreWebView2ServerCertificateErrorDetectedEventArgs *args)
+{
+    ICoreWebView2Certificate *cert = nullptr;
+    if(FAILED(args->get_ServerCertificate(&cert)) || !cert) {
+        return {};
+    }
+    LPWSTR pem = nullptr;
+    const HRESULT hr = cert->ToPemEncoding(&pem);
+    cert->Release();
+    if(FAILED(hr) || !pem) {
+        return {};
+    }
+    QByteArray bytes = QString::fromWCharArray(pem).toLatin1();
+    ::CoTaskMemFree(pem);
+    bytes.replace("-----BEGIN CERTIFICATE-----", "");
+    bytes.replace("-----END CERTIFICATE-----", "");
+    const QByteArray der = QByteArray::fromBase64(bytes);
+    return der.isEmpty() ? QByteArray() : QCryptographicHash::hash(der, QCryptographicHash::Sha256);
+}
+
 typedef HRESULT (STDAPICALLTYPE *CreateEnvWithOptsFn)(
     PCWSTR browserExecutableFolder,
     PCWSTR userDataFolder,
@@ -244,6 +275,7 @@ struct QWoWebBrowserWidget::WebView2State
     ICoreWebView2Controller *controller = nullptr;
     ICoreWebView2 *webview = nullptr;
     ICoreWebView2_14 *webview14 = nullptr;
+    QSharedPointer<QTemporaryDir> exceptionProfile;
 
     EventRegistrationToken tokNavStart = {};
     EventRegistrationToken tokNavDone = {};
@@ -261,6 +293,11 @@ struct QWoWebBrowserWidget::WebView2State
     void releaseAll()
     {
         if(webview14) {
+            if(exceptionProfile) {
+                auto *handler = new ClearCertHandler;
+                webview14->ClearServerCertificateErrorActions(handler);
+                handler->Release();
+            }
             if(hasCertErr) {
                 webview14->remove_ServerCertificateErrorDetected(tokCertErr);
                 hasCertErr = false;
@@ -301,6 +338,12 @@ struct QWoWebBrowserWidget::WebView2State
             env->Release();
             env = nullptr;
         }
+        if(exceptionProfile) {
+            // Allow the browser process to release its profile files after Close().
+            const auto profile = exceptionProfile;
+            exceptionProfile.clear();
+            QTimer::singleShot(5000, qApp, [profile]() { profile->remove(); });
+        }
     }
 #else
     void releaseAll() {}
@@ -309,11 +352,9 @@ struct QWoWebBrowserWidget::WebView2State
 
 QWoWebBrowserWidget::QWoWebBrowserWidget(const QString &target,
                                          const QString &initialUrl,
-                                         bool ignoreCertErrors,
                                          QWidget *parent)
     : QWoShowerWidget(target.isEmpty() ? tr("Browser") : target, eWebBrowser, parent)
     , m_wv(new WebView2State())
-    , m_ignoreCertErrors(ignoreCertErrors)
     , m_isLoading(false)
     , m_initStarted(false)
     , m_ready(false)
@@ -326,9 +367,6 @@ QWoWebBrowserWidget::QWoWebBrowserWidget(const QString &target,
 
     if(m_editUrl && m_currentUrl != QLatin1String("about:blank")) {
         m_editUrl->setText(m_currentUrl);
-    }
-    if(m_btnIgnoreCert) {
-        m_btnIgnoreCert->setChecked(m_ignoreCertErrors);
     }
 
     // Lazy-init after widget is shown and has a valid native HWND
@@ -381,8 +419,9 @@ void QWoWebBrowserWidget::buildUi()
     m_editUrl->setFixedHeight(26);
     m_editUrl->setPlaceholderText(tr("Enter URL (e.g. https://10.0.0.1:8006 or http://192.168.1.1)"));
 
-    m_btnIgnoreCert = makeBtn(tr("Allow SSL"), tr("Allow self-signed / invalid HTTPS certificates for intranet devices"), 0);
+    m_btnIgnoreCert = makeBtn(tr("Certificate exception"), tr("Review a failed HTTPS certificate for this tab"), 0);
     m_btnIgnoreCert->setCheckable(true);
+    m_btnIgnoreCert->setEnabled(false);
 
     m_btnDevTools = makeBtn(QStringLiteral("F12"), tr("Open Developer Tools"), 36);
     m_btnExternal = makeBtn(tr("External"), tr("Open current URL in system default browser"), 0);
@@ -462,6 +501,7 @@ void QWoWebBrowserWidget::buildUi()
 
 void QWoWebBrowserWidget::showErrorPanel(const QString &title, const QString &detail)
 {
+    m_btnIgnoreCert->setEnabled(!m_allowedCert.sha256.isEmpty());
     if(m_lblErrTitle) {
         m_lblErrTitle->setText(title);
     }
@@ -529,8 +569,18 @@ void QWoWebBrowserWidget::initWebView()
         }
     }
 
-    const QString userDataDir = QDir::toNativeSeparators(
+    QString userDataDir = QDir::toNativeSeparators(
         QDir::cleanPath(QWoSetting::applicationDataPath() + QStringLiteral("/webview2")));
+    // ALWAYS_ALLOW is cached by the browser process. Never use it in the shared profile.
+    if(!m_allowedCert.sha256.isEmpty()) {
+        m_wv->exceptionProfile.reset(new QTemporaryDir());
+        if(!m_wv->exceptionProfile->isValid()) {
+            m_initStarted = false;
+            showErrorPanel(tr("Certificate exception"), tr("Cannot create an isolated browser profile."));
+            return;
+        }
+        userDataDir = QDir::toNativeSeparators(m_wv->exceptionProfile->path());
+    }
     QDir().mkpath(userDataDir);
     const std::wstring userDataW = userDataDir.toStdWString();
 
@@ -598,8 +648,26 @@ void QWoWebBrowserWidget::initWebView()
             if(SUCCEEDED(wv->QueryInterface(IID_ICoreWebView2_14, reinterpret_cast<void**>(&wv14))) && wv14 != nullptr) {
                 self->m_wv->webview14 = wv14;
                 auto *certHandler = new CertErrorHandler([self](ICoreWebView2*, ICoreWebView2ServerCertificateErrorDetectedEventArgs *args) -> HRESULT {
-                    if(!self.isNull() && self->m_ignoreCertErrors && args != nullptr) {
+                    if(!self || !args) {
+                        return S_OK;
+                    }
+                    args->put_Action(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL);
+                    LPWSTR uri = nullptr;
+                    if(FAILED(args->get_RequestUri(&uri)) || !uri) {
+                        return S_OK;
+                    }
+                    const QUrl request(QString::fromWCharArray(uri));
+                    ::CoTaskMemFree(uri);
+                    const QByteArray digest = certificateDigest(args);
+                    if(self->m_wv->exceptionProfile && self->m_allowedCert.matches(request, digest)
+                       && self->m_allowedCert.sameOrigin(QUrl(self->m_currentUrl))) {
                         args->put_Action(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_ALWAYS_ALLOW);
+                    }else if(!self->m_wv->exceptionProfile && digest.size() == 32
+                             && request.matches(QUrl(self->m_currentUrl), QUrl::RemoveFragment)) {
+                        // Never offer a certificate from a subresource or a previous navigation.
+                        self->m_failedCert.url = request;
+                        self->m_failedCert.sha256 = digest;
+                        self->m_btnIgnoreCert->setEnabled(true);
                     }
                     return S_OK;
                 });
@@ -621,6 +689,18 @@ void QWoWebBrowserWidget::initWebView()
                         if(SUCCEEDED(args->get_Uri(&uri)) && uri != nullptr) {
                             const QString u = QString::fromWCharArray(uri);
                             ::CoTaskMemFree(uri);
+                            if(self->m_wv->exceptionProfile && !self->m_allowedCert.sameOrigin(QUrl(u))) {
+                                args->put_Cancel(TRUE);
+                                QTimer::singleShot(0, self.data(), [self, u]() {
+                                    if(self && self->m_wv->exceptionProfile) {
+                                        self->m_currentUrl = u;
+                                        self->m_btnIgnoreCert->setChecked(false);
+                                    }
+                                });
+                                return S_OK;
+                            }
+                            self->m_failedCert = {};
+                            self->m_btnIgnoreCert->setEnabled(!self->m_allowedCert.sha256.isEmpty());
                             self->m_currentUrl = u;
                             if(self->m_editUrl && !self->m_editUrl->hasFocus()) {
                                 self->m_editUrl->setText(u);
@@ -697,7 +777,7 @@ void QWoWebBrowserWidget::initWebView()
                         ::CoTaskMemFree(uri);
                         if(!u.isEmpty()) {
                             args->put_Handled(TRUE);
-                            emit self->openNewTabRequested(u, self->m_ignoreCertErrors);
+                            emit self->openNewTabRequested(u);
                         }
                     }
                 }
@@ -709,6 +789,7 @@ void QWoWebBrowserWidget::initWebView()
             newWinH->Release();
 
             self->m_ready = true;
+            self->m_btnIgnoreCert->setEnabled(!self->m_allowedCert.sha256.isEmpty());
             self->showWebHost();
             self->updateNavButtons();
 
@@ -768,21 +849,6 @@ void QWoWebBrowserWidget::navigate(const QString &url)
 QString QWoWebBrowserWidget::currentUrl() const
 {
     return m_currentUrl;
-}
-
-bool QWoWebBrowserWidget::ignoreCertErrors() const
-{
-    return m_ignoreCertErrors;
-}
-
-void QWoWebBrowserWidget::setIgnoreCertErrors(bool ignore)
-{
-    m_ignoreCertErrors = ignore;
-    if(m_btnIgnoreCert) {
-        m_btnIgnoreCert->blockSignals(true);
-        m_btnIgnoreCert->setChecked(ignore);
-        m_btnIgnoreCert->blockSignals(false);
-    }
 }
 
 void QWoWebBrowserWidget::stopSession()
@@ -936,10 +1002,32 @@ void QWoWebBrowserWidget::onAddressReturnPressed()
 
 void QWoWebBrowserWidget::onIgnoreCertToggled(bool checked)
 {
-    m_ignoreCertErrors = checked;
-    if(checked && m_ready) {
-        onReloadOrStopClicked();
+    if(checked) {
+        const auto failed = m_failedCert;
+        const QString origin = failed.url.toString(QUrl::RemoveUserInfo | QUrl::RemovePath
+                                                   | QUrl::RemoveQuery | QUrl::RemoveFragment);
+        const QString prompt = tr("The HTTPS certificate for %1 could not be verified.\n\n"
+                                  "SHA-256 fingerprint\n%2\n\n"
+                                  "Verify this fingerprint with the administrator. Trust this certificate "
+                                  "in a temporary browser profile for this tab?")
+            .arg(origin, QString::fromLatin1(failed.sha256.toHex(':')));
+        if(!failed.matches(failed.url, failed.sha256)
+           || QMessageBox::warning(this, tr("Certificate exception"), prompt,
+                                   QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes
+           || !m_failedCert.matches(failed.url, failed.sha256)) {
+            const QSignalBlocker blocker(m_btnIgnoreCert);
+            m_btnIgnoreCert->setChecked(false);
+            return;
+        }
+        m_allowedCert = failed;
+        m_currentUrl = failed.url.toString();
+    }else{
+        m_allowedCert = {};
     }
+    m_failedCert = {};
+    m_btnIgnoreCert->setEnabled(false);
+    m_pendingUrl = m_currentUrl;
+    onRetryInitClicked();
 }
 
 void QWoWebBrowserWidget::onDevToolsClicked()
@@ -963,6 +1051,10 @@ void QWoWebBrowserWidget::onOpenExternalClicked()
 
 void QWoWebBrowserWidget::onRetryInitClicked()
 {
+    if(m_initStarted && !m_ready) {
+        return;
+    }
+    m_isLoading = false;
     if(m_wv) {
         m_wv->releaseAll();
     }

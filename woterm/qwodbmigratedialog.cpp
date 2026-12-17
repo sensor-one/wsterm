@@ -295,6 +295,9 @@ void QWoDBMigrateDialog::onImportSessionButtonClicked()
     if(!extras.isEmpty()) {
         summary += QStringLiteral("\n") + extras.join(QStringLiteral(" | "));
     }
+    if(!parseWarnings.isEmpty()) {
+        summary += QStringLiteral("\n\n") + parseWarnings.mid(0, 5).join(QLatin1Char('\n'));
+    }
     QKxMessageBox::information(this, tr("Import information"), summary);
 }
 

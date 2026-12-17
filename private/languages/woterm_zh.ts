@@ -13904,6 +13904,14 @@ Tip: Setting Terminal Copy to Ctrl+C smartly copies when text is selected and se
 <context>
     <name>QWoCredentialVault</name>
     <message>
+        <source>Saved credentials</source>
+        <translation>已保存的凭据</translation>
+    </message>
+    <message>
+        <source>Cannot access secure credential storage. Check your OS account and keyring. Changes were not saved. Any unmigrated passwords remain in the original configuration file.</source>
+        <translation>无法访问安全凭据存储，请检查系统账户和密钥环。本次更改未保存。尚未迁移的密码仍保留在原配置文件中。</translation>
+    </message>
+    <message>
         <source>Add Account Combo</source>
         <translation>添加常用账号组合</translation>
     </message>
@@ -14103,12 +14111,30 @@ Tip: Setting Terminal Copy to Ctrl+C smartly copies when text is selected and se
         <translation>输入网址（如 https://10.0.0.1:8006 或 http://192.168.1.1）</translation>
     </message>
     <message>
-        <source>Allow SSL</source>
-        <translation>放行自签名</translation>
+        <source>Certificate exception</source>
+        <translation>证书例外</translation>
     </message>
     <message>
-        <source>Allow self-signed / invalid HTTPS certificates for intranet devices</source>
-        <translation>允许内网设备的自签名/无效 HTTPS 证书</translation>
+        <source>Review a failed HTTPS certificate for this tab</source>
+        <translation>检查当前标签页中未通过验证的 HTTPS 证书</translation>
+    </message>
+    <message>
+        <source>Cannot create an isolated browser profile.</source>
+        <translation>无法创建独立的浏览器配置目录。</translation>
+    </message>
+    <message>
+        <source>The HTTPS certificate for %1 could not be verified.
+
+SHA-256 fingerprint
+%2
+
+Verify this fingerprint with the administrator. Trust this certificate in a temporary browser profile for this tab?</source>
+        <translation>无法验证 %1 的 HTTPS 证书。
+
+SHA-256 指纹
+%2
+
+请向管理员核对指纹。是否在当前标签页的临时浏览器配置中信任此证书？</translation>
     </message>
     <message>
         <source>Open Developer Tools</source>

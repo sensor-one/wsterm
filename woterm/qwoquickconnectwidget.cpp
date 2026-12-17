@@ -941,6 +941,8 @@ int QWoQuickConnectWidget::defaultPortForType(int openType)
         return 3389;
     case EOT_VNC:
         return 5901;
+    case EOT_WEB:
+        return 443;
     default:
         return 22;
     }
@@ -955,6 +957,7 @@ QString QWoQuickConnectWidget::protocolLabel(int openType)
     case EOT_RLOGIN:     return "RLogin";
     case EOT_MSTSC:      return "RDP";
     case EOT_VNC:        return "VNC";
+    case EOT_WEB:        return "Web";
     case EOT_SERIALPORT: return "Serial";
     case EOT_PTY:        return "Local";
     default:             return "SSH";
@@ -970,6 +973,7 @@ QString QWoQuickConnectWidget::protocolIconPath(int openType)
     case EOT_RLOGIN:     return "../private/skins/black/rlogin.png";
     case EOT_MSTSC:      return "../private/skins/black/mstsc2.png";
     case EOT_VNC:        return "../private/skins/black/vnc2.png";
+    case EOT_WEB:        return "../private/skins/black/link.png";
     case EOT_SERIALPORT: return "../private/skins/black/serialport.png";
     case EOT_PTY:        return "../private/skins/black/console.png";
     default:             return "../private/skins/black/ssh2.png";
@@ -985,6 +989,7 @@ EHostType QWoQuickConnectWidget::openTypeToHostType(int openType)
     case EOT_RLOGIN:     return RLogin;
     case EOT_MSTSC:      return Mstsc;
     case EOT_VNC:        return Vnc;
+    case EOT_WEB:        return WebBrowser;
     case EOT_SERIALPORT: return SerialPort;
     default:             return SshWithSftp;
     }
@@ -999,6 +1004,7 @@ int QWoQuickConnectWidget::hostTypeToOpenType(EHostType type)
     case RLogin:      return EOT_RLOGIN;
     case Mstsc:       return EOT_MSTSC;
     case Vnc:         return EOT_VNC;
+    case WebBrowser:  return EOT_WEB;
     case SerialPort:  return EOT_SERIALPORT;
     default:          return EOT_SSH;
     }

@@ -21,13 +21,20 @@ $env:FOSTERM_REPO_ROOT = $RepoRoot
 $env:PATH = "$binDir;$(Join-Path $QtDir 'bin');$env:PATH"
 $env:QT_QPA_PLATFORM_PLUGIN_PATH = Join-Path $QtDir "plugins\platforms"
 
-$tests = @("test_libvterm", "test_mouse", "test_reflow", "test_sftp_upload", "test_crt_buttonbar", "test_ssh_path", "test_audit_fixes", "test_output_highlighter", "test_windterm_import")
+$tests = @("test_libvterm", "test_mouse", "test_reflow", "test_sftp_upload", "test_crt_buttonbar", "test_ssh_path", "test_audit_fixes", "test_output_highlighter", "test_windterm_import", "test_session_security")
 
 foreach ($t in $tests) {
     Write-Host "=== Compiling & Running $t ==="
     $src = Join-Path $PSScriptRoot "$t.cpp"
     $exe = Join-Path $outDir "$t.exe"
     $obj = Join-Path $outDir "$t.obj"
+    $extraSources = @()
+    $extraLibs = @()
+    if ($t -eq "test_session_security") {
+        $extraSources = @(Join-Path $wotermDir "qwocredentialstore.cpp")
+        $extraLibs = @("kxutil.lib", "crypt32.lib")
+        $obj = "$outDir/"
+    }
 
     & cl.exe /nologo /EHsc /MD /utf-8 `
         /I"$QtDir\include" `
@@ -37,13 +44,14 @@ foreach ($t in $tests) {
         /I"$QtDir\include\QtXml" `
         /I"$kxtermDir" `
         /I"$wotermDir" `
-        "$src" `
+        /I"$RepoRoot\kxutil" `
+        "$src" @extraSources `
         /Fe:"$exe" `
         /Fo:"$obj" `
         /link `
         /LIBPATH:"$QtDir\lib" `
         /LIBPATH:"$binDir" `
-        Qt5Core.lib Qt5Gui.lib Qt5Widgets.lib Qt5Xml.lib kxterm.lib
+        Qt5Core.lib Qt5Gui.lib Qt5Widgets.lib Qt5Xml.lib kxterm.lib @extraLibs
 
     if ($LASTEXITCODE -ne 0) {
         throw "Failed to compile $t (exit $LASTEXITCODE)"

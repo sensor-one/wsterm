@@ -14,7 +14,6 @@
 #include <QSettings>
 #include <QDir>
 #include <QStandardPaths>
-#include <QProcess>
 #include <QTranslator>
 #include <QTcpServer>
 #include <QUuid>
@@ -225,8 +224,14 @@ QString QKxSetting::applicationConfigPath()
     if(!QFile::exists(path)) {
         QFile f(path);
         f.open(QIODevice::WriteOnly);
-        f.write("1");
     }
+#ifdef Q_OS_UNIX
+    // Older releases made configuration files readable and writable by other users.
+    const auto permissions = QFile::permissions(path);
+    if(permissions & (QFileDevice::ReadGroup | QFileDevice::WriteGroup | QFileDevice::ReadOther | QFileDevice::WriteOther)) {
+        QFile::setPermissions(path, permissions & (QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+    }
+#endif
     return path;
 }
 
@@ -285,7 +290,6 @@ QString QKxSetting::applicationDataPath()
             dir.rmpath(userDataPath);
             dir.mkpath(userDataPath);
         }
-        QProcess::execute(QString("chmod -R a+rw %1").arg(userDataPath));
         qputenv(APPLICATION_DATA_PATH, userDataPath.toUtf8());
 
         qDebug() << "userDataPath:" << userDataPath;

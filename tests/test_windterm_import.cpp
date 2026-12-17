@@ -65,6 +65,7 @@ int main(int argc, char **argv)
             "    \"session.label\": \"Files-SFTP\",\n"
             "    \"session.group\": [\"Team\", \"Storage\"],\n"
             "    \"session.protocol\": \"SFTP\",\n"
+            "    \"session.jumpServer\": \"{11111111-1111-1111-1111-111111111111}\",\n"
             "    \"session.target\": \"sftp://fileadm@10.0.2.30:2223/data\"\n"
             "  },\n"
             "  {\n"
@@ -142,6 +143,7 @@ int main(int argc, char **argv)
         // SFTP with array group and scheme URL
         const HostInfo &h2 = res.sessions[2];
         check(h2.type == SftpOnly, "h2 SftpOnly");
+        check(h2.proxyJump == "Bastion-01", "SFTP retains the SSH jump server by UUID");
         check(h2.group == "Team/Storage", "h2 JSON array group normalized");
         check(h2.user == "fileadm" && h2.host == "10.0.2.30" && h2.port == 2223, "h2 sftp:// target parsed");
 
@@ -262,6 +264,17 @@ int main(int argc, char **argv)
     {
         const WindTermSessionParser::ParseResult bad = WindTermSessionParser::parseJsonBytes("{not valid json");
         check(bad.sessions.isEmpty() && !bad.warnings.isEmpty(), "malformed JSON returns empty sessions with warning");
+    }
+
+    {
+        const auto parsed = WindTermSessionParser::parseJsonBytes(R"([
+            {"session.protocol":"SFTP","session.target":"files","session.jumpServer":"missing"},
+            {"session.protocol":"SSH","session.target":"jump","session.label":"Bastion"},
+            {"session.protocol":"SFTP","session.target":"private","session.jumpServer":"Bastion"}
+        ])");
+        check(parsed.skippedInvalid == 1 && parsed.warnings.size() == 1 && parsed.sessions.size() == 2,
+              "Unresolved jump server must not silently become a direct connection");
+        check(parsed.sessions.last().proxyJump == "Bastion", "SFTP resolves jump server by label");
     }
 
     // 5. Conflict policy: Skip, Overwrite, KeepBoth (with proxyJump update and no collision with later unrenamed items)

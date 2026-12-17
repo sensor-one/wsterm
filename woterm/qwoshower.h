@@ -83,7 +83,7 @@ public:
 
     bool openMstsc(const QString& target);
     bool openVnc(const QString& target);
-    bool openWebBrowser(const QString& url = QString(), const QString& title = QString(), bool ignoreCertErrors = false);
+    bool openWebBrowser(const QString& url = QString(), const QString& title = QString());
     bool openWebSession(const QString& target);
     bool openSerialPort(const QString& portName = QString());
     bool openSerialSession(const QString& target);

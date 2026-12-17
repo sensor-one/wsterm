@@ -4146,8 +4146,8 @@ bool QWoMainWindow::eventFilter(QObject *obj, QEvent *ev)
             }
             // Open SFTP for Current Session: customizable (default Alt+P)
             if(!inTextInput && QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("openSftp"))) {
-                if(QWoTermWidget *tw = activeTermWidget()) {
-                    if(!tw->isLocalShell() && !tw->target().isEmpty()) {
+                if(auto *tw = qobject_cast<QWoSshTermWidget*>(activeTermWidget())) {
+                    if(!tw->target().isEmpty()) {
                         return dispatch([this, tw]() { onOpenSftpTabRequested(tw->target(), tw->gid()); }, false);
                     }
                 }

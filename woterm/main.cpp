@@ -36,6 +36,7 @@
 #endif
 
 #include "qkxcipher.h"
+#include "qwocredentialvault.h"
 
 #include "qwoglobal.h"
 #include "qwoapplication.h"
@@ -214,6 +215,7 @@ int main_pc_main(int argc, char *argv[])
         app.installTranslator(&translator);
     }
 
+    QWoCredentialVault::migrateLegacyCredentials();
     QString fontPath = QWoSetting::customFontPath();
     QKxUtils::setCustomFontPath(fontPath);
     QKxUtils::availableFontFamilies();

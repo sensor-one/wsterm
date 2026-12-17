@@ -244,6 +244,7 @@ inline void resolveNewSessionDefaults(const QString &defaultUser,
 class QWoCredentialVault
 {
 public:
+    static void migrateLegacyCredentials();
     static QStringList savedUsernames();
     static QString defaultUsername();
     static void setDefaultUsername(const QString &username);

@@ -98,6 +98,7 @@ set(SOURCE_FILES
     qwocommandinputwidget.cpp
     qwocommandhistory.cpp
     qwocredentialvault.cpp
+    qwocredentialstore.cpp
     qwotermautocompletepopup.cpp
     qwosessionproperty.cpp
     qwosessionrdpproperty.cpp
@@ -297,6 +298,7 @@ set(HEADER_FILES
     qwocommandinputwidget.h
     qwocommandhistory.h
     qwocredentialvault.h
+    qwocredentialstore.h
     qwotermautocompletepopup.h
     qwocrtbuttonbarparser.h
     qwowindtermsessionparser.h
@@ -664,6 +666,22 @@ endif()
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE $<$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>:QT_QML_DEBUG>)
 target_link_libraries(${PROJECT_NAME} Qt5::Core Qt5::CorePrivate Qt5::Gui Qt5::GuiPrivate Qt5::Widgets  Qt5::SerialPort Qt5::Qml Qt5::Xml Qt5::Charts Qt5::Quick Qt5::QuickControls2 Qt5::QuickWidgets)
+if(WIN32)
+    target_link_libraries(${PROJECT_NAME} crypt32)
+elseif(APPLE)
+    target_link_libraries(${PROJECT_NAME} "-framework Security" "-framework CoreFoundation")
+elseif(UNIX AND NOT ANDROID)
+    find_package(PkgConfig QUIET)
+    if(PKG_CONFIG_FOUND)
+        pkg_check_modules(LIBSECRET QUIET IMPORTED_TARGET libsecret-1)
+    endif()
+    if(LIBSECRET_FOUND)
+        target_link_libraries(${PROJECT_NAME} PkgConfig::LIBSECRET)
+        target_compile_definitions(${PROJECT_NAME} PRIVATE HAVE_LIBSECRET)
+    else()
+        message(WARNING "Install libsecret-1 development files to enable secure credential storage")
+    endif()
+endif()
 if(WIN32 AND Qt5AxContainer_FOUND)
     target_compile_definitions(${PROJECT_NAME} PRIVATE FOSTERM_WIN_NATIVE_RDP)
     target_link_libraries(${PROJECT_NAME} Qt5::AxContainer)
@@ -671,6 +689,15 @@ endif()
 if(FOSTERM_ENABLE_WEBVIEW2)
     target_compile_definitions(${PROJECT_NAME} PRIVATE FOSTERM_ENABLE_WEBVIEW2=1)
     if(WIN32 AND EXISTS "${CMAKE_SOURCE_DIR}/third/webview2/include/WebView2.h")
+        set(WEBVIEW2_LOADER "${CMAKE_SOURCE_DIR}/third/webview2/winx/bin/WebView2Loader.dll")
+        if(EXISTS "${WEBVIEW2_LOADER}")
+            add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${WEBVIEW2_LOADER}" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/WebView2Loader.dll"
+                VERBATIM)
+        else()
+            message(WARNING "WebView2Loader.dll missing. Supply the x64 loader in the application directory.")
+        endif()
         target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/third/webview2/include")
         target_compile_definitions(${PROJECT_NAME} PRIVATE HAVE_WEBVIEW2_SDK=1)
         message(STATUS "FOSTerm: Built-in WebView2 browser enabled (SDK found)")

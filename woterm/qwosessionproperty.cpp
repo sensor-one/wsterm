@@ -360,12 +360,12 @@ void QWoSessionProperty::onTypeCurrentIndexChanged(const QString &type)
 {
     ui->btnMore->setVisible(true);
     const bool isWeb = (type == "Web");
+    QWoUtils::setLayoutVisible(ui->localLayout, type == "SerialPort");
+    QWoUtils::setLayoutVisible(ui->remoteLayout, type != "SerialPort");
     ui->label_2->setText(isWeb ? tr("        URL:") : tr("       Host:"));
     ui->label_3->setVisible(!isWeb);
     ui->port->setVisible(!isWeb);
     ui->host->setPlaceholderText(isWeb ? tr("https://10.0.0.1:8006 or http://192.168.1.1") : QString());
-    QWoUtils::setLayoutVisible(ui->localLayout, type == "SerialPort");
-    QWoUtils::setLayoutVisible(ui->remoteLayout, type != "SerialPort");
     if(type == "SshWithSftp") {
         QWoUtils::setLayoutVisible(ui->loginTypeLayout, true);
         QWoUtils::setLayoutVisible(ui->commandLayout, true);

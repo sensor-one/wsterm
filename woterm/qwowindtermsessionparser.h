@@ -639,14 +639,18 @@ inline ParseResult parseSessionArray(const QJsonArray &arr)
     result.sessions.reserve(pending.size());
     for(int i = 0; i < pending.size(); ++i) {
         PendingItem &item = pending[i];
-        if(item.info.type == SshWithSftp && !item.jumpRef.isEmpty()) {
+        if((item.info.type == SshWithSftp || item.info.type == SftpOnly) && !item.jumpRef.isEmpty()) {
             QString resolved = uuidToSshName.value(item.jumpRef);
             if(resolved.isEmpty()) {
                 resolved = labelToSshName.value(item.jumpRef);
             }
-            if(!resolved.isEmpty() && resolved != item.info.name) {
-                item.info.proxyJump = resolved;
+            if(resolved.isEmpty() || resolved == item.info.name) {
+                ++result.skippedInvalid;
+                result.warnings.append(QStringLiteral("Skipped %1: invalid or missing SSH jump server.")
+                                       .arg(item.info.name));
+                continue;
             }
+            item.info.proxyJump = resolved;
         }
         result.sessions.append(item.info);
     }

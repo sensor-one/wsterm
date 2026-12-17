@@ -475,7 +475,7 @@ void QWoSessionList::tryToConnect(const HostInfo &hi)
         emit readyToConnect(hi.name, EOT_WEB);
         break;
     case SerialPort:
-        emit openSerialPortRequested();
+        emit readyToConnect(hi.name, EOT_SERIALPORT);
         break;
     default:
         break;
@@ -685,7 +685,10 @@ void QWoSessionList::onListViewItemOpenVnc()
 
 void QWoSessionList::onListViewItemOpenSerialPort()
 {
-    emit openSerialPortRequested();
+    const QList<HostInfo> hosts = selectedHosts();
+    if(!hosts.isEmpty() && hosts.first().type == SerialPort) {
+        tryToConnect(hosts.first());
+    }
 }
 
 void QWoSessionList::onListViewItemReload()

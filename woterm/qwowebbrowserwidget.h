@@ -27,6 +27,23 @@ class QWidget;
 
 namespace WoWebBrowserUtil {
 
+struct CertificateException {
+    QUrl url;
+    QByteArray sha256;
+
+    bool sameOrigin(const QUrl &request) const
+    {
+        return url.isValid() && request.isValid() && !url.host().isEmpty()
+            && url.scheme() == "https" && request.scheme() == "https"
+            && url.host() == request.host() && url.port(443) == request.port(443);
+    }
+
+    bool matches(const QUrl &request, const QByteArray &digest) const
+    {
+        return sha256.size() == 32 && sha256 == digest && sameOrigin(request);
+    }
+};
+
 inline bool isIntranetOrIpHost(const QString &host)
 {
     const QString h = host.trimmed().toLower();
@@ -95,21 +112,18 @@ class QWoWebBrowserWidget : public QWoShowerWidget
 public:
     explicit QWoWebBrowserWidget(const QString &target,
                                  const QString &initialUrl,
-                                 bool ignoreCertErrors = false,
                                  QWidget *parent = nullptr);
     ~QWoWebBrowserWidget() override;
 
     void navigate(const QString &url);
     QString currentUrl() const;
-    bool ignoreCertErrors() const;
-    void setIgnoreCertErrors(bool ignore);
 
     void stopSession() override;
     void reconnectSession(bool all) override;
 
 signals:
     void tabTitleChanged(QWoShowerWidget *self, const QString &title);
-    void openNewTabRequested(const QString &url, bool ignoreCertErrors);
+    void openNewTabRequested(const QString &url);
 
 protected:
     bool handleTabMouseEvent(QMouseEvent *ev) override;
@@ -146,7 +160,8 @@ private:
 
     QString m_currentUrl;
     QString m_pendingUrl;
-    bool m_ignoreCertErrors;
+    WoWebBrowserUtil::CertificateException m_failedCert;
+    WoWebBrowserUtil::CertificateException m_allowedCert;
     bool m_isLoading;
     bool m_initStarted;
     bool m_ready;

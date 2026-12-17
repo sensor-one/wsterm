@@ -544,7 +544,7 @@ bool QWoShower::openVnc(const QString &target)
     return true;
 }
 
-bool QWoShower::openWebBrowser(const QString &url, const QString &title, bool ignoreCertErrors)
+bool QWoShower::openWebBrowser(const QString &url, const QString &title)
 {
 #ifdef FOSTERM_ENABLE_WEBVIEW2
     if(m_implCount >= QKxVer::instance()->maxTabCount()) {
@@ -554,7 +554,7 @@ bool QWoShower::openWebBrowser(const QString &url, const QString &title, bool ig
     const QString tabName = title.trimmed().isEmpty()
         ? (url.trimmed().isEmpty() ? tr("Browser") : url.trimmed().left(28))
         : title.trimmed();
-    QWoWebBrowserWidget *impl = new QWoWebBrowserWidget(tabName, url, ignoreCertErrors, this);
+    QWoWebBrowserWidget *impl = new QWoWebBrowserWidget(tabName, url, this);
     impl->setProperty("ETabLimitType", ELT_WEB);
     createTab(impl, m_webico, tabName);
     QObject::connect(impl, &QWoWebBrowserWidget::tabTitleChanged, this, [this](QWoShowerWidget *w, const QString &newTitle) {
@@ -568,14 +568,13 @@ bool QWoShower::openWebBrowser(const QString &url, const QString &title, bool ig
             }
         }
     });
-    QObject::connect(impl, &QWoWebBrowserWidget::openNewTabRequested, this, [this](const QString &newUrl, bool ignCert) {
-        openWebBrowser(newUrl, QString(), ignCert);
+    QObject::connect(impl, &QWoWebBrowserWidget::openNewTabRequested, this, [this](const QString &newUrl) {
+        openWebBrowser(newUrl);
     });
     m_implCount++;
     return true;
 #else
     Q_UNUSED(title);
-    Q_UNUSED(ignoreCertErrors);
     if(!url.trimmed().isEmpty()) {
         QDesktopServices::openUrl(QUrl(url.trimmed(), QUrl::TolerantMode));
         return true;
@@ -591,7 +590,7 @@ bool QWoShower::openWebSession(const QString &target)
         return false;
     }
     const QString url = hi.host.trimmed();
-    const bool ok = openWebBrowser(url, hi.name, true);
+    const bool ok = openWebBrowser(url, hi.name);
     if(ok) {
         QWoMainWindow::instance()->updateHistory(target, EOT_WEB);
     }
