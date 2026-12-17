@@ -991,16 +991,33 @@ void QVteImpl::stopHistoryFile()
 void QVteImpl::cleanHistory()
 {
     m_cmdScreen->cleanHistory();
+    m_flags |= UF_FullScreen;
+    flushContentChanged();
 }
 
 void QVteImpl::cleanScreen()
 {
     m_cmdScreen->clearScreen();
+    if(m_vt && !isAltScreen()) {
+        // Keep libvterm's internal screen and cursor synchronized at (0, 0)
+        // so subsequent remote output starts at the top row instead of jumping back.
+        static const char kResetSeq[] = "\033[2J\033[H";
+        vterm_input_write(m_vt, kResetSeq, sizeof(kResetSeq) - 1);
+    }
+    m_flags |= UF_FullScreen;
+    flushContentChanged();
 }
 
 void QVteImpl::cleanAll()
 {
     m_cmdScreen->clearAll();
+    if(m_vt && !isAltScreen()) {
+        static const char kResetSeq[] = "\033[2J\033[H";
+        vterm_input_write(m_vt, kResetSeq, sizeof(kResetSeq) - 1);
+    }
+    m_cmdScreen->cleanHistory();
+    m_flags |= UF_FullScreen;
+    flushContentChanged();
 }
 
 bool QVteImpl::hasHistoryFile() const

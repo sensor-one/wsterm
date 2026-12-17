@@ -750,6 +750,19 @@ int main(int argc, char **argv)
               "normalizeUrl maps empty input to about:blank");
     }
 
+    // Clear screen / clear all resets both QKxScreen and libvterm cursor to top row (0, 0)
+    {
+        QKxTermItem clearTerm;
+        clearTerm.resize(800, 400);
+        clearTerm.parse("\033[2J\033[Hline1\r\nline2\r\nline3\r\nline4\r\nline5\r\nroot@box:~# ");
+        clearTerm.cleanAll();
+        clearTerm.parse("after_clear");
+        QString before, after;
+        check(clearTerm.currentCursorLineParts(&before, &after)
+                  && before == "after_clear" && after.isEmpty(),
+              "cleanAll resets libvterm cursor to top-left so subsequent output starts fresh at row 0");
+    }
+
     std::printf("test_audit_fixes: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

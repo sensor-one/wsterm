@@ -796,16 +796,22 @@ void QKxTermItem::stopHistoryFile()
 void QKxTermItem::cleanHistory()
 {
     m_vte->cleanHistory();
+    scrollToEnd();
+    update();
 }
 
 void QKxTermItem::cleanScreen()
 {
     m_vte->cleanScreen();
+    scrollToEnd();
+    update();
 }
 
 void QKxTermItem::cleanAll()
 {
     m_vte->cleanAll();
+    scrollToEnd();
+    update();
 }
 
 bool QKxTermItem::hasHistoryFile() const

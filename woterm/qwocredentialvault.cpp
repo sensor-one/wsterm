@@ -11,26 +11,40 @@
 
 #include "qwocredentialvault.h"
 #include "qwosetting.h"
+#include "qkxcipher.h"
 #include "qkxmessagebox.h"
 
 #include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
+#include <QLibrary>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QPointer>
 #include <QPushButton>
+#include <QRandomGenerator>
 #include <QTabWidget>
 #include <QToolButton>
 #include <QUuid>
 #include <QVBoxLayout>
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
+#include <wincrypt.h>
+#endif
 
 namespace {
 
@@ -38,6 +52,105 @@ static const char *kCredUsernamesKey    = "credentials/usernames";
 static const char *kCredDefaultUserKey  = "credentials/defaultUsername";
 static const char *kCredPasswordsKey    = "credentials/passwords";
 static const char *kCredCombosKey       = "credentials/combos";
+
+QByteArray deriveLocalVaultKey()
+{
+    QByteArray seed("fosterm-cred-vault-v1:");
+    seed.append(QWoSetting::uuid());
+    return QCryptographicHash::hash(seed, QCryptographicHash::Sha256);
+}
+
+QString protectVaultPayload(const QString &plainJson)
+{
+    if(plainJson.isEmpty()) {
+        return QString();
+    }
+    const QByteArray plain = plainJson.toUtf8();
+
+#ifdef Q_OS_WIN
+    QLibrary crypt32(QStringLiteral("crypt32"));
+    typedef BOOL (WINAPI *CryptProtectDataFn)(
+        DATA_BLOB*, LPCWSTR, DATA_BLOB*, PVOID, CRYPTPROTECT_PROMPTSTRUCT*, DWORD, DATA_BLOB*);
+    if(CryptProtectDataFn fn = reinterpret_cast<CryptProtectDataFn>(crypt32.resolve("CryptProtectData"))) {
+        DATA_BLOB inBlob;
+        inBlob.pbData = reinterpret_cast<BYTE*>(const_cast<char*>(plain.constData()));
+        inBlob.cbData = static_cast<DWORD>(plain.size());
+        DATA_BLOB outBlob;
+        outBlob.pbData = nullptr;
+        outBlob.cbData = 0;
+        if(fn(&inBlob, L"FOSTermCredentialVault", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &outBlob)
+           && outBlob.pbData != nullptr && outBlob.cbData > 0) {
+            const QByteArray enc(reinterpret_cast<const char*>(outBlob.pbData), static_cast<int>(outBlob.cbData));
+            ::LocalFree(outBlob.pbData);
+            return QStringLiteral("dpapi:") + QString::fromLatin1(enc.toBase64());
+        }
+    }
+#endif
+
+    // Cross-platform fallback: AES-256-CBC with random 16-byte IV + machine-local key
+    QByteArray iv(16, '\0');
+    for(int i = 0; i < 16; i += 4) {
+        const quint32 r = QRandomGenerator::global()->generate();
+        iv[i]     = static_cast<char>((r >> 24) & 0xFF);
+        iv[i + 1] = static_cast<char>((r >> 16) & 0xFF);
+        iv[i + 2] = static_cast<char>((r >> 8) & 0xFF);
+        iv[i + 3] = static_cast<char>(r & 0xFF);
+    }
+    const QByteArray padded = QKxCipher::pkcs7Padding(plain, 16);
+    QByteArray cipher;
+    if(QKxCipher::aesCbcEncrypt(padded, cipher, deriveLocalVaultKey(), iv, true) && !cipher.isEmpty()) {
+        return QStringLiteral("aescbc:") + QString::fromLatin1((iv + cipher).toBase64());
+    }
+    return plainJson;
+}
+
+QString unprotectVaultPayload(const QString &stored)
+{
+    if(stored.isEmpty()) {
+        return QString();
+    }
+    if(stored.startsWith(QStringLiteral("dpapi:"))) {
+#ifdef Q_OS_WIN
+        const QByteArray enc = QByteArray::fromBase64(stored.mid(6).toLatin1());
+        if(enc.isEmpty()) {
+            return QString();
+        }
+        QLibrary crypt32(QStringLiteral("crypt32"));
+        typedef BOOL (WINAPI *CryptUnprotectDataFn)(
+            DATA_BLOB*, LPWSTR*, DATA_BLOB*, PVOID, CRYPTPROTECT_PROMPTSTRUCT*, DWORD, DATA_BLOB*);
+        if(CryptUnprotectDataFn fn = reinterpret_cast<CryptUnprotectDataFn>(crypt32.resolve("CryptUnprotectData"))) {
+            DATA_BLOB inBlob;
+            inBlob.pbData = reinterpret_cast<BYTE*>(const_cast<char*>(enc.constData()));
+            inBlob.cbData = static_cast<DWORD>(enc.size());
+            DATA_BLOB outBlob;
+            outBlob.pbData = nullptr;
+            outBlob.cbData = 0;
+            if(fn(&inBlob, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &outBlob)
+               && outBlob.pbData != nullptr) {
+                const QByteArray plain(reinterpret_cast<const char*>(outBlob.pbData), static_cast<int>(outBlob.cbData));
+                ::LocalFree(outBlob.pbData);
+                return QString::fromUtf8(plain);
+            }
+        }
+#endif
+        return QString();
+    }
+    if(stored.startsWith(QStringLiteral("aescbc:"))) {
+        const QByteArray raw = QByteArray::fromBase64(stored.mid(7).toLatin1());
+        if(raw.size() <= 16) {
+            return QString();
+        }
+        const QByteArray iv = raw.left(16);
+        const QByteArray cipher = raw.mid(16);
+        QByteArray padded;
+        if(QKxCipher::aesCbcEncrypt(cipher, padded, deriveLocalVaultKey(), iv, false)) {
+            return QString::fromUtf8(QKxCipher::pkcs7UnPadding(padded));
+        }
+        return QString();
+    }
+    // Legacy plaintext JSON compatibility (auto-upgraded to encrypted on next save)
+    return stored;
+}
 
 inline QString trVault(const char *s)
 {
@@ -221,12 +334,14 @@ void QWoCredentialVault::removeUsername(const QString &username)
 
 QList<WoSavedPassword> QWoCredentialVault::savedPasswords()
 {
-    return WoCredentialVaultUtil::deserializePasswords(QWoSetting::value(kCredPasswordsKey).toString());
+    const QString json = unprotectVaultPayload(QWoSetting::value(kCredPasswordsKey).toString());
+    return WoCredentialVaultUtil::deserializePasswords(json);
 }
 
 void QWoCredentialVault::savePasswords(const QList<WoSavedPassword> &list)
 {
-    QWoSetting::setValue(kCredPasswordsKey, WoCredentialVaultUtil::serializePasswords(list));
+    const QString json = WoCredentialVaultUtil::serializePasswords(list);
+    QWoSetting::setValue(kCredPasswordsKey, protectVaultPayload(json));
 }
 
 void QWoCredentialVault::addSavedPassword(const QString &label, const QString &password, bool asDefault)
@@ -260,12 +375,14 @@ void QWoCredentialVault::setDefaultPasswordId(const QString &id)
 
 QList<WoSavedAccountCombo> QWoCredentialVault::savedCombos()
 {
-    return WoCredentialVaultUtil::deserializeCombos(QWoSetting::value(kCredCombosKey).toString());
+    const QString json = unprotectVaultPayload(QWoSetting::value(kCredCombosKey).toString());
+    return WoCredentialVaultUtil::deserializeCombos(json);
 }
 
 void QWoCredentialVault::saveCombos(const QList<WoSavedAccountCombo> &list)
 {
-    QWoSetting::setValue(kCredCombosKey, WoCredentialVaultUtil::serializeCombos(list));
+    const QString json = WoCredentialVaultUtil::serializeCombos(list);
+    QWoSetting::setValue(kCredCombosKey, protectVaultPayload(json));
 }
 
 void QWoCredentialVault::addSavedCombo(const QString &label, const QString &username, const QString &password, bool asDefault)
