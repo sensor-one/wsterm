@@ -382,12 +382,17 @@ int main(int argc, char **argv)
             got = visTerm.currentCursorLineParts(&b, &a);
             check(!tracker.onTerminalContentUpdated(b, a, got) && tracker.awaitingEcho,
                   "P1-1 chunked: partial chunk 'p' keeps awaitingEcho=true until 'u' also echoes");
+            check(tracker.commandForHistory(visTerm.currentCursorLineText()).isEmpty(),
+                  "Enter before final echo does not record 'git p'");
 
             // Second chunk 'u' echoes -> now live screen matches 'git pu'
             visTerm.parse("u");
             got = visTerm.currentCursorLineParts(&b, &a);
             check(tracker.onTerminalContentUpdated(b, a, got) && !tracker.awaitingEcho,
                   "P1-1 chunked: final chunk 'u' matches expected command and releases awaitingEcho");
+            check(tracker.commandForHistory(visTerm.currentCursorLineText()) == "git pu"
+                  && tracker.commandForHistory("u@host:~$  git pu").isEmpty(),
+                  "Confirmed history keeps the complete command and respects leading spaces");
 
             // Burst from empty prompt + Backspace: "git" then Backspace -> expected "gi"
             visTerm.parse("\033[2J\033[Hu@host:~$ ");
@@ -409,6 +414,21 @@ int main(int argc, char **argv)
             got = visTerm.currentCursorLineParts(&b, &a);
             check(tracker.onTerminalContentUpdated(b, a, got) && !tracker.awaitingEcho,
                   "P1-1 chunked: after backspace echo live line matches 'gi' and releases awaitingEcho");
+
+            tracker.reset();
+            const QString prompt = QStringLiteral("u@host:~$ ");
+            tracker.onLocalKey(prompt, {}, true, true, {});
+            check(!tracker.awaitingEcho, "Backspace at empty prompt needs no echo");
+            tracker.onLocalKey(prompt, {}, true, false, "g");
+            tracker.onLocalKey(prompt, {}, true, false, "i");
+            check(!tracker.onTerminalContentUpdated(prompt + "g", {}, true)
+                  && tracker.onTerminalContentUpdated(prompt + "gi", {}, true),
+                  "After empty backspace the next burst still requires exactly its own echo");
+            tracker.onLocalKey(prompt + "gi", {}, true, false, "t status");
+            check(tracker.commandForHistory(prompt + "gi").isEmpty()
+                  && tracker.onTerminalContentUpdated(prompt + "git status", {}, true)
+                  && tracker.commandForHistory(prompt + "git status") == "git status",
+                  "A Tab suffix must echo before Enter can capture the completed command");
         }
 
         // P1-2: Line-by-line locked broadcast excludes unready targets at start, evicts dropped targets,
@@ -420,6 +440,36 @@ int main(int argc, char **argv)
         };
         auto isReady = [](MockBroadcastTarget *t) { return t->ready; };
         auto getGen = [](MockBroadcastTarget *t) { return t->gen; };
+        {
+            WoCommandDispatch::SerialEndpointState endpoint;
+            MockBroadcastTarget serial;
+            auto refresh = [&](const QString &key) {
+                if(endpoint.update(true, key)) {
+                    ++serial.gen;
+                }
+            };
+            refresh("COM:COM7:123");
+            auto locked = WoCommandDispatch::filterReadyTargetsForLock(
+                QList<MockBroadcastTarget*>{&serial}, isReady, getGen);
+            auto sendLine = [&](const QString &line) {
+                WoCommandDispatch::dispatchLockedSequenceChunk(locked, isReady, getGen,
+                    [&](MockBroadcastTarget *t) { t->received.append(qMakePair(t->gen, line)); return true; },
+                    nullptr, nullptr);
+            };
+            sendLine("first");
+            refresh("COM:COM7:123");
+            refresh("COM:COM7:123");
+            sendLine("second");
+            check(serial.received.size() == 2 && locked.size() == 1,
+                  "Polling an unchanged serial endpoint keeps a sequence locked");
+            refresh("COM:COM7:456");
+            sendLine("third");
+            check(serial.received.size() == 2 && locked.isEmpty(),
+                  "Reopening the same port on a new device drops the remaining lines");
+            check(endpoint.update(true, "UDPServer:peer:1") && !endpoint.update(true, "UDPServer:peer:1")
+                  && endpoint.update(true, "UDPServer:peer:2") && endpoint.update(false, "UDPServer:none"),
+                  "Unchanged peer list selection is stable but socket replacement and disconnect are observed");
+        }
         {
             // Case 1: Target B is connecting at start, becomes ready before line 2 -> B must NOT receive [line2, line3]
             MockBroadcastTarget a, b;

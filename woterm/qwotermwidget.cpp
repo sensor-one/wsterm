@@ -973,10 +973,8 @@ void QWoTermWidget::captureCurrentCommandLine()
     if(st == ECS_Disconnected || st == ECS_Connecting) {
         return;
     }
-    const QString line = m_term->currentCursorLineText();
-    bool hasLeadingSpace = false;
-    const QString cmd = WoCommandHistoryUtil::extractTypedCommand(line, &hasLeadingSpace);
-    if(!hasLeadingSpace && !cmd.trimmed().isEmpty()) {
+    const QString cmd = m_acEchoTracker.commandForHistory(m_term->currentCursorLineText());
+    if(!cmd.trimmed().isEmpty()) {
         QWoCommandHistory::instance()->recordCommand(cmd, m_target);
     }
 }
@@ -1085,6 +1083,10 @@ bool QWoTermWidget::onAutoCompleteAccepted(const QString &command, bool execute)
     if(!payload.isEmpty()) {
         const QByteArray encoded = WoCommandDispatch::encodeForCodec(payload, currentTextCodec());
         if(!encoded.isEmpty()) {
+            if(!execute) {
+                // Tab inserts a suffix without submitting. Enter may follow before it echoes.
+                m_acEchoTracker.onLocalKey(beforeCursor, afterCursor, gotLine, false, payload);
+            }
             sendInput(encoded);
         }
     }
@@ -1133,16 +1135,16 @@ bool QWoTermWidget::eventFilter(QObject *obj, QEvent *ev)
                     }else{
                         // User did not explicitly pick a suggestion with Up/Down:
                         // never mutate the user's typed command on plain Enter.
-                        hideAutoCompletePopup();
                         captureCurrentCommandLine();
+                        hideAutoCompletePopup();
                     }
                 }
             }else if(key == Qt::Key_Return || key == Qt::Key_Enter
                      || key == Qt::Key_Tab || key == Qt::Key_Up || key == Qt::Key_Down) {
-                hideAutoCompletePopup();
                 if((key == Qt::Key_Return || key == Qt::Key_Enter) && mods == Qt::NoModifier) {
                     captureCurrentCommandLine();
                 }
+                hideAutoCompletePopup();
             }
             if(key == Qt::Key_Left || key == Qt::Key_Right || key == Qt::Key_Home
                || key == Qt::Key_End || key == Qt::Key_PageUp || key == Qt::Key_PageDown

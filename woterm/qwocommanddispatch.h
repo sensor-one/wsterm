@@ -252,6 +252,22 @@ inline TermT *resolveSinglePaneTarget(const TermPtrList &tabPanes,
     return nullptr;
 }
 
+// A poll or a rebuilt peer list must not invalidate a locked send sequence.
+struct SerialEndpointState {
+    bool connected = false;
+    QString key;
+
+    bool update(bool nextConnected, const QString &nextKey)
+    {
+        if(connected == nextConnected && key == nextKey) {
+            return false;
+        }
+        connected = nextConnected;
+        key = nextKey;
+        return true;
+    }
+};
+
 template <typename TermPtr>
 struct LockedTarget {
     TermPtr target;

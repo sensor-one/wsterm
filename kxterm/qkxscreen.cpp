@@ -237,9 +237,8 @@ void QKxScreen::resize(int row, int column)
     int p = 0;
     while(p < totalInput) {
         const TermTextSize lineType = allLines.at(p).t;
-        const qint64 origLogicalId = (allLines.at(p).logicalId > 0)
-            ? allLines.at(p).logicalId
-            : m_nextLogicalLineId++;
+        // Reflow must not turn a never-written blank row into a newly written line.
+        const qint64 origLogicalId = allLines.at(p).logicalId;
         int end = p;
         while(end + 1 < totalInput) {
             const TermLine &nextLine = allLines.at(end + 1);

@@ -270,11 +270,7 @@ void QWoSshTermWidget::onActivePathArrived(const QString &path)
     if(m_term) {
         QVector<qint64> ids;
         m_term->recentPrimaryLinesWithIds(12, &ids);
-        for(int i = 0; i + 1 < ids.size(); ++i) {
-            if(ids.at(i) > maxPrevId) {
-                maxPrevId = ids.at(i);
-            }
-        }
+        maxPrevId = SshPathResolver::lastCompletedLineId(ids);
     }
     m_pathTracker.setOscPath(clean, maxPrevId);
 }

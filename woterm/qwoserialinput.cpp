@@ -80,16 +80,16 @@ QWoSerialInput::QWoSerialInput(QWoTermWidget *term, QWidget *parent)
         ui->portUdpRemote->setValidator(new QIntValidator(0, 65535, this));
         ui->udpClientBox->setModel(new QStringListModel(this));
         QObject::connect(ui->udpClientBox, &QComboBox::currentTextChanged, this, [this](const QString&) {
-            syncTermConnectionState(true);
+            syncTermConnectionState();
         });
         QObject::connect(ui->hostUdpRemote, &QLineEdit::textChanged, this, [this](const QString&) {
             if(ui->comx->currentText() == QLatin1String("UDPClient")) {
-                syncTermConnectionState(true);
+                syncTermConnectionState();
             }
         });
         QObject::connect(ui->portUdpRemote, &QLineEdit::textChanged, this, [this](const QString&) {
             if(ui->comx->currentText() == QLatin1String("UDPClient")) {
-                syncTermConnectionState(true);
+                syncTermConnectionState();
             }
         });
     }
@@ -374,7 +374,8 @@ QString QWoSerialInput::currentEndpointKey(bool *outConnected) const
             if(outConnected) {
                 *outConnected = true;
             }
-            return QStringLiteral("UDPServer:%1").arg(peer);
+            return QStringLiteral("UDPServer:%1:%2").arg(peer)
+                .arg(reinterpret_cast<quintptr>(m_udpServer.data()));
         }
         return QStringLiteral("UDPServer:none");
     }
@@ -385,7 +386,8 @@ QString QWoSerialInput::currentEndpointKey(bool *outConnected) const
             if(outConnected) {
                 *outConnected = true;
             }
-            return QStringLiteral("UDPClient:%1:%2").arg(host, port);
+            return QStringLiteral("UDPClient:%1:%2:%3").arg(host, port)
+                .arg(reinterpret_cast<quintptr>(m_udpConnect.data()));
         }
         return QStringLiteral("UDPClient:none");
     }
@@ -401,7 +403,7 @@ QString QWoSerialInput::currentEndpointKey(bool *outConnected) const
     return QStringLiteral("COM:%1:closed").arg(portName.toUpper());
 }
 
-void QWoSerialInput::syncTermConnectionState(bool forceBump)
+void QWoSerialInput::syncTermConnectionState()
 {
     QWoSerialTermWidget *st = qobject_cast<QWoSerialTermWidget*>(m_term.data());
     if(st == nullptr) {
@@ -409,7 +411,7 @@ void QWoSerialInput::syncTermConnectionState(bool forceBump)
     }
     bool connected = false;
     const QString endpointKey = currentEndpointKey(&connected);
-    st->updateSerialConnectionState(connected, endpointKey, forceBump);
+    st->updateSerialConnectionState(connected, endpointKey);
 }
 
 bool QWoSerialInput::isConnected()
@@ -468,7 +470,7 @@ void QWoSerialInput::onSerialPortRefresh()
     ui->btnConnect->setToolTip(isMissingSelected
         ? tr("Serial port %1 is not currently detected. Waiting for device...").arg(m_pinnedMissingPort)
         : QString());
-    syncTermConnectionState(true);
+    syncTermConnectionState();
 }
 
 void QWoSerialInput::selectPort(const QString &portName)
@@ -529,7 +531,6 @@ void QWoSerialInput::onServerTcpCleanup()
     m_tcpClients.removeOne(sock);
 
     refleshTcpClients();
-    syncTermConnectionState(true);
 }
 
 void QWoSerialInput::onClientTcpReadyRead()
@@ -552,7 +553,7 @@ void QWoSerialInput::onClientTcpCleanup()
 
         ui->btnTcpConnect->setText(tr("Connect"));
     }
-    syncTermConnectionState(true);
+    syncTermConnectionState();
 }
 
 void QWoSerialInput::onClientTcpCurrentTextChanged(const QString &name)
@@ -566,7 +567,7 @@ void QWoSerialInput::onClientTcpCurrentTextChanged(const QString &name)
             break;
         }
     }
-    syncTermConnectionState(true);
+    syncTermConnectionState();
 }
 
 void QWoSerialInput::onServerUdpReadyRead()
@@ -618,6 +619,7 @@ void QWoSerialInput::onServerUdpCleanup()
     QStringList lsOld = model->stringList();
     QString txtSelected = ui->udpClientBox->currentText();
     if(lsOld != all) {
+        const QSignalBlocker blocker(ui->udpClientBox);
         model->setStringList(all);
         if(all.contains(txtSelected)) {
             ui->udpClientBox->setCurrentText(txtSelected);
@@ -657,7 +659,7 @@ void QWoSerialInput::onComxError()
     ui->comxTip->setVisible(!msg.isEmpty());
     ui->comxTip->setText(msg);
     if(m_serialPort->error() != QSerialPort::NoError && !m_serialPort->isOpen()) {
-        syncTermConnectionState(true);
+        syncTermConnectionState();
     }
 }
 
@@ -893,7 +895,7 @@ void QWoSerialInput::onSerialPortCurrentTextChanged(const QString &portName)
     ui->btnConnect->setToolTip(isMissingSelected
         ? tr("Serial port %1 is not currently detected. Waiting for device...").arg(m_pinnedMissingPort)
         : QString());
-    syncTermConnectionState(true);
+    syncTermConnectionState();
 }
 
 void QWoSerialInput::onPlainEditTextChanged()
@@ -1039,10 +1041,10 @@ bool QWoSerialInput::handleTcpListen(bool start)
             QKxMessageBox::information(this, tr("Listen errors"), tr("Failed to listen for errors") + ":" + szError);
             m_tcpServer->deleteLater();
             m_tcpServer = nullptr;
-            syncTermConnectionState(true);
+            syncTermConnectionState();
             return false;
         }
-        syncTermConnectionState(true);
+        syncTermConnectionState();
         return true;
     }else{
         if(m_tcpServer) {
@@ -1061,7 +1063,6 @@ bool QWoSerialInput::handleTcpListen(bool start)
             }
         }
         refleshTcpClients();
-        syncTermConnectionState(true);
     }
     return true;
 }
@@ -1098,12 +1099,12 @@ bool QWoSerialInput::handleTcpConnect(bool start)
         QObject::connect(m_tcpConnect, SIGNAL(readyRead()), this, SLOT(onClientTcpReadyRead()));
         QObject::connect(m_tcpConnect, SIGNAL(bytesWritten(qint64)), this, SLOT(onDeviceBytesWritten(qint64)));
         QObject::connect(m_tcpConnect, &QTcpSocket::connected, this, [this]() {
-            syncTermConnectionState(true);
+            syncTermConnectionState();
         });
         QObject::connect(m_tcpConnect, SIGNAL(disconnected()), this, SLOT(onClientTcpCleanup()));
         QObject::connect(m_tcpConnect, SIGNAL(error(QAbstractSocket::SocketError)), this, SLOT(onClientTcpCleanup()));
         m_tcpConnect->connectToHost(host, quint16(iport));
-        syncTermConnectionState(true);
+        syncTermConnectionState();
         return true;
     }else{
         if(m_tcpConnect) {
@@ -1111,7 +1112,7 @@ bool QWoSerialInput::handleTcpConnect(bool start)
             m_tcpConnect->deleteLater();
             m_tcpConnect = nullptr;
         }
-        syncTermConnectionState(true);
+        syncTermConnectionState();
     }
     return true;
 }
@@ -1127,16 +1128,14 @@ void QWoSerialInput::refleshTcpClients()
     }
     QString txtSelected = ui->tcpClientBox->currentText();
     QStringListModel *model = qobject_cast<QStringListModel*>(ui->tcpClientBox->model());
-    QStringList lsOld = model->stringList();
-    model->setStringList(clients);
-    if(clients.contains(txtSelected)) {
-        ui->tcpClientBox->setCurrentText(txtSelected);
-    }else if(!clients.isEmpty()){
-        ui->tcpClientBox->setCurrentIndex(0);
-    }else{
-        m_tcpClient = nullptr;
+    if(model->stringList() != clients) {
+        const QSignalBlocker blocker(ui->tcpClientBox);
+        model->setStringList(clients);
+        const int index = clients.indexOf(txtSelected);
+        ui->tcpClientBox->setCurrentIndex(index >= 0 ? index : (clients.isEmpty() ? -1 : 0));
     }
-    syncTermConnectionState();
+    // Re-resolve the socket even when a replacement has the same displayed name.
+    onClientTcpCurrentTextChanged(ui->tcpClientBox->currentText());
 }
 
 bool QWoSerialInput::handleUdpListen(bool start)
@@ -1181,10 +1180,10 @@ bool QWoSerialInput::handleUdpListen(bool start)
             QKxMessageBox::information(this, tr("Listen errors"), tr("Failed to listen for errors") + ":" + szError);
             m_udpServer->deleteLater();
             m_udpServer = nullptr;
-            syncTermConnectionState(true);
+            syncTermConnectionState();
             return false;
         }
-        syncTermConnectionState(true);
+        syncTermConnectionState();
         return true;
     }else{
         if(m_udpServer) {
@@ -1198,7 +1197,7 @@ bool QWoSerialInput::handleUdpListen(bool start)
             m_udpTimer = nullptr;
         }
         ui->udpClientBox->clear();
-        syncTermConnectionState(true);
+        syncTermConnectionState();
     }
     return true;
 }
@@ -1235,7 +1234,7 @@ bool QWoSerialInput::handleUdpConnect(bool start)
         QObject::connect(m_udpConnect, SIGNAL(readyRead()), this, SLOT(onClientUdpReadyRead()));
         QObject::connect(m_udpConnect, SIGNAL(bytesWritten(qint64)), this, SLOT(onDeviceBytesWritten(qint64)));
         m_udpConnect->bind(QHostAddress(QHostAddress::Any), 0);
-        syncTermConnectionState(true);
+        syncTermConnectionState();
 
         return true;
     }else{
@@ -1244,7 +1243,7 @@ bool QWoSerialInput::handleUdpConnect(bool start)
             m_udpConnect->deleteLater();
             m_udpConnect = nullptr;
         }
-        syncTermConnectionState(true);
+        syncTermConnectionState();
     }
     return true;
 }
@@ -1316,11 +1315,11 @@ bool QWoSerialInput::handleComxConnect(bool start)
         if(!m_serialPort->open(QIODevice::ReadWrite)) {
             m_serialPort->deleteLater();
             m_serialPort = nullptr;
-            syncTermConnectionState(true);
+            syncTermConnectionState();
             QKxMessageBox::warning(this, tr("Error"), tr("Failed to open device."));
             return false;
         }
-        syncTermConnectionState(true);
+        syncTermConnectionState();
         return true;
     }else{
         if(m_serialPort) {
@@ -1328,7 +1327,7 @@ bool QWoSerialInput::handleComxConnect(bool start)
             m_serialPort->deleteLater();
             m_serialPort = nullptr;
         }
-        syncTermConnectionState(true);
+        syncTermConnectionState();
     }
     return true;
 }

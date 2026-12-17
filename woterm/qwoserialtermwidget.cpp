@@ -40,7 +40,6 @@
 
 QWoSerialTermWidget::QWoSerialTermWidget(const QString &target, QWidget *parent)
     : QWoTermWidget(target, 0, ETTSerialPort, parent)
-    , m_connState(ECS_Disconnected)
 {
     m_term->showTermName(false);
 
@@ -59,16 +58,17 @@ QWoSerialTermWidget::~QWoSerialTermWidget()
 
 QWoTermWidget::EConnectionState QWoSerialTermWidget::connectionState() const
 {
-    return m_connState;
+    return m_endpoint.connected ? ECS_Connected : ECS_Disconnected;
 }
 
-void QWoSerialTermWidget::updateSerialConnectionState(bool connected, const QString &endpointKey, bool forceBump)
+void QWoSerialTermWidget::updateSerialConnectionState(bool connected, const QString &endpointKey)
 {
-    const EConnectionState nextState = connected ? ECS_Connected : ECS_Disconnected;
-    if(nextState != m_connState || endpointKey != m_activeEndpointKey || forceBump) {
-        m_connState = nextState;
-        m_activeEndpointKey = endpointKey;
-        bumpConnectionGeneration();
+    const bool wasConnected = m_endpoint.connected;
+    if(m_endpoint.update(connected, endpointKey)) {
+        // notifyConnectionStateChanged already advances the generation on state changes.
+        if(wasConnected && connected) {
+            bumpConnectionGeneration();
+        }
         notifyConnectionStateChanged();
     }
 }

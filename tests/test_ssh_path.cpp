@@ -251,6 +251,56 @@ int main(int argc, char **argv)
                   "P2-1 reflow: expanding width back to 900 does not replay cd app");
         }
 
+        {
+            QKxTermItem term;
+            term.updateTermSize(16, 90);
+            term.parse("\033[2J\033[Hhello\r\n\r\n[root@r app]# cd app\r\n[root@r app]# ");
+            SshPathResolver::PathTrackerState tracker;
+            tracker.currentPath = "/srv/app";
+            QVector<qint64> ids;
+            auto probe = [&]() {
+                const QStringList lines = term.recentPrimaryLinesWithIds(12, &ids);
+                return SshPathResolver::resolvePathWithTracker(tracker, lines, ids);
+            };
+            check(probe() == "/srv/app/app" && ids.size() == 4 && ids.at(1) == 0,
+                  "An unwritten row above cd app starts with no ID");
+            const QVector<qint64> original = ids;
+            for(int cols : {38, 26, 90}) {
+                term.updateTermSize(16, cols);
+                check(probe() == "/srv/app/app" && ids == original && probe() == "/srv/app/app",
+                      "Blank rows preserve identity and repeated reflow probes do not replay cd");
+            }
+            term.parse("\033[2;1Hredrawn\033[4;1H[root@r app]# ");
+            check(probe() == "/srv/app/app" && ids.at(1) > ids.last() && probe() == "/srv/app/app",
+                  "A newly drawn row above the cursor cannot reset the consumed range");
+            term.parse("cd app\r\n[root@r app]# ");
+            check(probe() == "/srv/app/app/app" && probe() == "/srv/app/app/app",
+                  "A redraw above the current prompt does not consume its future command");
+        }
+
+        {
+            SshPathResolver::PathTrackerState tracker;
+            tracker.currentPath = "/srv/app";
+            check(SshPathResolver::resolvePathWithTracker(tracker,
+                      {"[root@r app]# cd /backup/app", "[root@r app]# "}, {1, 2}) == "/backup/app",
+                  "Change to another directory with the same basename");
+            check(SshPathResolver::resolvePathWithTracker(tracker,
+                      {"[root@r app]# cd -", "/srv/app", "[root@r app]# "}, {2, 3, 4}) == "/srv/app"
+                  && tracker.prevPath == "/backup/app",
+                  "cd - accepts the printed previous path with identical basenames");
+            check(SshPathResolver::resolvePathWithTracker(tracker,
+                      {"[root@r app]# cd -", "/other/app", "[root@r app]# "}, {4, 5, 6}) == "/srv/app",
+                  "Unexpected output cannot confirm a same-basename cd -");
+            check(SshPathResolver::resolvePathWithTracker(tracker,
+                      {"[root@r app]# cd -", "/backup/app", "bash: cd: Permission denied", "[root@r app]# "},
+                      {6, 7, 8, 9}) == "/srv/app" && tracker.prevPath == "/backup/app",
+                  "An explicit failure overrides a matching printed path");
+            check(SshPathResolver::resolvePathWithTracker(tracker,
+                      {"[root@r app]# cd -", "/backup/app", "[root@r app]# "}, {9, 10, 11}) == "/backup/app"
+                  && tracker.prevPath == "/srv/app",
+                  "The second successful cd - toggles back after failed attempts");
+        }
+
         // P2-2: Cross-probe `cd -` must preserve previous working directory even when earlier
         // lines were skipped by the logical-line anchor.
         {

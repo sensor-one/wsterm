@@ -14,6 +14,7 @@
 
 #include "qwoshowerwidget.h"
 #include "qwotermwidget.h"
+#include "qwocommanddispatch.h"
 #include <QPointer>
 
 class QSplitter;
@@ -31,7 +32,7 @@ public:
     explicit QWoSerialTermWidget(const QString& target, QWidget* parent=nullptr);
     ~QWoSerialTermWidget();
     virtual EConnectionState connectionState() const override;
-    void updateSerialConnectionState(bool connected, const QString &endpointKey, bool forceBump = false);
+    void updateSerialConnectionState(bool connected, const QString &endpointKey);
 protected:
     virtual void contextMenuEvent(QContextMenuEvent *ev);
     virtual QList<QString> collectUnsafeCloseMessage();
@@ -57,8 +58,7 @@ private:
 private:
     QPointer<QMenu> m_menu;    
     QPointer<QWoModem> m_modem;
-    EConnectionState m_connState;
-    QString m_activeEndpointKey;
+    WoCommandDispatch::SerialEndpointState m_endpoint;
 };
 
 #endif

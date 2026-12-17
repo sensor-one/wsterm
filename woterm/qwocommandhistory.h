@@ -254,6 +254,17 @@ struct AutoCompleteEchoTracker {
         expectedCommand.clear();
     }
 
+    QString commandForHistory(const QString &line) const
+    {
+        // Enter can arrive before the last chunk of remote echo. Never learn a partial command.
+        if(awaitingEcho) {
+            return QString();
+        }
+        bool hasLeadingSpace = false;
+        const QString cmd = extractTypedCommand(line, &hasLeadingSpace);
+        return hasLeadingSpace ? QString() : cmd;
+    }
+
     void onLocalKey(const QString &liveBeforeCursor,
                     const QString &liveAfterCursor,
                     bool gotLine,
@@ -275,10 +286,11 @@ struct AutoCompleteEchoTracker {
         }
         if(expectedValid) {
             if(isBackspace) {
+                // Backspace at an empty prompt is a no-op and may produce no echo.
                 if(!expectedCommand.isEmpty()) {
                     expectedCommand.chop(1);
-                }else{
-                    expectedValid = false;
+                }else if(!awaitingEcho) {
+                    return;
                 }
             }else if(!printableText.isEmpty()) {
                 expectedCommand.append(printableText);

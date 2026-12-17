@@ -503,6 +503,19 @@ inline bool isCdFailureLine(const QString &line)
 
 } // namespace Detail
 
+// The cursor line can still become the next command. A redraw above it may have
+// a newer ID, so never advance the consumed range past the live prompt.
+inline qint64 lastCompletedLineId(const QVector<qint64> &ids)
+{
+    qint64 last = -1;
+    for(int i = 0; i + 1 < ids.size(); ++i) {
+        if(ids.at(i) > 0 && (ids.last() <= 0 || ids.at(i) < ids.last())) {
+            last = qMax(last, ids.at(i));
+        }
+    }
+    return last;
+}
+
 // Per-session path tracking state so repeated probes remain idempotent across terminal reflows
 // while preserving previous working directory for `cd -` even after earlier lines are skipped.
 struct PathTrackerState {
@@ -559,26 +572,14 @@ inline QString resolvePathFromScreenLinesWithAnchors(const QString &cachedOscPat
     }
 
     const bool hasAnchors = (inOutLastProcessedLineId != nullptr && lineIds.size() == recentLines.size());
-    qint64 skipUpTo = -1;
-    if(hasAnchors) {
-        const qint64 curLineId = lineIds.last();
-        if(curLineId > 0 && curLineId < *inOutLastProcessedLineId) {
-            // Terminal screen was recreated/reset; reset anchor
-            *inOutLastProcessedLineId = -1;
-        }
-        skipUpTo = *inOutLastProcessedLineId;
-    }
+    // IDs are allocated for the screen lifetime. Only a session reset clears the anchor.
+    const qint64 skipUpTo = hasAnchors ? *inOutLastProcessedLineId : -1;
 
     auto markPreviousLinesConsumed = [&]() {
         if(!hasAnchors) {
             return;
         }
-        for(int i = 0; i + 1 < recentLines.size(); ++i) {
-            const qint64 lid = lineIds.at(i);
-            if(lid > 0 && lid > *inOutLastProcessedLineId) {
-                *inOutLastProcessedLineId = lid;
-            }
-        }
+        *inOutLastProcessedLineId = qMax(*inOutLastProcessedLineId, lastCompletedLineId(lineIds));
     };
 
     QString tracked = cached.isEmpty() ? QStringLiteral("~") : cached;
@@ -613,7 +614,8 @@ inline QString resolvePathFromScreenLinesWithAnchors(const QString &cachedOscPat
 
     bool pendingCd = false;
     bool pendingCdFailed = false;
-    bool pendingCdSawOutput = false;
+    bool pendingCdIsDash = false;
+    bool pendingCdSawUnexpectedOutput = false;
     QString pendingCdTarget;
     QString pendingCdPreTracked;
 
@@ -623,7 +625,7 @@ inline QString resolvePathFromScreenLinesWithAnchors(const QString &cachedOscPat
         }
         const bool sameBaseAsBefore = pathMatchesBasename(pendingCdPreTracked, promptBase);
         const bool targetMatchesPrompt = pathMatchesBasename(pendingCdTarget, promptBase);
-        if(!pendingCdFailed && targetMatchesPrompt && !(sameBaseAsBefore && pendingCdSawOutput)) {
+        if(!pendingCdFailed && targetMatchesPrompt && !(sameBaseAsBefore && pendingCdSawUnexpectedOutput)) {
             if(tracked != pendingCdTarget) {
                 prevTracked = tracked;
             }
@@ -632,7 +634,7 @@ inline QString resolvePathFromScreenLinesWithAnchors(const QString &cachedOscPat
         }
         pendingCd = false;
         pendingCdFailed = false;
-        pendingCdSawOutput = false;
+        pendingCdSawUnexpectedOutput = false;
         pendingCdTarget.clear();
         pendingCdPreTracked.clear();
     };
@@ -648,7 +650,7 @@ inline QString resolvePathFromScreenLinesWithAnchors(const QString &cachedOscPat
         if(!linePath.isEmpty()) {
             pendingCd = false;
             pendingCdFailed = false;
-            pendingCdSawOutput = false;
+            pendingCdSawUnexpectedOutput = false;
             pendingCdTarget.clear();
             pendingCdPreTracked.clear();
             if(tracked != linePath) {
@@ -660,8 +662,9 @@ inline QString resolvePathFromScreenLinesWithAnchors(const QString &cachedOscPat
         }else if(pendingCd) {
             if(Detail::isCdFailureLine(ln)) {
                 pendingCdFailed = true;
-            }else if(!ln.trimmed().isEmpty()) {
-                pendingCdSawOutput = true;
+            }else if(!ln.trimmed().isEmpty() && !(pendingCdIsDash && ln.trimmed() == pendingCdTarget)) {
+                // A successful "cd -" prints OLDPWD, even when both directories have the same basename.
+                pendingCdSawUnexpectedOutput = true;
             }
             continue;
         }
@@ -679,7 +682,8 @@ inline QString resolvePathFromScreenLinesWithAnchors(const QString &cachedOscPat
             if(!nextPath.isEmpty()) {
                 pendingCd = true;
                 pendingCdFailed = false;
-                pendingCdSawOutput = false;
+                pendingCdIsDash = (cdTarget == QStringLiteral("-"));
+                pendingCdSawUnexpectedOutput = false;
                 pendingCdTarget = nextPath;
                 pendingCdPreTracked = tracked;
             }

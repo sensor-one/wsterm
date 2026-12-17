@@ -100,7 +100,7 @@ private:
 
     QString socketName(const QAbstractSocket* socket) const;
     QString currentEndpointKey(bool *outConnected) const;
-    void syncTermConnectionState(bool forceBump = false);
+    void syncTermConnectionState();
 
     void handleDataRecv(const QString& who, const QByteArray& buf);    
     void handleDataSend(const QString& who, const QByteArray& buf);
