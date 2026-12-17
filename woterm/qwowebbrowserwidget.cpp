@@ -26,6 +26,8 @@
 #include <QHBoxLayout>
 #include <QHideEvent>
 #include <QIcon>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLibrary>
 #include <QLineEdit>
@@ -185,6 +187,19 @@ private:
     Fn m_fn;
 };
 
+class WebMessageHandler : public Wv2HandlerBase<ICoreWebView2WebMessageReceivedEventHandler>
+{
+public:
+    using Fn = std::function<HRESULT(ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*)>;
+    explicit WebMessageHandler(Fn fn) : m_fn(std::move(fn)) {}
+    HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2 *sender, ICoreWebView2WebMessageReceivedEventArgs *args) override
+    {
+        return m_fn ? m_fn(sender, args) : S_OK;
+    }
+private:
+    Fn m_fn;
+};
+
 class CertErrorHandler : public Wv2HandlerBase<ICoreWebView2ServerCertificateErrorDetectedEventHandler>
 {
 public:
@@ -283,12 +298,14 @@ struct QWoWebBrowserWidget::WebView2State
     EventRegistrationToken tokTitleChanged = {};
     EventRegistrationToken tokNewWindow = {};
     EventRegistrationToken tokCertErr = {};
+    EventRegistrationToken tokWebMsg = {};
     bool hasNavStart = false;
     bool hasNavDone = false;
     bool hasSrcChanged = false;
     bool hasTitleChanged = false;
     bool hasNewWindow = false;
     bool hasCertErr = false;
+    bool hasWebMsg = false;
 
     void releaseAll()
     {
@@ -325,6 +342,10 @@ struct QWoWebBrowserWidget::WebView2State
             if(hasNewWindow) {
                 webview->remove_NewWindowRequested(tokNewWindow);
                 hasNewWindow = false;
+            }
+            if(hasWebMsg) {
+                webview->remove_WebMessageReceived(tokWebMsg);
+                hasWebMsg = false;
             }
             webview->Release();
             webview = nullptr;
@@ -529,6 +550,8 @@ void QWoWebBrowserWidget::initWebView()
         return;
     }
     m_initStarted = true;
+    m_initialLoadDone = false;
+    m_lastDocumentTitle.clear();
 
 #if defined(Q_OS_WIN) && defined(HAVE_WEBVIEW2_SDK)
     WebView2LoaderApi &api = WebView2LoaderApi::instance();
@@ -715,9 +738,17 @@ void QWoWebBrowserWidget::initWebView()
             }
             navStartH->Release();
 
-            auto *navDoneH = new NavCompletedHandler([self](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*) -> HRESULT {
+            auto *navDoneH = new NavCompletedHandler([self](ICoreWebView2 *sender, ICoreWebView2NavigationCompletedEventArgs*) -> HRESULT {
                 if(!self.isNull()) {
                     self->m_isLoading = false;
+                    self->m_initialLoadDone = true;
+                    if(self->m_lastDocumentTitle.isEmpty() && sender != nullptr) {
+                        LPWSTR title = nullptr;
+                        if(SUCCEEDED(sender->get_DocumentTitle(&title)) && title != nullptr) {
+                            self->m_lastDocumentTitle = QString::fromWCharArray(title).trimmed();
+                            ::CoTaskMemFree(title);
+                        }
+                    }
                     if(self->m_btnReload) {
                         self->m_btnReload->setText(QString::fromUtf8("\xE2\x86\xBB"));
                         self->m_btnReload->setToolTip(tr("Reload"));
@@ -758,6 +789,11 @@ void QWoWebBrowserWidget::initWebView()
                         const QString t = QString::fromWCharArray(title).trimmed();
                         ::CoTaskMemFree(title);
                         if(!t.isEmpty()) {
+                            if(self->m_initialLoadDone && !self->m_lastDocumentTitle.isEmpty()
+                               && t != self->m_lastDocumentTitle) {
+                                emit self->pageActivityDetected(self.data());
+                            }
+                            self->m_lastDocumentTitle = t;
                             emit self->tabTitleChanged(self.data(), t.left(32));
                         }
                     }
@@ -787,6 +823,56 @@ void QWoWebBrowserWidget::initWebView()
                 self->m_wv->hasNewWindow = true;
             }
             newWinH->Release();
+
+            auto *webMsgH = new WebMessageHandler([self](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs *args) -> HRESULT {
+                if(!self.isNull() && args != nullptr) {
+                    LPWSTR rawJson = nullptr;
+                    if(SUCCEEDED(args->get_WebMessageAsJson(&rawJson)) && rawJson != nullptr) {
+                        const QString jsonStr = QString::fromWCharArray(rawJson);
+                        ::CoTaskMemFree(rawJson);
+                        const QJsonDocument doc = QJsonDocument::fromJson(jsonStr.toUtf8());
+                        if(doc.isObject()) {
+                            const QJsonObject obj = doc.object();
+                            if(obj.value(QStringLiteral("type")).toString() == QLatin1String("fosterm-notification")) {
+                                const QString nTitle = obj.value(QStringLiteral("title")).toString().trimmed().left(120);
+                                const QString nBody = obj.value(QStringLiteral("body")).toString().trimmed().left(240);
+                                emit self->webNotificationRequested(self.data(), nTitle, nBody);
+                            }
+                        }
+                    }
+                }
+                return S_OK;
+            });
+            if(SUCCEEDED(wv->add_WebMessageReceived(webMsgH, &self->m_wv->tokWebMsg))) {
+                self->m_wv->hasWebMsg = true;
+            }
+            webMsgH->Release();
+
+            static const wchar_t kNotifHookScript[] =
+                L"(function(){"
+                L"if(window.__fostermNotifHooked)return;"
+                L"window.__fostermNotifHooked=true;"
+                L"function postNotif(title,body){"
+                L"try{if(window.chrome&&window.chrome.webview){"
+                L"window.chrome.webview.postMessage({type:'fosterm-notification',title:String(title||''),body:String(body||'')});"
+                L"}}catch(e){}}"
+                L"function FostermNotification(title,options){"
+                L"options=options||{};"
+                L"this.title=String(title||'');"
+                L"this.body=options.body?String(options.body):'';"
+                L"this.tag=options.tag?String(options.tag):'';"
+                L"this.onclick=null;this.onclose=null;this.onerror=null;this.onshow=null;"
+                L"postNotif(this.title,this.body);}"
+                L"FostermNotification.permission='granted';"
+                L"FostermNotification.requestPermission=function(cb){"
+                L"if(typeof cb==='function'){try{cb('granted');}catch(e){}}"
+                L"return Promise.resolve('granted');};"
+                L"FostermNotification.prototype.close=function(){};"
+                L"FostermNotification.prototype.addEventListener=function(){};"
+                L"FostermNotification.prototype.removeEventListener=function(){};"
+                L"try{window.Notification=FostermNotification;}catch(e){}"
+                L"})();";
+            wv->AddScriptToExecuteOnDocumentCreated(kNotifHookScript, nullptr);
 
             self->m_ready = true;
             self->m_btnIgnoreCert->setEnabled(!self->m_allowedCert.sha256.isEmpty());
@@ -835,6 +921,8 @@ void QWoWebBrowserWidget::navigate(const QString &url)
     const QString norm = WoWebBrowserUtil::normalizeUrl(url);
     m_currentUrl = norm;
     m_pendingUrl = norm;
+    m_initialLoadDone = false;
+    m_lastDocumentTitle.clear();
     if(m_editUrl) {
         m_editUrl->setText(norm);
     }

@@ -231,6 +231,9 @@ private:
     void initToolBar();
     void initStatusBar();
     void initTabShortcuts();
+    QDockWidget *activeSftpDock() const;
+    void applyDockStateForCurrentTab();
+    void recordManualDockVisibility(QDockWidget *dock, bool vis);
     void dispatchCommandInput(const QString& text, const QByteArray& rawBytes, bool isRawBytes, int targetMode, int *outSentCount);
     QList<QPointer<QWoTermWidget>> collectCommandInputTargets(int targetMode, bool *outAmbiguous);
     void applyCustomShortcuts();
@@ -289,8 +292,19 @@ private:
     QPointer<QMenu> m_newTabMenu;
     QPointer<QWoSessionList> m_sessions;
     QPointer<QDockWidget> m_sessionDock;
+    struct TabDockState {
+        bool hasLeft = false;
+        bool leftVisible = true;
+        bool hasRight = false;
+        bool rightVisible = false;
+    };
     QPointer<QWoSftpSidePanel> m_sftpPanel;
     QPointer<QDockWidget> m_sftpDock;
+    QHash<QWoShowerWidget*, TabDockState> m_tabDockStates;
+    bool m_defaultLeftDockVisible = true;
+    bool m_defaultRightDockVisible = false;
+    bool m_defaultSftpDockVisible = false;
+    bool m_applyingTabDockState = false;
     QPointer<QWoSideDockContainer> m_leftSideContainer;
     QPointer<QWoSideDockContainer> m_rightSideContainer;
     QPointer<QScrollArea> m_quickConnectSideHost;

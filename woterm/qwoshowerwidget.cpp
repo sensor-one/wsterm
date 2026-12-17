@@ -45,7 +45,14 @@ bool QWoShowerWidget::handleCustomProperties()
         QObject::connect(&dlg, SIGNAL(readyToConnect(QString,int)), QWoMainWindow::instance(), SLOT(onSessionReadyToConnect(QString,int)));
         dlg.setHostInfo(hi, true);
         int ret = dlg.exec();
-        return ret == QWoSessionProperty::Save || ret == QWoSessionProperty::Connect;
+        if(ret == QWoSessionProperty::Save || ret == QWoSessionProperty::Connect) {
+            const QString savedName = dlg.lastSaveName();
+            if(!savedName.isEmpty()) {
+                m_target = savedName;
+            }
+            return true;
+        }
+        return false;
     }
     if(!QWoSshConf::instance()->exists(m_target)){
         QKxMessageBox::warning(this, tr("Error"), tr("can't find the session, maybe it had been delete ago"));
@@ -55,7 +62,14 @@ bool QWoShowerWidget::handleCustomProperties()
     QObject::connect(&dlg, SIGNAL(readyToConnect(QString,int)), QWoMainWindow::instance(), SLOT(onSessionReadyToConnect(QString,int)));
     dlg.setSession(m_target);
     int ret = dlg.exec();
-    return ret == QWoSessionProperty::Save;
+    if(ret == QWoSessionProperty::Save) {
+        const QString savedName = dlg.lastSaveName();
+        if(!savedName.isEmpty()) {
+            m_target = savedName;
+        }
+        return true;
+    }
+    return false;
 }
 
 bool QWoShowerWidget::isRemoteSession() {

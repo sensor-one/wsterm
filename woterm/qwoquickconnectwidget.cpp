@@ -11,6 +11,9 @@
 
 #include "qwoquickconnectwidget.h"
 #include "qwocredentialvault.h"
+#ifdef FOSTERM_ENABLE_WEBVIEW2
+#include "qwowebbrowserwidget.h"
+#endif
 #include "qwosshconf.h"
 #include "qwosetting.h"
 #include "qwohostlistmodel.h"
@@ -41,6 +44,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QScrollArea>
+#include <QUrl>
 
 QWoQuickConnectWidget::QWoQuickConnectWidget(bool compactMode, QWidget *parent)
     : QWidget(parent)
@@ -139,11 +143,15 @@ void QWoQuickConnectWidget::buildUi()
             { EOT_MSTSC,      "RDP",    "../private/skins/black/mstsc2.png" },
             { EOT_VNC,        "VNC",    "../private/skins/black/vnc2.png" },
             { EOT_SERIALPORT, "Serial", "../private/skins/black/serialport.png" },
-            { EOT_PTY,        "Local",  "../private/skins/black/console.png" }
+            { EOT_PTY,        "Local",  "../private/skins/black/console.png" },
+#ifdef FOSTERM_ENABLE_WEBVIEW2
+            { EOT_WEB,        "Web",    "../private/skins/black/link.png" }
+#endif
         };
 
-        int cols = 4;
-        for(int i = 0; i < 8; ++i) {
+        const int protoCount = static_cast<int>(sizeof(defs) / sizeof(defs[0]));
+        const int cols = (protoCount == 9) ? 3 : 4;
+        for(int i = 0; i < protoCount; ++i) {
             QToolButton *btn = new QToolButton(this);
             btn->setObjectName("quickProtoBtn");
             btn->setCheckable(true);
@@ -396,6 +404,34 @@ void QWoQuickConnectWidget::buildUi()
         m_paramStack->addWidget(localPage);
     }
 
+    // Page 3: Web Browser URL
+    {
+        QWidget *webPage = new QWidget(m_paramStack);
+        QVBoxLayout *webLayout = new QVBoxLayout(webPage);
+        webLayout->setContentsMargins(0, 2, 0, 2);
+        webLayout->setSpacing(6);
+
+        QHBoxLayout *urlRow = new QHBoxLayout();
+        urlRow->setSpacing(6);
+        QLabel *lblUrl = new QLabel(tr("URL:"), webPage);
+        lblUrl->setMinimumWidth(68);
+        m_editWebUrl = new QLineEdit(webPage);
+        m_editWebUrl->setClearButtonEnabled(true);
+        m_editWebUrl->setPlaceholderText(tr("https://192.168.1.1:8443 or http://..."));
+        urlRow->addWidget(lblUrl);
+        urlRow->addWidget(m_editWebUrl, 1);
+        webLayout->addLayout(urlRow);
+
+        QLabel *lblWebDesc = new QLabel(
+            tr("Open a web page inside a FOSTerm browser tab (supports intranet HTTP/HTTPS URLs)."), webPage);
+        lblWebDesc->setWordWrap(true);
+        webLayout->addWidget(lblWebDesc);
+        webLayout->addStretch(1);
+
+        QObject::connect(m_editWebUrl, SIGNAL(returnPressed()), this, SLOT(onConnectClicked()));
+        m_paramStack->addWidget(webPage);
+    }
+
     // Save Session option section (aligned with WindTerm's Quick Connect save option)
     {
         m_saveSection = new QWidget(this);
@@ -574,6 +610,12 @@ void QWoQuickConnectWidget::populateFromHistoryEntry(const QVariantMap &entry)
         }
         return;
     }
+    if(openType == EOT_WEB) {
+        if(m_editWebUrl) {
+            m_editWebUrl->setText(entry.value("host").toString());
+        }
+        return;
+    }
     if(m_editPassword) {
         m_editPassword->clear();
     }
@@ -628,6 +670,8 @@ void QWoQuickConnectWidget::refreshHistory()
                 label = QString("[%1] %2").arg(proto, entry.value("serialPort").toString());
             }else if(openType == EOT_PTY) {
                 label = QString("[%1] Local Shell").arg(proto);
+            }else if(openType == EOT_WEB) {
+                label = QString("[%1] %2").arg(proto, host);
             }else if(!user.isEmpty()) {
                 label = QString("[%1] %2@%3:%4").arg(proto, user, host).arg(port);
             }else{
@@ -753,6 +797,12 @@ void QWoQuickConnectWidget::focusPrimaryInput()
 {
     if(m_currentOpenType == EOT_PTY || m_currentOpenType == EOT_SERIALPORT) {
         m_btnConnect->setFocus();
+    }else if(m_currentOpenType == EOT_WEB) {
+        if(m_editWebUrl && m_editWebUrl->text().trimmed().isEmpty()) {
+            m_editWebUrl->setFocus();
+        }else{
+            m_btnConnect->setFocus();
+        }
     }else if(m_editHost->text().isEmpty()) {
         m_editHost->setFocus();
     }else if(m_rowUser->isVisible() && m_editUser->text().isEmpty()) {
@@ -812,6 +862,14 @@ bool QWoQuickConnectWidget::parseQuickUri(const QString &raw, HostInfo &outInfo,
             outInfo.host = text.toUpper();
             return true;
         }
+    }
+
+    if(lower.startsWith("http://") || lower.startsWith("https://")) {
+        outOpenType = EOT_WEB;
+        outInfo.type = WebBrowser;
+        outInfo.host = text;
+        outInfo.port = lower.startsWith("http://") ? 80 : 443;
+        return true;
     }
 
     // Parse protocol scheme: proto://...
@@ -1036,6 +1094,11 @@ void QWoQuickConnectWidget::updateProtocolUi(int openType)
         }
         return;
     }
+    if(openType == EOT_WEB) {
+        m_paramStack->setCurrentIndex(3);
+        m_saveSection->setVisible(true);
+        return;
+    }
 
     m_paramStack->setCurrentIndex(0);
     m_saveSection->setVisible(true);
@@ -1095,6 +1158,12 @@ void QWoQuickConnectWidget::applyParsedInfo(const HostInfo &hi, int openType)
         }
         return;
     }
+    if(openType == EOT_WEB) {
+        if(m_editWebUrl) {
+            m_editWebUrl->setText(hi.host);
+        }
+        return;
+    }
     if(m_editPassword) {
         m_editPassword->clear();
     }
@@ -1119,6 +1188,18 @@ void QWoQuickConnectWidget::applyParsedInfo(const HostInfo &hi, int openType)
 
 QString QWoQuickConnectWidget::buildAutoSessionName(const HostInfo &hi) const
 {
+    if(m_currentOpenType == EOT_WEB) {
+        QUrl parsed(hi.host, QUrl::TolerantMode);
+        QString base = parsed.host().trimmed();
+        if(!base.isEmpty() && parsed.port() > 0 && parsed.port() != 80 && parsed.port() != 443) {
+            base.append(QString(":%1").arg(parsed.port()));
+        }
+        if(base.isEmpty()) {
+            base = hi.host.trimmed().left(32);
+        }
+        base.replace(';', '_');
+        return base;
+    }
     QString base;
     if(!hi.user.isEmpty()) {
         base = QString("%1@%2").arg(hi.user, hi.host);
@@ -1143,6 +1224,14 @@ void QWoQuickConnectWidget::onQuickUriReturnPressed()
     onParseUriClicked();
     if(m_currentOpenType == EOT_PTY || m_currentOpenType == EOT_SERIALPORT) {
         onConnectClicked();
+        return;
+    }
+    if(m_currentOpenType == EOT_WEB) {
+        if(m_editWebUrl && !m_editWebUrl->text().trimmed().isEmpty()) {
+            onConnectClicked();
+        }else{
+            focusPrimaryInput();
+        }
         return;
     }
     // If host (and user when required) are present, connect immediately like WindTerm
@@ -1288,6 +1377,9 @@ void QWoQuickConnectWidget::onResetClicked()
 {
     m_editQuickUri->clear();
     m_editHost->clear();
+    if(m_editWebUrl) {
+        m_editWebUrl->clear();
+    }
     m_editPort->setText(QString::number(defaultPortForType(m_currentOpenType)));
     m_editUser->clear();
     m_editPassword->clear();
@@ -1352,6 +1444,81 @@ void QWoQuickConnectWidget::onConnectClicked()
         QWoSetting::addQuickConnectHistory(entry);
         refreshHistory();
         emit openSerialPortRequested(portName);
+        emit connectTriggered();
+        return;
+    }
+
+    // Web browser tab
+    if(m_currentOpenType == EOT_WEB) {
+        QString rawUrl = m_editWebUrl ? m_editWebUrl->text().trimmed() : QString();
+        if(rawUrl.isEmpty() && !m_editQuickUri->text().trimmed().isEmpty()) {
+            rawUrl = m_editQuickUri->text().trimmed();
+        }
+        if(rawUrl.isEmpty()) {
+            QKxMessageBox::warning(this, tr("Quick Connect"), tr("URL cannot be empty."));
+            if(m_editWebUrl) {
+                m_editWebUrl->setFocus();
+            }
+            return;
+        }
+#ifdef FOSTERM_ENABLE_WEBVIEW2
+        const QString url = WoWebBrowserUtil::normalizeUrl(rawUrl);
+#else
+        const QString url = rawUrl;
+#endif
+        HostInfo hi;
+        hi.type = WebBrowser;
+        hi.host = url;
+        hi.port = url.startsWith(QLatin1String("http://"), Qt::CaseInsensitive) ? 80 : 443;
+
+        {
+            QVariantMap entry;
+            entry.insert("openType", EOT_WEB);
+            entry.insert("protocol", protocolLabel(EOT_WEB));
+            entry.insert("host", url);
+            entry.insert("port", hi.port);
+            entry.insert("display", QString("[Web] %1").arg(url));
+            QWoSetting::addQuickConnectHistory(entry);
+            refreshHistory();
+        }
+
+        QString targetName;
+        if(m_chkSaveSession->isChecked()) {
+            QString customName = m_editSessionName->text().trimmed();
+            if(customName.isEmpty()) {
+                customName = buildAutoSessionName(hi);
+                QString base = customName;
+                int idx = 2;
+                while(QWoSshConf::instance()->exists(customName)) {
+                    customName = QString("%1-%2").arg(base).arg(idx++);
+                }
+            }
+            if(customName.contains(';')) {
+                QKxMessageBox::warning(this, tr("Quick Connect"), tr("Session name cannot contain semicolon (;)."));
+                return;
+            }
+            if(QWoSshConf::instance()->exists(customName)) {
+                QKxMessageBox::warning(this, tr("Quick Connect"), tr("A session with this name already exists. Please choose another name."));
+                m_editSessionName->setFocus();
+                return;
+            }
+            hi.name = customName;
+            hi.group = m_comboGroup->currentText().isEmpty() ? QStringLiteral("Default") : m_comboGroup->currentText();
+            hi.memo = m_editMemo->text().trimmed();
+            if(!QWoHostListModel::instance()->modifyOrAppend(hi)) {
+                QKxMessageBox::warning(this, tr("Quick Connect"), tr("Failed to save session to database."));
+                return;
+            }
+            QWoHostTreeModel::instance()->refreshList();
+            targetName = hi.name;
+            emit sessionSaved(targetName);
+        }else{
+            hi.name = buildAutoSessionName(hi);
+            hi.group = QStringLiteral("QuickConnect");
+            targetName = QWoSshConf::instance()->registerTempHost(hi);
+        }
+
+        emit readyToConnect(targetName, EOT_WEB);
         emit connectTriggered();
         return;
     }

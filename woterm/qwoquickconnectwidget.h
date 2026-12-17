@@ -101,7 +101,7 @@ private:
     QPointer<QButtonGroup> m_protoGroup;
     QMap<int, QPointer<QToolButton>> m_protoButtons;
 
-    // Dynamic parameter stack: 0 = remote network, 1 = serial port, 2 = local shell
+    // Dynamic parameter stack: 0 = remote network, 1 = serial port, 2 = local shell, 3 = web
     QPointer<QStackedWidget> m_paramStack;
 
     // Network fields
@@ -132,6 +132,9 @@ private:
     // Local shell / WSL fields
     QPointer<QComboBox> m_comboLocalShell;
     QPointer<QLineEdit> m_editLocalCommand;
+
+    // Web browser fields
+    QPointer<QLineEdit> m_editWebUrl;
 
     // Save session options
     QPointer<QWidget> m_saveSection;

@@ -7225,6 +7225,22 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
         <translation>%1（未检测到）</translation>
     </message>
     <message>
+        <source>URL:</source>
+        <translation>网址：</translation>
+    </message>
+    <message>
+        <source>https://192.168.1.1:8443 or http://...</source>
+        <translation>https://192.168.1.1:8443 或 http://...</translation>
+    </message>
+    <message>
+        <source>Open a web page inside a FOSTerm browser tab (supports intranet HTTP/HTTPS URLs).</source>
+        <translation>在 FOSTerm 内置浏览器标签页中打开网页（支持内网 HTTP/HTTPS 地址）。</translation>
+    </message>
+    <message>
+        <source>URL cannot be empty.</source>
+        <translation>网址不能为空。</translation>
+    </message>
+    <message>
         <location filename="../../woterm/qwoquickconnectwidget.cpp" line="82"/>
         <source>e.g. ssh://root@192.168.1.10:22 or user@host:port</source>
         <translation>例如 ssh://root@192.168.1.10:22 或 user@host:port</translation>

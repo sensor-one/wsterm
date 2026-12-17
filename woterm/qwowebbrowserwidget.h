@@ -123,6 +123,8 @@ public:
 
 signals:
     void tabTitleChanged(QWoShowerWidget *self, const QString &title);
+    void pageActivityDetected(QWoShowerWidget *self);
+    void webNotificationRequested(QWoShowerWidget *self, const QString &title, const QString &body);
     void openNewTabRequested(const QString &url);
 
 protected:
@@ -160,11 +162,13 @@ private:
 
     QString m_currentUrl;
     QString m_pendingUrl;
+    QString m_lastDocumentTitle;
     WoWebBrowserUtil::CertificateException m_failedCert;
     WoWebBrowserUtil::CertificateException m_allowedCert;
     bool m_isLoading;
     bool m_initStarted;
     bool m_ready;
+    bool m_initialLoadDone = false;
 
     QPointer<QToolButton> m_btnBack;
     QPointer<QToolButton> m_btnForward;

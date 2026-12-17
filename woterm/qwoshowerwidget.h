@@ -60,6 +60,9 @@ public:
     inline QString targetName() const {
         return m_target;
     }
+    inline void setTargetName(const QString &target) {
+        m_target = target;
+    }
 
     inline EShowerType showerType() {
         return m_typeShower;

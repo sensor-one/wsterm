@@ -52,8 +52,8 @@ private:
         ELT_RDP = 6,
         ELT_VNC = 7,
         ELT_WEB = 8,
-        ELT_SERIALPORT = 8,
-        ELT_PLAYBOOK = 9,
+        ELT_SERIALPORT = 9,
+        ELT_PLAYBOOK = 10,
         ELT_SCRIPT,
         ELT_SESSION_MANAGER
     };
@@ -83,7 +83,7 @@ public:
 
     bool openMstsc(const QString& target);
     bool openVnc(const QString& target);
-    bool openWebBrowser(const QString& url = QString(), const QString& title = QString());
+    bool openWebBrowser(const QString& url = QString(), const QString& title = QString(), bool fixedTitle = false);
     bool openWebSession(const QString& target);
     bool openSerialPort(const QString& portName = QString());
     bool openSerialSession(const QString& target);

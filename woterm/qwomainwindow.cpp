@@ -477,6 +477,7 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     m_sessions->hide();
     m_sessionDock->setVisible(true);
     QObject::connect(m_sessionDock, &QDockWidget::visibilityChanged, this, [=](bool vis) {
+        recordManualDockVisibility(m_sessionDock, vis);
         if(m_btnStatusDock) {
             m_btnStatusDock->setChecked(vis);
         }
@@ -494,6 +495,7 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     m_sftpPanel->hide();
     m_sftpDock->setVisible(false);
     QObject::connect(m_sftpDock, &QDockWidget::visibilityChanged, this, [=](bool vis) {
+        recordManualDockVisibility(m_sftpDock, vis);
         if(m_btnStatusSftpDock) {
             m_btnStatusSftpDock->setChecked(vis);
         }
@@ -1211,6 +1213,96 @@ void QWoMainWindow::onActiveSshPathChanged(const QString &target, int gid, const
     }
 }
 
+QDockWidget *QWoMainWindow::activeSftpDock() const
+{
+    if(m_rightSideContainer && m_sftpDock
+       && m_rightSideContainer->currentPanelId() == QLatin1String("sftp")) {
+        return m_sftpDock.data();
+    }
+    if(m_leftSideContainer && m_sessionDock
+       && m_leftSideContainer->currentPanelId() == QLatin1String("sftp")) {
+        return m_sessionDock.data();
+    }
+    return nullptr;
+}
+
+void QWoMainWindow::recordManualDockVisibility(QDockWidget *dock, bool vis)
+{
+    if(m_applyingTabDockState || dock == nullptr || !isVisible() || isMinimized()) {
+        return;
+    }
+    QWoShowerWidget *w = activeShowerWidget();
+    const bool isSshTab = (qobject_cast<QWoSshTermWidgetImpl*>(w) != nullptr);
+    if(w != nullptr) {
+        const bool isNew = !m_tabDockStates.contains(w);
+        TabDockState &st = m_tabDockStates[w];
+        if(isNew) {
+            QObject::connect(w, &QObject::destroyed, this, [this, w]() {
+                m_tabDockStates.remove(w);
+            }, Qt::UniqueConnection);
+        }
+        if(dock == m_sessionDock) {
+            st.hasLeft = true;
+            st.leftVisible = vis;
+        }else if(dock == m_sftpDock) {
+            st.hasRight = true;
+            st.rightVisible = vis;
+        }
+    }
+    if(dock == activeSftpDock()) {
+        if(isSshTab) {
+            m_defaultSftpDockVisible = vis;
+        }
+    }else if(dock == m_sessionDock) {
+        m_defaultLeftDockVisible = vis;
+    }else if(dock == m_sftpDock) {
+        m_defaultRightDockVisible = vis;
+    }
+}
+
+void QWoMainWindow::applyDockStateForCurrentTab()
+{
+    QWoShowerWidget *w = activeShowerWidget();
+    const bool isSshTab = (qobject_cast<QWoSshTermWidgetImpl*>(w) != nullptr);
+    QDockWidget *sftpDock = activeSftpDock();
+
+    bool wantLeft = (sftpDock == m_sessionDock) ? false : m_defaultLeftDockVisible;
+    bool wantRight = (sftpDock == m_sftpDock) ? false : m_defaultRightDockVisible;
+
+    if(w != nullptr) {
+        const bool isNew = !m_tabDockStates.contains(w);
+        TabDockState &st = m_tabDockStates[w];
+        if(isNew) {
+            QObject::connect(w, &QObject::destroyed, this, [this, w]() {
+                m_tabDockStates.remove(w);
+            }, Qt::UniqueConnection);
+        }
+        if(!st.hasLeft) {
+            st.leftVisible = (sftpDock == m_sessionDock)
+                ? (isSshTab ? m_defaultSftpDockVisible : false)
+                : m_defaultLeftDockVisible;
+            st.hasLeft = true;
+        }
+        if(!st.hasRight) {
+            st.rightVisible = (sftpDock == m_sftpDock)
+                ? (isSshTab ? m_defaultSftpDockVisible : false)
+                : m_defaultRightDockVisible;
+            st.hasRight = true;
+        }
+        wantLeft = st.leftVisible;
+        wantRight = st.rightVisible;
+    }
+
+    m_applyingTabDockState = true;
+    if(m_sessionDock && m_sessionDock->isVisible() != wantLeft) {
+        m_sessionDock->setVisible(wantLeft);
+    }
+    if(m_sftpDock && m_sftpDock->isVisible() != wantRight) {
+        m_sftpDock->setVisible(wantRight);
+    }
+    m_applyingTabDockState = false;
+}
+
 void QWoMainWindow::syncSidebarSftpSession()
 {
     if(m_sftpPanel == nullptr) {
@@ -1218,6 +1310,7 @@ void QWoMainWindow::syncSidebarSftpSession()
     }
     QWoShowerWidget *w = activeShowerWidget();
     QWoSshTermWidgetImpl *sshImpl = qobject_cast<QWoSshTermWidgetImpl*>(w);
+    applyDockStateForCurrentTab();
     if(sshImpl == nullptr) {
         m_sftpPanel->setActiveSshSession(QString(), 0, nullptr);
         return;
@@ -4860,6 +4953,12 @@ void QWoMainWindow::restoreLastState()
     }
     updateSidebarChromeLabels();
     applyBottomQuickButtonsVisibility();
+    m_defaultLeftDockVisible = (m_sessionDock != nullptr && m_sessionDock->isVisible());
+    m_defaultRightDockVisible = (m_sftpDock != nullptr && m_sftpDock->isVisible());
+    if(QDockWidget *sftpDock = activeSftpDock()) {
+        m_defaultSftpDockVisible = sftpDock->isVisible();
+    }
+    syncSidebarSftpSession();
     updateSftpPanelActiveState();
     updateStatusBarInfo();
 
@@ -4884,9 +4983,28 @@ void QWoMainWindow::saveLastState()
             QWoSetting::setValue("commandInput/height", h);
         }
     }
+    QDockWidget *sftpDock = activeSftpDock();
+    const bool curLeft = (m_sessionDock != nullptr && m_sessionDock->isVisible());
+    const bool curRight = (m_sftpDock != nullptr && m_sftpDock->isVisible());
+    const bool saveLeft = (sftpDock == m_sessionDock) ? m_defaultSftpDockVisible : m_defaultLeftDockVisible;
+    const bool saveRight = (sftpDock == m_sftpDock) ? m_defaultSftpDockVisible : m_defaultRightDockVisible;
+    m_applyingTabDockState = true;
+    if(m_sessionDock && curLeft != saveLeft) {
+        m_sessionDock->setVisible(saveLeft);
+    }
+    if(m_sftpDock && curRight != saveRight) {
+        m_sftpDock->setVisible(saveRight);
+    }
     saveSidebarLayout();
     QByteArray state = saveState();
     QWoSetting::setValue("mainwindow/lastLayout", state);
+    if(m_sessionDock && m_sessionDock->isVisible() != curLeft) {
+        m_sessionDock->setVisible(curLeft);
+    }
+    if(m_sftpDock && m_sftpDock->isVisible() != curRight) {
+        m_sftpDock->setVisible(curRight);
+    }
+    m_applyingTabDockState = false;
     QByteArray geom = saveGeometry();
     QWoSetting::setValue("mainwindow/geometry", geom);
 }

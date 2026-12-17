@@ -544,7 +544,7 @@ bool QWoShower::openVnc(const QString &target)
     return true;
 }
 
-bool QWoShower::openWebBrowser(const QString &url, const QString &title)
+bool QWoShower::openWebBrowser(const QString &url, const QString &title, bool fixedTitle)
 {
 #ifdef FOSTERM_ENABLE_WEBVIEW2
     if(m_implCount >= QKxVer::instance()->maxTabCount()) {
@@ -556,16 +556,39 @@ bool QWoShower::openWebBrowser(const QString &url, const QString &title)
         : title.trimmed();
     QWoWebBrowserWidget *impl = new QWoWebBrowserWidget(tabName, url, this);
     impl->setProperty("ETabLimitType", ELT_WEB);
+    impl->setProperty("webFixedTitle", fixedTitle);
     createTab(impl, m_webico, tabName);
     QObject::connect(impl, &QWoWebBrowserWidget::tabTitleChanged, this, [this](QWoShowerWidget *w, const QString &newTitle) {
         if(!m_tab || !w || newTitle.isEmpty()) {
             return;
         }
+        const bool isFixed = w->property("webFixedTitle").toBool();
+        const QString badgePrefix = QString(QChar(0x25CF)) + QLatin1Char(' ');
         for(int i = 0; i < m_tab->count(); ++i) {
             if(m_tab->tabData(i).value<QWoShowerWidget*>() == w) {
-                m_tab->setTabText(i, newTitle);
+                if(!isFixed) {
+                    const bool hadBadge = m_tab->tabText(i).startsWith(badgePrefix);
+                    m_tab->setTabText(i, hadBadge ? (badgePrefix + newTitle) : newTitle);
+                }
+                if(QWoWebBrowserWidget *web = qobject_cast<QWoWebBrowserWidget*>(w)) {
+                    const QString curUrl = web->currentUrl();
+                    m_tab->setTabToolTip(i, curUrl.isEmpty() ? newTitle : QString("%1\n%2").arg(newTitle, curUrl));
+                }else{
+                    m_tab->setTabToolTip(i, newTitle);
+                }
                 break;
             }
+        }
+    });
+    QObject::connect(impl, &QWoWebBrowserWidget::pageActivityDetected, this, [](QWoShowerWidget *w) {
+        if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+            mw->markTabOutputActivity(w);
+        }
+    });
+    QObject::connect(impl, &QWoWebBrowserWidget::webNotificationRequested, this, [](QWoShowerWidget *w, const QString &nTitle, const QString &nBody) {
+        if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+            mw->markTabOutputActivity(w);
+            mw->handleTerminalNotification(w, nTitle, nBody);
         }
     });
     QObject::connect(impl, &QWoWebBrowserWidget::openNewTabRequested, this, [this](const QString &newUrl) {
@@ -575,6 +598,7 @@ bool QWoShower::openWebBrowser(const QString &url, const QString &title)
     return true;
 #else
     Q_UNUSED(title);
+    Q_UNUSED(fixedTitle);
     if(!url.trimmed().isEmpty()) {
         QDesktopServices::openUrl(QUrl(url.trimmed(), QUrl::TolerantMode));
         return true;
@@ -590,7 +614,8 @@ bool QWoShower::openWebSession(const QString &target)
         return false;
     }
     const QString url = hi.host.trimmed();
-    const bool ok = openWebBrowser(url, hi.name);
+    const bool isSaved = !QWoSshConf::instance()->isTempHost(target);
+    const bool ok = openWebBrowser(url, hi.name, isSaved);
     if(ok) {
         QWoMainWindow::instance()->updateHistory(target, EOT_WEB);
     }
@@ -1271,6 +1296,17 @@ bool QWoShower::duplicateSession(QWoShowerWidget *impl)
         ok = openMstsc(target);
     }else if(t == ELT_VNC) {
         ok = openVnc(target);
+    }else if(t == ELT_WEB) {
+#ifdef FOSTERM_ENABLE_WEBVIEW2
+        if(QWoWebBrowserWidget *web = qobject_cast<QWoWebBrowserWidget*>(impl)) {
+            const bool isFixed = web->property("webFixedTitle").toBool();
+            ok = openWebBrowser(web->currentUrl(), target, isFixed);
+        }else{
+            ok = openWebSession(target);
+        }
+#else
+        ok = openWebSession(target);
+#endif
     }else if(t == ELT_SERIALPORT) {
         ok = openSerialPort();
     }
@@ -1383,7 +1419,40 @@ void QWoShower::onEditThisTabSession()
     if(impl == nullptr) {
         return;
     }
-    impl->handleCustomProperties();
+    const QString oldTarget = impl->targetName();
+    if(!impl->handleCustomProperties()) {
+        return;
+    }
+    const QString newTarget = impl->targetName();
+    if(!newTarget.isEmpty()) {
+        if(oldTarget != newTarget && QWoSshConf::instance()->isTempHost(oldTarget)) {
+            if(!isTargetReferencedElsewhere(oldTarget, impl)) {
+                QWoSshConf::instance()->removeTempHost(oldTarget);
+            }
+        }
+        m_widgetTargets.insert(impl, newTarget);
+        for(int i = 0; i < m_tab->count(); ++i) {
+            if(m_tab->tabData(i).value<QWoShowerWidget*>() == impl) {
+                m_tab->setTabText(i, newTarget);
+                break;
+            }
+        }
+#ifdef FOSTERM_ENABLE_WEBVIEW2
+        if(QWoWebBrowserWidget *web = qobject_cast<QWoWebBrowserWidget*>(impl)) {
+            if(!QWoSshConf::instance()->isTempHost(newTarget)) {
+                web->setProperty("webFixedTitle", true);
+            }
+            const HostInfo updated = QWoSshConf::instance()->find(newTarget);
+            if(updated.isValid() && !updated.host.trimmed().isEmpty()) {
+                const QString normUrl = WoWebBrowserUtil::normalizeUrl(updated.host);
+                if(normUrl != web->currentUrl()) {
+                    web->navigate(normUrl);
+                }
+            }
+        }
+#endif
+        notifyActiveTargetsChanged();
+    }
 }
 
 void QWoShower::onSaveTempTabSession()
@@ -1407,8 +1476,23 @@ void QWoShower::onSaveTempTabSession()
     int ret = dlg.exec();
     if(ret == QWoSessionProperty::Save || ret == QWoSessionProperty::Connect) {
         QString savedName = dlg.lastSaveName();
-        if(!savedName.isEmpty() && savedName == target && QWoSshConf::instance()->isTempHost(target)) {
-            QWoSshConf::instance()->removeTempHost(target);
+        if(!savedName.isEmpty()) {
+            if(QWoSshConf::instance()->isTempHost(target) && !isTargetReferencedElsewhere(target, impl)) {
+                QWoSshConf::instance()->removeTempHost(target);
+            }
+            impl->setTargetName(savedName);
+            m_widgetTargets.insert(impl, savedName);
+            for(int i = 0; i < m_tab->count(); ++i) {
+                if(m_tab->tabData(i).value<QWoShowerWidget*>() == impl) {
+                    m_tab->setTabText(i, savedName);
+                    break;
+                }
+            }
+#ifdef FOSTERM_ENABLE_WEBVIEW2
+            if(QWoWebBrowserWidget *web = qobject_cast<QWoWebBrowserWidget*>(impl)) {
+                web->setProperty("webFixedTitle", true);
+            }
+#endif
         }
         QWoHostListModel::instance()->refreshList();
         QWoHostTreeModel::instance()->refreshList();
