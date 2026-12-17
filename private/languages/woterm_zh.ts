@@ -2959,6 +2959,92 @@ Origin: Derived from the open-source WoTerm project</source>
         <source>The session save path for the specified program was not found, but you can specify one.</source>
         <translation>找不到指定程序的会话保存路径，但您可以指定一个路径。</translation>
     </message>
+    <message>
+        <source>WindTerm sessions file (user.sessions / *.json)</source>
+        <translation>WindTerm 会话文件 (user.sessions / *.json)</translation>
+    </message>
+    <message>
+        <source>WindTerm profile or install directory</source>
+        <translation>WindTerm 配置目录或安装目录</translation>
+    </message>
+    <message>
+        <source>Imports WindTerm SSH/SFTP/Telnet/RLogin/RDP/VNC/Serial sessions, groups, encoding, notes, and jump hosts (usually located at profiles/default.v10/terminal/user.sessions). WindTerm encrypted passwords are not imported.</source>
+        <translation>支持导入 WindTerm 的 SSH/SFTP/Telnet/RLogin/RDP/VNC/串口会话、分组、字符编码、备注与跳板机配置（通常位于 profiles/default.v10/terminal/user.sessions）。不会导入 WindTerm 加密密码。</translation>
+    </message>
+    <message>
+        <source>Select WindTerm user.sessions or .json file...</source>
+        <translation>请选择 WindTerm 的 user.sessions 或 .json 文件...</translation>
+    </message>
+    <message>
+        <source>Select WindTerm install or profiles directory...</source>
+        <translation>请选择 WindTerm 安装目录或 profiles 配置目录...</translation>
+    </message>
+    <message>
+        <source>WindTerm sessions file</source>
+        <translation>WindTerm 会话文件</translation>
+    </message>
+    <message>
+        <source>WindTerm sessions (user.sessions *.sessions *.json);;All files (*)</source>
+        <translation>WindTerm 会话文件 (user.sessions *.sessions *.json);;所有文件 (*)</translation>
+    </message>
+    <message>
+        <source>Please specify a valid WindTerm user.sessions or JSON file.</source>
+        <translation>请指定有效的 WindTerm user.sessions 或 JSON 文件。</translation>
+    </message>
+    <message>
+        <source>WindTerm directory</source>
+        <translation>WindTerm 目录</translation>
+    </message>
+    <message>
+        <source>Please specify a valid WindTerm profile or installation directory.</source>
+        <translation>请指定有效的 WindTerm 配置目录或安装目录。</translation>
+    </message>
+    <message>
+        <source>No importable WindTerm sessions were found.</source>
+        <translation>未找到可导入的 WindTerm 会话记录。</translation>
+    </message>
+    <message>
+        <source>Duplicate Sessions Found</source>
+        <translation>发现同名会话</translation>
+    </message>
+    <message>
+        <source>%1 of %2 session(s) already exist with the same name. How would you like to proceed?</source>
+        <translation>待导入的 %2 个会话中有 %1 个与现有会话重名，请选择处理方式：</translation>
+    </message>
+    <message>
+        <source>Skip Existing</source>
+        <translation>跳过已存在</translation>
+    </message>
+    <message>
+        <source>Keep Both (Rename)</source>
+        <translation>同时保留（自动重命名）</translation>
+    </message>
+    <message>
+        <source>Overwrite Existing</source>
+        <translation>覆盖已存在</translation>
+    </message>
+    <message>
+        <source>Skipped existing: %1</source>
+        <translation>跳过重名：%1</translation>
+    </message>
+    <message>
+        <source>Skipped local/unsupported entries: %1</source>
+        <translation>忽略本地/不支持条目：%1</translation>
+    </message>
+    <message>
+        <source>Failed to save: %1</source>
+        <translation>保存失败：%1</translation>
+    </message>
+    <message>
+        <source>WindTerm sessions</source>
+        <translation>WindTerm 会话</translation>
+    </message>
+    <message>
+        <source>WindTerm user.sessions was not found automatically.
+Please click Browse (...) to select your WindTerm profiles/default.v10/terminal/user.sessions file or WindTerm installation folder.</source>
+        <translation>未能自动找到 WindTerm 的 user.sessions 文件。
+请点击浏览按钮（...）手动选择 WindTerm 的 profiles/default.v10/terminal/user.sessions 文件或安装目录。</translation>
+    </message>
 </context>
 <context>
     <name>QWoDBPowerRestoreDialog</name>
@@ -9060,6 +9146,14 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
         <translation>展开全部分组</translation>
     </message>
     <message>
+        <source>Import</source>
+        <translation>导入</translation>
+    </message>
+    <message>
+        <source>Migrate sessions from WindTerm / XShell / SecureCRT</source>
+        <translation>从 WindTerm / XShell / SecureCRT 迁移导入会话</translation>
+    </message>
+    <message>
         <location filename="../../woterm/qwosessionmanagertab.cpp" line="182"/>
         <source>Collapse all groups</source>
         <translation>折叠全部分组</translation>
@@ -12469,6 +12563,18 @@ Make sure the corresponding SSH session is open and at a shell prompt.</source>
     <message>
         <source>Information</source>
         <translation>提示</translation>
+    </message>
+    <message>
+        <source>Import &amp; Migration</source>
+        <translation>导入与迁移</translation>
+    </message>
+    <message>
+        <source>Migrate saved sessions from WindTerm, XShell, or SecureCRT, or import SecureCRT Button Bar (.ini) commands into the bottom Quick Command Bar.</source>
+        <translation>支持从 WindTerm、XShell、SecureCRT 迁移已有会话配置，或从 SecureCRT 快捷按钮栏（.ini）导入常用命令到底部快捷命令栏。</translation>
+    </message>
+    <message>
+        <source>Migrate Sessions (WindTerm / XShell / SecureCRT)...</source>
+        <translation>迁移会话（WindTerm / XShell / SecureCRT）...</translation>
     </message>
     <message>
         <location filename="../../woterm/qwosystemoptiondialog.ui" line="14"/>

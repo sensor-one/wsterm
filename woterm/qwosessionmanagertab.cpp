@@ -19,6 +19,7 @@
 #include "qwosetting.h"
 #include "qworecenthistory.h"
 #include "qwosessionproperty.h"
+#include "qwodbmigratedialog.h"
 #include "qwogroupinputdialog.h"
 #include "qwoidentifydialog.h"
 #include "qkxmessagebox.h"
@@ -181,6 +182,7 @@ void QWoSessionManagerTab::buildUi()
         m_btnExpand = makeTool(QString(), tr("Expand all groups"), "../private/skins/black/down.png");
         m_btnCollapse = makeTool(QString(), tr("Collapse all groups"), "../private/skins/black/up.png");
         QToolButton *btnRefresh = makeTool(QString(), tr("Refresh session list"), "../private/skins/black/reload.png");
+        QToolButton *btnImport = makeTool(tr("Import"), tr("Migrate sessions from WindTerm / XShell / SecureCRT"), "../private/skins/black/import.png");
 
         m_btnToggleQuick = makeTool(tr("Quick Connect"), tr("Show / Hide Quick Connect panel"), "../private/skins/black/link.png");
         m_btnToggleQuick->setCheckable(true);
@@ -203,6 +205,7 @@ void QWoSessionManagerTab::buildUi()
         toolRow->addWidget(m_btnExpand);
         toolRow->addWidget(m_btnCollapse);
         toolRow->addWidget(btnRefresh);
+        toolRow->addWidget(btnImport);
         toolRow->addStretch(1);
         toolRow->addWidget(m_btnToggleQuick);
 
@@ -219,6 +222,7 @@ void QWoSessionManagerTab::buildUi()
         QObject::connect(m_btnExpand, SIGNAL(clicked()), this, SLOT(onExpandAll()));
         QObject::connect(m_btnCollapse, SIGNAL(clicked()), this, SLOT(onCollapseAll()));
         QObject::connect(btnRefresh, SIGNAL(clicked()), this, SLOT(onRefreshAll()));
+        QObject::connect(btnImport, SIGNAL(clicked()), this, SLOT(onMigrateSessions()));
         QObject::connect(m_btnToggleQuick, SIGNAL(toggled(bool)), this, SLOT(onToggleQuickConnectPane(bool)));
     }
 
@@ -842,6 +846,13 @@ void QWoSessionManagerTab::onRefreshAll()
         rebuildRecentList();
     }
     updateStatusLabel();
+}
+
+void QWoSessionManagerTab::onMigrateSessions()
+{
+    QWoDBMigrateDialog dlg(this, QWoDBMigrateDialog::SourceWindTermFile);
+    dlg.exec();
+    onRefreshAll();
 }
 
 void QWoSessionManagerTab::onToggleQuickConnectPane(bool checked)

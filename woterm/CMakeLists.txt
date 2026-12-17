@@ -293,6 +293,7 @@ set(HEADER_FILES
     qwocommandhistory.h
     qwotermautocompletepopup.h
     qwocrtbuttonbarparser.h
+    qwowindtermsessionparser.h
     qwosessionproperty.h
     qwosessionrdpproperty.h
     qwosessionvncproperty.h

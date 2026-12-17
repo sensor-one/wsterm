@@ -31,7 +31,15 @@ class QWoDBMigrateDialog : public QDialog
     Q_OBJECT
 
 public:
-    explicit QWoDBMigrateDialog(QWidget *parent = nullptr);
+    enum SourceType {
+        SourceXShellDir = 0,
+        SourceSecureCRTDir = 1,
+        SourceSecureCRTXml = 2,
+        SourceWindTermFile = 3,
+        SourceWindTermDir = 4
+    };
+
+    explicit QWoDBMigrateDialog(QWidget *parent = nullptr, int initialSource = -1);
     ~QWoDBMigrateDialog();
 
 private slots:
@@ -45,6 +53,7 @@ private:
     void handleSecureCRTSessionImport(const QString& path, QMap<QString, QList<HostInfo>>& all);
     void handleSecureCRTSessionXMLImport(const QString& path, QMap<QString, QList<HostInfo>>& all);
     void handleSecureCRTSessionXMLImport(const QDomNode& node, QMap<QString, QList<HostInfo>>& all);
+    void updateSourceHint(int idx);
 private:
     QDomNode findPath(const QDomNode& node, const QString& path);
     QString hostName(const QDomElement& node, const QString& vdef=QString());

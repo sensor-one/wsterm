@@ -81,6 +81,7 @@ private slots:
     void onExpandAll();
     void onCollapseAll();
     void onRefreshAll();
+    void onMigrateSessions();
     void onToggleQuickConnectPane(bool checked);
 
     void onTreeDoubleClicked(const QModelIndex& idx);

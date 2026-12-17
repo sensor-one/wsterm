@@ -44,6 +44,7 @@ private slots:
     void onRestoreDefaultShortcuts();
     void onOpenTerminalKeyMapping();
     void onImportCrtButtonBar();
+    void onMigrateSessions();
     void onRecoverLegacyGroups();
 private:
     Ui::QWoSystemOptionDialog *ui;

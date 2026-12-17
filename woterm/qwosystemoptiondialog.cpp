@@ -17,6 +17,7 @@
 #include "qwocommandhistory.h"
 #include "qwosessionttyproperty.h"
 #include "qwoquickcommandbar.h"
+#include "qwodbmigratedialog.h"
 #include "qwomainwindow.h"
 #include "qwosshconf.h"
 #include "qwohostlistmodel.h"
@@ -254,20 +255,23 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
         sftpOptLay->addWidget(lblSftpOptHint);
         lay->addWidget(grpSftpOpt);
 
-        QGroupBox *grpQuickImport = new QGroupBox(tr("Quick Commands Import"), tabGeneral);
+        QGroupBox *grpQuickImport = new QGroupBox(tr("Import & Migration"), tabGeneral);
         QVBoxLayout *qiLay = new QVBoxLayout(grpQuickImport);
         qiLay->setSpacing(6);
         QLabel *lblQiDesc = new QLabel(
-            tr("Import quick command buttons from a SecureCRT Button Bar file (e.g. ButtonBarV4.ini or any custom .ini) into the bottom Quick Command Bar."),
+            tr("Migrate saved sessions from WindTerm, XShell, or SecureCRT, or import SecureCRT Button Bar (.ini) commands into the bottom Quick Command Bar."),
             grpQuickImport);
         lblQiDesc->setWordWrap(true);
         qiLay->addWidget(lblQiDesc);
 
         QHBoxLayout *qiBtnRow = new QHBoxLayout();
+        QPushButton *btnMigrateSessions = new QPushButton(tr("Migrate Sessions (WindTerm / XShell / SecureCRT)..."), grpQuickImport);
         QPushButton *btnImportCrt = new QPushButton(tr("Import SecureCRT Button Bar (.ini)..."), grpQuickImport);
+        qiBtnRow->addWidget(btnMigrateSessions);
         qiBtnRow->addWidget(btnImportCrt);
         qiBtnRow->addStretch(1);
         qiLay->addLayout(qiBtnRow);
+        QObject::connect(btnMigrateSessions, SIGNAL(clicked()), this, SLOT(onMigrateSessions()));
         QObject::connect(btnImportCrt, SIGNAL(clicked()), this, SLOT(onImportCrtButtonBar()));
 
         lay->addWidget(grpQuickImport);
@@ -640,6 +644,14 @@ void QWoSystemOptionDialog::onImportCrtButtonBar()
             mw->reloadQuickCommandBar(true);
         }
     }
+}
+
+void QWoSystemOptionDialog::onMigrateSessions()
+{
+    QWoDBMigrateDialog dlg(this, QWoDBMigrateDialog::SourceWindTermFile);
+    dlg.exec();
+    QWoHostListModel::instance()->refreshList();
+    QWoHostTreeModel::instance()->refreshList();
 }
 
 void QWoSystemOptionDialog::onRecoverLegacyGroups()
