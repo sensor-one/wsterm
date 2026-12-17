@@ -14,6 +14,7 @@
 #include "qwocommanddispatch.h"
 #include "qwocommandhistory.h"
 #include "qwocredentialvault.h"
+#include "qwowebbrowserwidget.h"
 
 static int g_pass = 0;
 static int g_fail = 0;
@@ -733,6 +734,20 @@ int main(int argc, char **argv)
         WoCredentialVaultUtil::resolveNewSessionDefaults("ubuntu", pwdsRt, combosRt, &defU, &defP);
         check(defU == "ubuntu" && defP == "Pass123!",
               "standalone default username and password apply when no default combo is set");
+    }
+
+    // Built-in WebView2 browser URL normalization helpers
+    {
+        check(WoWebBrowserUtil::normalizeUrl("10.190.127.33") == "http://10.190.127.33",
+              "normalizeUrl defaults plain IPv4 intranet host to http://");
+        check(WoWebBrowserUtil::normalizeUrl("10.190.127.33:8006") == "https://10.190.127.33:8006",
+              "normalizeUrl defaults Proxmox/HTTPS admin port 8006 to https://");
+        check(WoWebBrowserUtil::normalizeUrl("https://192.168.1.1/login") == "https://192.168.1.1/login",
+              "normalizeUrl preserves explicit https:// scheme");
+        check(WoWebBrowserUtil::normalizeUrl("example.com") == "https://example.com",
+              "normalizeUrl defaults public domain to https://");
+        check(WoWebBrowserUtil::normalizeUrl("") == "about:blank",
+              "normalizeUrl maps empty input to about:blank");
     }
 
     std::printf("test_audit_fixes: %d passed, %d failed\n", g_pass, g_fail);

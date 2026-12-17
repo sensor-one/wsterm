@@ -96,6 +96,8 @@ bool QWoSessionProperty::setSession(const QString &name)
         ui->type->setCurrentText("Rdp/Mstsc");
     }else if(hi.type == Vnc) {
         ui->type->setCurrentText("Vnc");
+    }else if(hi.type == WebBrowser) {
+        ui->type->setCurrentText("Web");
     }else if(hi.type == SerialPort) {
         return false;
     }
@@ -142,6 +144,8 @@ void QWoSessionProperty::setHostInfo(const HostInfo &hi, bool isNew)
         ui->type->setCurrentText("Rdp/Mstsc");
     }else if(hi.type == Vnc) {
         ui->type->setCurrentText("Vnc");
+    }else if(hi.type == WebBrowser) {
+        ui->type->setCurrentText("Web");
     }
 }
 
@@ -211,6 +215,7 @@ void QWoSessionProperty::init()
         ways.append("RLogin");
         ways.append("Rdp/Mstsc");
         ways.append("Vnc");
+        ways.append("Web");
         ui->type->setModel(new QStringListModel(ways, this));
         QObject::connect(ui->type, SIGNAL(currentIndexChanged(QString)), this, SLOT(onTypeCurrentIndexChanged(QString)));
         ui->type->setCurrentIndex(0);
@@ -354,6 +359,11 @@ void QWoSessionProperty::resizeWidget()
 void QWoSessionProperty::onTypeCurrentIndexChanged(const QString &type)
 {
     ui->btnMore->setVisible(true);
+    const bool isWeb = (type == "Web");
+    ui->label_2->setText(isWeb ? tr("        URL:") : tr("       Host:"));
+    ui->label_3->setVisible(!isWeb);
+    ui->port->setVisible(!isWeb);
+    ui->host->setPlaceholderText(isWeb ? tr("https://10.0.0.1:8006 or http://192.168.1.1") : QString());
     QWoUtils::setLayoutVisible(ui->localLayout, type == "SerialPort");
     QWoUtils::setLayoutVisible(ui->remoteLayout, type != "SerialPort");
     if(type == "SshWithSftp") {
@@ -449,8 +459,16 @@ void QWoSessionProperty::onTypeCurrentIndexChanged(const QString &type)
             ui->port->setText("5901");
         }
         ui->portTip->setText(tr("Default:590x"));
+    }else if(type == "Web") {
+        QWoUtils::setLayoutVisible(ui->loginTypeLayout, false);
+        QWoUtils::setLayoutVisible(ui->commandLayout, false);
+        QWoUtils::setLayoutVisible(ui->proxyLayout, false);
+        QWoUtils::setLayoutVisible(ui->loginNameLayout, false);
+        QWoUtils::setLayoutVisible(ui->passwordLayout, false);
+        QWoUtils::setLayoutVisible(ui->identifyLayout, false);
+        ui->btnMore->setVisible(false);
     }
-    if(type == "SerialPort"){
+    if(type == "SerialPort" || type == "Web"){
         ui->portTip->setVisible(false);
     }else{
         updatePortTipState();
@@ -478,6 +496,8 @@ void QWoSessionProperty::onTypeConnect()
         readyToConnect(name, EOT_MSTSC);
     }else if(type == "Vnc") {
         readyToConnect(name, EOT_VNC);
+    }else if(type == "Web") {
+        readyToConnect(name, EOT_WEB);
     }else if(type == "SerialPort") {
         return;
     }
@@ -707,6 +727,12 @@ bool QWoSessionProperty::saveConfig()
         hi.port = ui->port->text().toInt();
         hi.password = ui->password->text();
         hi.memo = ui->memo->toPlainText();
+    }else if(type == "Web") {
+        hi.type = WebBrowser;
+        hi.name = ui->name->text();
+        hi.host = ui->host->text().trimmed();
+        hi.port = 443;
+        hi.memo = ui->memo->toPlainText();
     }
     if(!m_name.isEmpty()) {
         HostInfo hit = QWoSshConf::instance()->find(m_name);
@@ -725,7 +751,7 @@ bool QWoSessionProperty::saveConfig()
             return false;
         }
 
-        if(hi.port < 10 || hi.port > 65535) {
+        if(hi.type != WebBrowser && (hi.port < 10 || hi.port > 65535)) {
             QKxMessageBox::warning(this, tr("Parameter information"), tr("The port should be at [10,65535]"));
             return false;
         }

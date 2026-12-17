@@ -16,6 +16,11 @@
 #include "qwosftpwidgetimpl.h"
 #include "qwoserialwidgetimpl.h"
 #include "qwovncwidgetimpl.h"
+#ifdef FOSTERM_ENABLE_WEBVIEW2
+#include "qwowebbrowserwidget.h"
+#endif
+#include <QDesktopServices>
+#include <QUrl>
 #include "qwordpwidgetimpl.h"
 #include "qwoptytermwidgetimpl.h"
 #include "qwoptytermwidget.h"
@@ -76,6 +81,7 @@ QWoShower::QWoShower(QTabBar *tab, QWidget *parent)
     m_mtsico = QIcon("../private/skins/black/mstsc2.png");
     m_serico = QIcon("../private/skins/black/serialport.png");
     m_vncico = QIcon("../private/skins/black/vnc2.png");
+    m_webico = QIcon("../private/skins/black/link.png");
     QObject::connect(tab, SIGNAL(tabCloseRequested(int)), this, SLOT(onTabCloseRequested(int)));
     QObject::connect(tab, SIGNAL(currentChanged(int)), this, SLOT(onTabCurrentChanged(int)));
     QObject::connect(tab, SIGNAL(tabBarDoubleClicked(int)), this, SLOT(onTabbarDoubleClicked(int)));
@@ -225,6 +231,8 @@ bool QWoShower::openHostByTarget(const QString &target)
         return openMstsc(target);
     case Vnc:
         return openVnc(target);
+    case WebBrowser:
+        return openWebSession(target);
     case SerialPort:
         return openSerialSession(target);
     default:
@@ -534,6 +542,60 @@ bool QWoShower::openVnc(const QString &target)
 
     QWoMainWindow::instance()->updateHistory(target, EOT_VNC);
     return true;
+}
+
+bool QWoShower::openWebBrowser(const QString &url, const QString &title, bool ignoreCertErrors)
+{
+#ifdef FOSTERM_ENABLE_WEBVIEW2
+    if(m_implCount >= QKxVer::instance()->maxTabCount()) {
+        QKxMessageBox::information(this, tr("Version restrictions"), tr("The tab's count has reached the limit."));
+        return false;
+    }
+    const QString tabName = title.trimmed().isEmpty()
+        ? (url.trimmed().isEmpty() ? tr("Browser") : url.trimmed().left(28))
+        : title.trimmed();
+    QWoWebBrowserWidget *impl = new QWoWebBrowserWidget(tabName, url, ignoreCertErrors, this);
+    impl->setProperty("ETabLimitType", ELT_WEB);
+    createTab(impl, m_webico, tabName);
+    QObject::connect(impl, &QWoWebBrowserWidget::tabTitleChanged, this, [this](QWoShowerWidget *w, const QString &newTitle) {
+        if(!m_tab || !w || newTitle.isEmpty()) {
+            return;
+        }
+        for(int i = 0; i < m_tab->count(); ++i) {
+            if(m_tab->tabData(i).value<QWoShowerWidget*>() == w) {
+                m_tab->setTabText(i, newTitle);
+                break;
+            }
+        }
+    });
+    QObject::connect(impl, &QWoWebBrowserWidget::openNewTabRequested, this, [this](const QString &newUrl, bool ignCert) {
+        openWebBrowser(newUrl, QString(), ignCert);
+    });
+    m_implCount++;
+    return true;
+#else
+    Q_UNUSED(title);
+    Q_UNUSED(ignoreCertErrors);
+    if(!url.trimmed().isEmpty()) {
+        QDesktopServices::openUrl(QUrl(url.trimmed(), QUrl::TolerantMode));
+        return true;
+    }
+    return false;
+#endif
+}
+
+bool QWoShower::openWebSession(const QString &target)
+{
+    HostInfo hi = QWoSshConf::instance()->find(target);
+    if(!hi.isValid()) {
+        return false;
+    }
+    const QString url = hi.host.trimmed();
+    const bool ok = openWebBrowser(url, hi.name, true);
+    if(ok) {
+        QWoMainWindow::instance()->updateHistory(target, EOT_WEB);
+    }
+    return ok;
 }
 
 bool QWoShower::openSerialPort(const QString &portName)

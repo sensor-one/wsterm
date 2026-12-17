@@ -147,6 +147,9 @@ QVariantMap QWoHostListModel::qmlGet(int row)
     }else if(hi.type == Vnc) {
         dm.insert("type", "RLogin");
         dm.insert("icon", "qrc../private/skins/black/vnc2.png");
+    }else if(hi.type == WebBrowser) {
+        dm.insert("type", "Web");
+        dm.insert("icon", "qrc../private/skins/black/link.png");
         dm.insert("tip", QString("%1:%2 - %3").arg(hi.host).arg(hi.port).arg(hi.group));
     }else{
         dm.insert("type", "Unknow");
@@ -227,6 +230,8 @@ QVariant QWoHostListModel::data(const QModelIndex &index, int role) const
             return "qrc../private/skins/black/mstsc2.png";
         case Vnc:
             return "qrc../private/skins/black/vnc2.png";
+        case WebBrowser:
+            return "qrc../private/skins/black/link.png";
         case SerialPort:
             return "qrc../private/skins/black/serialport.png";
         }
@@ -239,6 +244,8 @@ QVariant QWoHostListModel::data(const QModelIndex &index, int role) const
         switch (hi.type) {
         case Vnc:
             return QString("%1:%2 - %3").arg(hi.host).arg(hi.port).arg(hi.group);
+        case WebBrowser:
+            return QString("%1 - %2").arg(hi.host, hi.group);
         case SerialPort:
             return tr("Should be remove");
         }
@@ -264,6 +271,8 @@ QVariant QWoHostListModel::data(const QModelIndex &index, int role) const
             return m_mstscIcon;
         case Vnc:
             return m_vncIcon;
+        case WebBrowser:
+            return QIcon("../private/skins/black/link.png");
         case SerialPort:
             return m_serialIcon;
         }
@@ -304,6 +313,8 @@ QVariant QWoHostListModel::data(const QModelIndex &index, int role) const
             return QVariant("Mstsc");
         case Vnc:
             return QVariant("Vnc");
+        case WebBrowser:
+            return QVariant("Web");
         case SerialPort:
             return QVariant("SerialPort");
         }
@@ -320,6 +331,7 @@ QVariant QWoHostListModel::data(const QModelIndex &index, int role) const
         case RLogin: proto = "rlogin"; break;
         case Mstsc: proto = "rdp mstsc"; break;
         case Vnc: proto = "vnc"; break;
+        case WebBrowser: proto = "web http https"; break;
         case SerialPort: proto = "serial"; break;
         default: break;
         }

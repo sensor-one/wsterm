@@ -943,3 +943,39 @@ QLabel#termAutoCompleteHint {
     padding: 0px 8px;
     font-size: 11px;
 }
+
+/* ===== Built-in WebView2 Browser Toolbar ===== */
+QWidget#webBrowserToolbar {
+    background-color: #f1f5f9;
+    border-bottom: 1px solid #cbd5e1;
+}
+
+QToolButton#webBrowserToolBtn {
+    background-color: #ffffff;
+    color: #1e293b;
+    border: 1px solid #cbd5e1;
+    border-radius: 3px;
+    padding: 0px 6px;
+}
+
+QToolButton#webBrowserToolBtn:hover {
+    background-color: #e2e8f0;
+}
+
+QToolButton#webBrowserToolBtn:checked {
+    background-color: #fef3c7;
+    color: #92400e;
+    border-color: #d97706;
+}
+
+QLineEdit#webBrowserUrlEdit {
+    background-color: #ffffff;
+    color: #0f172a;
+    border: 1px solid #cbd5e1;
+    border-radius: 3px;
+    padding: 0px 8px;
+}
+
+QLineEdit#webBrowserUrlEdit:focus {
+    border-color: #d97706;
+}

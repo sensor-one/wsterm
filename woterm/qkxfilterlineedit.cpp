@@ -96,6 +96,8 @@ void QKxFilterLineEdit::onAssistReturnPressed()
                 emit targetArrived(hi.name, EOT_MSTSC);
             }else if(hi.type == Vnc) {
                 emit targetArrived(hi.name, EOT_VNC);
+            }else if(hi.type == WebBrowser) {
+                emit targetArrived(hi.name, EOT_WEB);
             }
         }else{
             HostInfo parsed;
@@ -133,6 +135,8 @@ void QKxFilterLineEdit::onAssistReturnPressed()
         onListViewItemClicked(hi.name, EOT_MSTSC);
     }else if(hi.type == Vnc) {
         onListViewItemClicked(hi.name, EOT_VNC);
+    }else if(hi.type == WebBrowser) {
+        onListViewItemClicked(hi.name, EOT_WEB);
     }
 }
 

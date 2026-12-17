@@ -32,6 +32,7 @@ if(WIN32)
         message(STATUS "FOSTerm: Qt5::AxContainer not found; falling back to external QRdpWidget")
     endif()
 endif()
+option(FOSTERM_ENABLE_WEBVIEW2 "Enable built-in WebView2 browser tabs" ON)
 
 message(STATUS "root This is BINARY dir " ${PROJECT_BINARY_DIR})
 message(STATUS "root This is SOURCE dir " ${PROJECT_SOURCE_DIR})
@@ -231,6 +232,9 @@ set(SOURCE_FILES
     qmorlogintermwidget.cpp
     qmorlogintermwidgetimpl.cpp    
 )
+if(FOSTERM_ENABLE_WEBVIEW2)
+    list(APPEND SOURCE_FILES qwowebbrowserwidget.cpp)
+endif()
 
 set(HEADER_FILES
     qkxscriptlocalcommand.h
@@ -434,6 +438,9 @@ set(HEADER_FILES
     qmorlogintermwidgetimpl.h
 
 )
+if(FOSTERM_ENABLE_WEBVIEW2)
+    list(APPEND HEADER_FILES qwowebbrowserwidget.h)
+endif()
 
 set(OTHER_FILES
     woterm.qrc
@@ -660,6 +667,16 @@ target_link_libraries(${PROJECT_NAME} Qt5::Core Qt5::CorePrivate Qt5::Gui Qt5::G
 if(WIN32 AND Qt5AxContainer_FOUND)
     target_compile_definitions(${PROJECT_NAME} PRIVATE FOSTERM_WIN_NATIVE_RDP)
     target_link_libraries(${PROJECT_NAME} Qt5::AxContainer)
+endif()
+if(FOSTERM_ENABLE_WEBVIEW2)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE FOSTERM_ENABLE_WEBVIEW2=1)
+    if(WIN32 AND EXISTS "${CMAKE_SOURCE_DIR}/third/webview2/include/WebView2.h")
+        target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/third/webview2/include")
+        target_compile_definitions(${PROJECT_NAME} PRIVATE HAVE_WEBVIEW2_SDK=1)
+        message(STATUS "FOSTerm: Built-in WebView2 browser enabled (SDK found)")
+    else()
+        message(STATUS "FOSTerm: Built-in WebView2 browser tab enabled (fallback mode; WebView2.h not found)")
+    endif()
 endif()
 
 

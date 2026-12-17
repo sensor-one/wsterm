@@ -233,6 +233,8 @@ void QKxFilterListView::onListItemClicked(const QModelIndex &index)
         emit itemClicked(hi.name, EOT_MSTSC);
     }else if(hi.type == Vnc) {
         emit itemClicked(hi.name, EOT_VNC);
+    }else if(hi.type == WebBrowser) {
+        emit itemClicked(hi.name, EOT_WEB);
     }
     hide();
 }

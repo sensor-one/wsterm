@@ -1160,6 +1160,9 @@ void QWoMainWindow::onSessionReadyToConnect(const QString &target, int type)
     case EOT_VNC:
         m_shower->openVnc(target);
         break;
+    case EOT_WEB:
+        m_shower->openWebSession(target);
+        break;
     case EOT_SERIALPORT:
         m_shower->openSerialSession(target);
         break;
@@ -1277,6 +1280,9 @@ void QWoMainWindow::onAppStart()
                 case Vnc:
                     m_shower->openVnc(target);
                     break;
+                case WebBrowser:
+                    m_shower->openWebSession(target);
+                    break;
                 }
             }
         }
@@ -1347,6 +1353,11 @@ void QWoMainWindow::onQuickConnectAssistClicked(QToolButton *btn)
     menu.addAction(QIcon("../private/skins/black/vnc2.png"), tr("Quick VNC..."), this, [=]() { onQuickConnectWithProtocol(EOT_VNC); });
     menu.addAction(QIcon("../private/skins/black/serialport.png"), tr("Quick SerialPort..."), this, [=]() { onQuickConnectWithProtocol(EOT_SERIALPORT); });
     menu.addAction(QIcon("../private/skins/black/console.png"), tr("Local Shell"), this, SLOT(onOpenLocalSession()));
+#ifdef FOSTERM_ENABLE_WEBVIEW2
+    menu.addAction(QIcon("../private/skins/black/link.png"), tr("New Browser Tab"), this, [=]() {
+        m_shower->openWebBrowser();
+    });
+#endif
 
     QVariantList hist = QWoSetting::quickConnectHistory();
     if(!hist.isEmpty()) {
@@ -3283,6 +3294,13 @@ void QWoMainWindow::initMenuBar()
     }else{
         ui->menuFile->addAction(m_actLogSession);
     }
+#ifdef FOSTERM_ENABLE_WEBVIEW2
+    QAction *actNewBrowser = new QAction(QIcon("../private/skins/black/link.png"), tr("New Browser Tab"), this);
+    QObject::connect(actNewBrowser, &QAction::triggered, this, [this]() {
+        m_shower->openWebBrowser();
+    });
+    ui->menuFile->insertAction(m_actLogSession, actNewBrowser);
+#endif
     QObject::connect(ui->actionStopSession, SIGNAL(triggered()), this, SLOT(onActionStopSessionTriggered()));
     QObject::connect(ui->actionReconnectSession, SIGNAL(triggered()), this, SLOT(onActionReconnectSessionTriggered()));
     QObject::connect(ui->actionReconnectAllSession, SIGNAL(triggered()), this, SLOT(onActionReconnectAllSessionTriggered()));

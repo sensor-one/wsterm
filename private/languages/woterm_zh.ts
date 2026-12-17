@@ -5820,6 +5820,10 @@ Please input password to activate it.</source>
         <translation>断开连接</translation>
     </message>
     <message>
+        <source>New Browser Tab</source>
+        <translation>新建浏览器标签页</translation>
+    </message>
+    <message>
         <location filename="../../woterm/qwomainwindow.cpp" line="2057"/>
         <location filename="../../woterm/qwomainwindow.cpp" line="2263"/>
         <source>Full Screen</source>
@@ -14070,6 +14074,153 @@ Tip: Setting Terminal Copy to Ctrl+C smartly copies when text is selected and se
     <message>
         <source>No saved account combos yet</source>
         <translation>暂无已保存的账号组合</translation>
+    </message>
+</context>
+<context>
+    <name>QWoWebBrowserWidget</name>
+    <message>
+        <source>Browser</source>
+        <translation>浏览器</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>后退</translation>
+    </message>
+    <message>
+        <source>Forward</source>
+        <translation>前进</translation>
+    </message>
+    <message>
+        <source>Reload</source>
+        <translation>刷新</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>停止</translation>
+    </message>
+    <message>
+        <source>Enter URL (e.g. https://10.0.0.1:8006 or http://192.168.1.1)</source>
+        <translation>输入网址（如 https://10.0.0.1:8006 或 http://192.168.1.1）</translation>
+    </message>
+    <message>
+        <source>Allow SSL</source>
+        <translation>放行自签名</translation>
+    </message>
+    <message>
+        <source>Allow self-signed / invalid HTTPS certificates for intranet devices</source>
+        <translation>允许内网设备的自签名/无效 HTTPS 证书</translation>
+    </message>
+    <message>
+        <source>Open Developer Tools</source>
+        <translation>打开开发者工具 (F12)</translation>
+    </message>
+    <message>
+        <source>External</source>
+        <translation>外部打开</translation>
+    </message>
+    <message>
+        <source>Open current URL in system default browser</source>
+        <translation>在系统默认浏览器中打开当前网址</translation>
+    </message>
+    <message>
+        <source>Built-in Browser Unavailable</source>
+        <translation>内置浏览器不可用</translation>
+    </message>
+    <message>
+        <source>Open in System Browser</source>
+        <translation>用系统浏览器打开</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>重试</translation>
+    </message>
+    <message>
+        <source>WebView2Loader.dll Not Found</source>
+        <translation>未找到 WebView2Loader.dll</translation>
+    </message>
+    <message>
+        <source>The built-in browser requires WebView2Loader.dll in the application bin directory.
+Other FOSTerm features (SSH, SFTP, RDP, VNC) are unaffected.
+You can click &apos;Open in System Browser&apos; to view this URL directly.</source>
+        <translation>内置浏览器需要程序 bin 目录下存在 WebView2Loader.dll。
+FOSTerm 的其他功能（SSH、SFTP、RDP、VNC）不受任何影响。
+你可以点击「用系统浏览器打开」直接访问该网址。</translation>
+    </message>
+    <message>
+        <source>Microsoft Edge WebView2 Runtime Not Installed</source>
+        <translation>未安装 Microsoft Edge WebView2 Runtime</translation>
+    </message>
+    <message>
+        <source>No WebView2 Runtime was detected on this Windows machine (code 0x%1).
+
+To enable the built-in browser:
+1. Install Microsoft Edge WebView2 Runtime (Evergreen Standalone Installer x64 for offline intranets), OR
+2. Extract the WebView2 Fixed Version runtime into FOSTerm&apos;s bin/webview2/ folder.
+
+Meanwhile, you can open this URL directly in your system browser.</source>
+        <translation>当前 Windows 系统未检测到 WebView2 Runtime（错误码 0x%1）。
+
+如需启用内置浏览器，可任选以下方式之一：
+1. 安装 Microsoft Edge WebView2 Runtime（纯内网可下载官方 Evergreen Standalone x64 离线安装包）；或
+2. 将官方 WebView2 Fixed Version 绿色运行时解压至 FOSTerm 的 bin/webview2/ 目录。
+
+你也可以点击下方按钮直接用系统浏览器打开当前网址。</translation>
+    </message>
+    <message>
+        <source>Failed to Initialize WebView2 Environment</source>
+        <translation>初始化 WebView2 环境失败</translation>
+    </message>
+    <message>
+        <source>WebView2 environment creation failed (HRESULT 0x%1).
+Ensure Microsoft Edge WebView2 Runtime is installed and the data folder is writable.</source>
+        <translation>创建 WebView2 环境失败（HRESULT 0x%1）。
+请确认已安装 Microsoft Edge WebView2 Runtime 且数据目录可写。</translation>
+    </message>
+    <message>
+        <source>Failed to Create Browser Host Window</source>
+        <translation>创建浏览器宿主窗口失败</translation>
+    </message>
+    <message>
+        <source>Unable to acquire native window handle for WebView2.</source>
+        <translation>无法获取用于挂载 WebView2 的原生窗口句柄。</translation>
+    </message>
+    <message>
+        <source>Failed to Create WebView2 Controller</source>
+        <translation>创建 WebView2 控制器失败</translation>
+    </message>
+    <message>
+        <source>WebView2 controller creation failed (HRESULT 0x%1).</source>
+        <translation>创建 WebView2 控制器失败（HRESULT 0x%1）。</translation>
+    </message>
+    <message>
+        <source>CreateCoreWebView2Controller returned HRESULT 0x%1.</source>
+        <translation>CreateCoreWebView2Controller 返回错误 HRESULT 0x%1。</translation>
+    </message>
+    <message>
+        <source>Failed to Acquire WebView2 Instance</source>
+        <translation>获取 WebView2 实例失败</translation>
+    </message>
+    <message>
+        <source>Could not obtain ICoreWebView2 from controller.</source>
+        <translation>无法从控制器获取 ICoreWebView2 实例。</translation>
+    </message>
+    <message>
+        <source>Failed to Start WebView2</source>
+        <translation>启动 WebView2 失败</translation>
+    </message>
+    <message>
+        <source>CreateCoreWebView2EnvironmentWithOptions failed (HRESULT 0x%1).</source>
+        <translation>CreateCoreWebView2EnvironmentWithOptions 调用失败（HRESULT 0x%1）。</translation>
+    </message>
+    <message>
+        <source>Built-in Browser Is Available on Windows Only</source>
+        <translation>内置浏览器目前仅支持 Windows</translation>
+    </message>
+    <message>
+        <source>This build does not include the Windows WebView2 browser engine.
+Click &apos;Open in System Browser&apos; to view this URL.</source>
+        <translation>当前构建未包含 Windows WebView2 浏览器引擎。
+请点击「用系统浏览器打开」访问该网址。</translation>
     </message>
 </context>
 </TS>

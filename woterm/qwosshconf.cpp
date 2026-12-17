@@ -394,6 +394,8 @@ QHash<QString, HostInfo> QWoSshConf::parse(const QByteArray& buf)
                     hi.type = Mstsc;
                 }else if(type == "Vnc") {
                     hi.type = Vnc;
+                }else if(type == "Web") {
+                    hi.type = WebBrowser;
                 }else if(type == "SerialPort") {
                     hi.type = SerialPort;
                 }
@@ -509,6 +511,8 @@ QByteArray QWoSshConf::toStream()
                 type = "Mstsc";
             }else if(hi.type == Vnc) {
                 type = "Vnc";
+            }else if(hi.type == WebBrowser) {
+                type = "Web";
             }else if(hi.type == SerialPort) {
                 type = "SerialPort";
             }
@@ -1351,6 +1355,8 @@ bool QWoSshConf::qmlModifyOrAppend(const QVariant &v)
         hi.type = Telnet;
     }else if(type == "Vnc") {
         hi.type = Vnc;
+    }else if(type == "Web") {
+        hi.type = WebBrowser;
     }else {
         hi.type = RLogin;
     }
@@ -1601,6 +1607,8 @@ QVariant QWoSshConf::qmlFind(const QString &name) const
         dm.insert("type", "Mstsc");
     }else if(hi.type == Vnc) {
         dm.insert("type", "Vnc");
+    }else if(hi.type == WebBrowser) {
+        dm.insert("type", "Web");
     }
     return QVariant(dm);
 }

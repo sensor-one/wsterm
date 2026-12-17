@@ -134,6 +134,7 @@ void QWoSessionManagerTab::buildUi()
         m_comboProtocol->addItem(QIcon("../private/skins/black/rlogin.png"), "RLogin", static_cast<int>(RLogin));
         m_comboProtocol->addItem(QIcon("../private/skins/black/mstsc2.png"), "RDP", static_cast<int>(Mstsc));
         m_comboProtocol->addItem(QIcon("../private/skins/black/vnc2.png"), "VNC", static_cast<int>(Vnc));
+        m_comboProtocol->addItem(QIcon("../private/skins/black/link.png"), "Web", static_cast<int>(WebBrowser));
         filterRow->addWidget(m_comboProtocol);
 
         m_editSearch = new QLineEdit(leftPane);
@@ -1332,6 +1333,11 @@ bool QWoSessionManagerTab::handleTreeContextMenu(QContextMenuEvent *ev)
                 menu.addAction(QIcon("../private/skins/black/mstsc2.png"), tr("Connect (RDP)"), this, SLOT(onOpenMstsc()));
             }else if(hi.type == Vnc) {
                 menu.addAction(QIcon("../private/skins/black/vnc2.png"), tr("Connect (VNC)"), this, SLOT(onOpenVnc()));
+            }else if(hi.type == WebBrowser) {
+                const QString webTarget = hi.name;
+                menu.addAction(QIcon("../private/skins/black/link.png"), tr("Open in Browser"), this, [this, webTarget]() {
+                    emit readyToConnect(webTarget, EOT_WEB);
+                });
             }
             if(m_activeTargets.contains(hi.name)) {
                 menu.addAction(QIcon("../private/skins/black/select.png"), tr("Switch to Active Tab"), this, SLOT(onActivateExistingTab()));
@@ -1484,6 +1490,9 @@ void QWoSessionManagerTab::connectHost(const HostInfo &hi)
         break;
     case Vnc:
         emit readyToConnect(hi.name, EOT_VNC);
+        break;
+    case WebBrowser:
+        emit readyToConnect(hi.name, EOT_WEB);
         break;
     case SerialPort:
         emit readyToConnect(hi.name, EOT_SERIALPORT);

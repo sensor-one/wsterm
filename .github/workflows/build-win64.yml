@@ -74,6 +74,24 @@ jobs:
           }
           Expand-Archive -Path $zipPath -DestinationPath . -Force
 
+      - name: Fetch Microsoft WebView2 SDK (header + x64 loader)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $hdrDst = "third\webview2\include\WebView2.h"
+          $dllDst = "third\webview2\winx\bin\WebView2Loader.dll"
+          if (-not ((Test-Path $hdrDst) -and (Test-Path $dllDst))) {
+            $nupkg = Join-Path $env:RUNNER_TEMP "webview2.zip"
+            $extractDir = Join-Path $env:RUNNER_TEMP "webview2_sdk"
+            Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40" -OutFile $nupkg
+            if (Test-Path $extractDir) { Remove-Item -Recurse -Force $extractDir }
+            Expand-Archive -Path $nupkg -DestinationPath $extractDir -Force
+            New-Item -ItemType Directory -Force -Path "third\webview2\include", "third\webview2\winx\bin" | Out-Null
+            Copy-Item -Force (Join-Path $extractDir "build\native\include\WebView2.h") $hdrDst
+            Copy-Item -Force (Join-Path $extractDir "build\native\x64\WebView2Loader.dll") $dllDst
+          }
+          Write-Host "WebView2 SDK ready: $hdrDst, $dllDst"
+
       - name: Compile Chinese translations (.qm)
         shell: pwsh
         run: |

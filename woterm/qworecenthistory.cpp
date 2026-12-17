@@ -80,6 +80,8 @@ void QWoRecentHistory::buildMenu(QMenu *menu)
             return "../private/skins/black/mstsc2.png";
         case EOT_VNC:
             return "../private/skins/black/vnc2.png";
+        case EOT_WEB:
+            return "../private/skins/black/link.png";
         }
         return "";
     };

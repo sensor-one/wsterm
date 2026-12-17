@@ -92,6 +92,9 @@ void QWoHostTreeModel::refreshList()
                         case Vnc:
                             type = "Vnc";
                             break;
+                        case WebBrowser:
+                            type = "Web";
+                            break;
                         case SerialPort:
                             type = "SerialPort";
                             break;
@@ -143,6 +146,7 @@ QVariant QWoHostTreeModel::data(const QModelIndex &index, int role) const
         case RLogin: proto = "rlogin"; break;
         case Mstsc: proto = "rdp mstsc"; break;
         case Vnc: proto = "vnc"; break;
+        case WebBrowser: proto = "web http https"; break;
         case SerialPort: proto = "serial"; break;
         default: break;
         }
@@ -184,6 +188,8 @@ QVariant QWoHostTreeModel::data(const QModelIndex &index, int role) const
             return m_mstscIcon;
         case Vnc:
             return m_vncIcon;
+        case WebBrowser:
+            return QIcon("../private/skins/black/link.png");
         case SerialPort:
             return m_serialIcon;
         default:

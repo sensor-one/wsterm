@@ -27,6 +27,7 @@ enum EHostType{
     SerialPort,
     Mstsc,
     Vnc,
+    WebBrowser,
     All
 };
 
@@ -38,6 +39,7 @@ enum EHostType{
 #define EOT_MSTSC       (6)
 #define EOT_VNC         (7)
 #define EOT_PTY         (8)
+#define EOT_WEB         (9)
 
 #define ROLE_INDEX              (Qt::UserRole+1)
 #define ROLE_HOSTINFO           (Qt::UserRole+2)
@@ -163,6 +165,8 @@ struct HostInfo{
             return "mstsc";
         }else if(t == Vnc) {
             return "vnc";
+        }else if(t == WebBrowser) {
+            return "web";
         }else if(t == SerialPort) {
             return "terminal";
         }

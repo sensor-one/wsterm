@@ -29,7 +29,8 @@ public:
         eSerialport, //
         eVnc,
         ePlaybook,
-        eSessionManager
+        eSessionManager,
+        eWebBrowser
     };
 
     enum ESessionState {

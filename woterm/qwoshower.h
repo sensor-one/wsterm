@@ -51,6 +51,7 @@ private:
         ELT_RLOGIN = 5,
         ELT_RDP = 6,
         ELT_VNC = 7,
+        ELT_WEB = 8,
         ELT_SERIALPORT = 8,
         ELT_PLAYBOOK = 9,
         ELT_SCRIPT,
@@ -82,6 +83,8 @@ public:
 
     bool openMstsc(const QString& target);
     bool openVnc(const QString& target);
+    bool openWebBrowser(const QString& url = QString(), const QString& title = QString(), bool ignoreCertErrors = false);
+    bool openWebSession(const QString& target);
     bool openSerialPort(const QString& portName = QString());
     bool openSerialSession(const QString& target);
     void setBackgroundColor(const QColor& clr);
@@ -168,6 +171,7 @@ private:
     QIcon m_mtsico;
     QIcon m_serico;
     QIcon m_vncico;
+    QIcon m_webico;
     QPointer<QTabBar> m_tab;
     QPointer<QMenu> m_tabMenu;
     QFont m_font;

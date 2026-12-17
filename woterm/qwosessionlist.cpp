@@ -168,6 +168,7 @@ void QWoSessionList::buildUi()
         m_comboProtocol->addItem("RLogin", static_cast<int>(RLogin));
         m_comboProtocol->addItem("RDP", static_cast<int>(Mstsc));
         m_comboProtocol->addItem("VNC", static_cast<int>(Vnc));
+        m_comboProtocol->addItem("Web", static_cast<int>(WebBrowser));
 
         searchRow->addWidget(m_input, 1);
         searchRow->addWidget(m_comboProtocol);
@@ -469,6 +470,9 @@ void QWoSessionList::tryToConnect(const HostInfo &hi)
         break;
     case Vnc:
         emit readyToConnect(hi.name, EOT_VNC);
+        break;
+    case WebBrowser:
+        emit readyToConnect(hi.name, EOT_WEB);
         break;
     case SerialPort:
         emit openSerialPortRequested();
@@ -1122,6 +1126,12 @@ bool QWoSessionList::handleListViewContextMenu(QContextMenuEvent *ev)
             }
             if(hi.type == Vnc) {
                 menu.addAction(QIcon("../private/skins/black/vnc2.png"), tr("VncConnect"), this, SLOT(onListViewItemOpenVnc()));
+            }
+            if(hi.type == WebBrowser) {
+                const QString webTarget = hi.name;
+                menu.addAction(QIcon("../private/skins/black/link.png"), tr("Open in Browser"), this, [this, webTarget]() {
+                    emit readyToConnect(webTarget, EOT_WEB);
+                });
             }
             if(hi.type == SerialPort) {
                 menu.addAction(QIcon("../private/skins/black/serialport.png"), tr("SerialConnect"), this, SLOT(onListViewItemOpenSerialPort()));

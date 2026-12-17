@@ -549,6 +549,9 @@ void QWoSessionManage::onTreeItemDoubleClicked(const QModelIndex &idx)
     case Vnc:
         emit readyToConnect(hi.name, EOT_VNC);
         break;
+    case WebBrowser:
+        emit readyToConnect(hi.name, EOT_WEB);
+        break;
     case SerialPort:
         emit readyToConnect(hi.name, EOT_SERIALPORT);
         break;
@@ -677,6 +680,13 @@ bool QWoSessionManage::handleTreeViewContextMenu(QContextMenuEvent *ev)
         }
         if(hi.type == Vnc) {
             menu.addAction(QIcon("../private/skins/black/vnc2.png"), tr("VncConnect"), this, SLOT(onVncConnectReady()));
+        }
+        if(hi.type == WebBrowser) {
+            const QString webTarget = hi.name;
+            menu.addAction(QIcon("../private/skins/black/link.png"), tr("Open in Browser"), this, [this, webTarget]() {
+                emit readyToConnect(webTarget, EOT_WEB);
+                close();
+            });
         }
         if(hi.type == SerialPort) {
             menu.addAction(QIcon("../private/skins/black/serialport.png"), tr("SerialConnect"), this, SLOT(onSerialPortConnectReady()));
