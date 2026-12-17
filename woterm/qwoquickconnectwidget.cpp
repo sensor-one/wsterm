@@ -10,6 +10,7 @@
 *******************************************************************************************/
 
 #include "qwoquickconnectwidget.h"
+#include "qwocredentialvault.h"
 #include "qwosshconf.h"
 #include "qwosetting.h"
 #include "qwohostlistmodel.h"
@@ -206,6 +207,7 @@ void QWoQuickConnectWidget::buildUi()
         m_editUser->setPlaceholderText(tr("Login username (e.g. root)"));
         userRow->addWidget(lblUser);
         userRow->addWidget(m_editUser, 1);
+        userRow->addWidget(QWoCredentialVault::createUsernamePickerButton(m_editUser, m_rowUser));
         netLayout->addWidget(m_rowUser);
 
         // Auth type row (SSH / SFTP)
@@ -241,6 +243,7 @@ void QWoQuickConnectWidget::buildUi()
         m_btnEye->setFixedSize(26, 24);
         pwdRow->addWidget(lblPwd);
         pwdRow->addWidget(m_editPassword, 1);
+        pwdRow->addWidget(QWoCredentialVault::createPasswordPickerButton(m_editPassword, m_rowPassword, m_editUser));
         pwdRow->addWidget(m_btnEye);
         netLayout->addWidget(m_rowPassword);
         QObject::connect(m_btnEye, SIGNAL(clicked()), this, SLOT(onTogglePasswordEcho()));
@@ -1353,6 +1356,7 @@ void QWoQuickConnectWidget::onConnectClicked()
     hi.host = m_editHost->text().trimmed();
     hi.port = m_editPort->text().trimmed().toInt();
     hi.user = m_editUser->text().trimmed();
+    QWoCredentialVault::recordUsername(hi.user);
 
     if(hi.host.isEmpty()) {
         QKxMessageBox::warning(this, tr("Quick Connect"), tr("Host address cannot be empty."));

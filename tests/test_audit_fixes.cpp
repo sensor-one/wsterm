@@ -13,6 +13,7 @@
 #include "qkxtermitem.h"
 #include "qwocommanddispatch.h"
 #include "qwocommandhistory.h"
+#include "qwocredentialvault.h"
 
 static int g_pass = 0;
 static int g_fail = 0;
@@ -687,6 +688,51 @@ int main(int argc, char **argv)
                   "Font metrics: Consolas keeps fast-path for regular and bold");
             verifyRenderedAlignment(QStringLiteral("Consolas"), 12, false, "Font alignment: Consolas regular");
         }
+    }
+
+    // Saved usernames, passwords, and account combos (QWoCredentialVault helpers)
+    {
+        QStringList users = WoCredentialVaultUtil::normalizeUsernames(
+            QStringList() << "admin" << " " << "admin" << "ubuntu");
+        check(users.size() == 3 && users.at(0) == "admin" && users.at(1) == "ubuntu" && users.contains("root"),
+              "normalizeUsernames deduplicates and always keeps root available");
+
+        QList<WoSavedPassword> pwds;
+        WoSavedPassword p1;
+        p1.id = QStringLiteral("p1");
+        p1.label = QStringLiteral("Intranet");
+        p1.password = QStringLiteral("Pass123!");
+        p1.isDefault = true;
+        pwds << p1;
+        QList<WoSavedPassword> pwdsRt = WoCredentialVaultUtil::deserializePasswords(
+            WoCredentialVaultUtil::serializePasswords(pwds));
+        check(pwdsRt.size() == 1 && pwdsRt.at(0).label == "Intranet"
+                  && pwdsRt.at(0).password == "Pass123!" && pwdsRt.at(0).isDefault,
+              "saved passwords serialize and deserialize cleanly");
+
+        QList<WoSavedAccountCombo> combos;
+        WoSavedAccountCombo c1;
+        c1.id = QStringLiteral("c1");
+        c1.label = QStringLiteral("Prod");
+        c1.username = QStringLiteral("root");
+        c1.password = QStringLiteral("RootPwd!");
+        c1.isDefault = true;
+        combos << c1;
+        QList<WoSavedAccountCombo> combosRt = WoCredentialVaultUtil::deserializeCombos(
+            WoCredentialVaultUtil::serializeCombos(combos));
+        check(combosRt.size() == 1 && combosRt.at(0).username == "root"
+                  && combosRt.at(0).password == "RootPwd!" && combosRt.at(0).isDefault,
+              "saved account combos serialize and deserialize cleanly");
+
+        QString defU, defP;
+        WoCredentialVaultUtil::resolveNewSessionDefaults("ubuntu", pwdsRt, combosRt, &defU, &defP);
+        check(defU == "root" && defP == "RootPwd!",
+              "default account combo takes precedence over standalone username/password defaults");
+
+        combosRt[0].isDefault = false;
+        WoCredentialVaultUtil::resolveNewSessionDefaults("ubuntu", pwdsRt, combosRt, &defU, &defP);
+        check(defU == "ubuntu" && defP == "Pass123!",
+              "standalone default username and password apply when no default combo is set");
     }
 
     std::printf("test_audit_fixes: %d passed, %d failed\n", g_pass, g_fail);

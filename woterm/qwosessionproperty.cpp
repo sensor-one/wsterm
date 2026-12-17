@@ -11,6 +11,7 @@
 
 #include "qwosessionproperty.h"
 #include "ui_qwosessionproperty.h"
+#include "qwocredentialvault.h"
 #include "qwoutils.h"
 #include "qwosshconf.h"
 #include "qwohostlistmodel.h"
@@ -304,6 +305,19 @@ void QWoSessionProperty::init()
 
     QObject::connect(ui->btnGroupAdd, SIGNAL(clicked()), this, SLOT(onGroupAddCliecked()));
 
+    if(ui->loginNameLayout) {
+        ui->loginNameLayout->addWidget(QWoCredentialVault::createUsernamePickerButton(ui->loginName, this));
+    }
+    if(ui->passwordLayout) {
+        ui->passwordLayout->addWidget(QWoCredentialVault::createPasswordPickerButton(ui->password, this, ui->loginName));
+    }
+    if(m_name.isEmpty()) {
+        QWoCredentialVault::applyNewSessionDefaults(ui->loginName, ui->password);
+        if(!ui->password->text().isEmpty() && ui->loginType->count() > 1) {
+            ui->loginType->setCurrentIndex(1);
+        }
+    }
+
     QStringList names = QWoSshConf::instance()->groupNameList();
     QStringListModel *model = new QStringListModel(names, ui->groupBox);
     ui->groupBox->setModel(model);
@@ -444,6 +458,7 @@ void QWoSessionProperty::onTypeConnect()
     if(!saveConfig()) {
         return;
     }
+    QWoCredentialVault::recordUsername(ui->loginName->text());
     QString name = ui->name->text();
     QString type = ui->type->currentText();
     if(type == "SshWithSftp") {
@@ -469,6 +484,7 @@ void QWoSessionProperty::onTypeSave()
     if(!saveConfig()) {
         return;
     }
+    QWoCredentialVault::recordUsername(ui->loginName->text());
     done(Save);
 }
 

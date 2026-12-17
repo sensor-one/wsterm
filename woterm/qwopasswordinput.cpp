@@ -11,8 +11,12 @@
 
 #include "qwopasswordinput.h"
 #include "ui_qwopasswordinput.h"
+#include "qwocredentialvault.h"
 
 #include "qkxmessagebox.h"
+
+#include <QHBoxLayout>
+#include <QToolButton>
 
 #include <QPainter>
 #include <QMouseEvent>
@@ -46,6 +50,20 @@ QWoPasswordInput::QWoPasswordInput(QWidget *parent)
     QObject::connect(ui->visible, SIGNAL(clicked(bool)), this, SLOT(onPasswordVisible(bool)));
     QObject::connect(ui->btnFinish, SIGNAL(clicked()), this, SLOT(onClose()));
     QObject::connect(ui->password, SIGNAL(returnPressed()), this, SLOT(onClose()));
+
+    // Place a compact saved-password picker right beside the password input
+    const int pwdIdx = ui->verticalLayout_2->indexOf(ui->password);
+    if(pwdIdx >= 0) {
+        ui->verticalLayout_2->removeWidget(ui->password);
+        QHBoxLayout *pwdRow = new QHBoxLayout();
+        pwdRow->setContentsMargins(0, 0, 0, 0);
+        pwdRow->setSpacing(4);
+        QToolButton *btnPwdPick = QWoCredentialVault::createPasswordPickerButton(ui->password, this, nullptr);
+        btnPwdPick->setFixedSize(28, 32);
+        pwdRow->addWidget(ui->password, 1);
+        pwdRow->addWidget(btnPwdPick);
+        ui->verticalLayout_2->insertLayout(pwdIdx, pwdRow);
+    }
 
     ui->save->setCursor(Qt::PointingHandCursor);
     ui->visible->setCursor(Qt::PointingHandCursor);

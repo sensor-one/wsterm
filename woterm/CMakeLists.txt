@@ -96,6 +96,7 @@ set(SOURCE_FILES
     qwoquickcommandbar.cpp
     qwocommandinputwidget.cpp
     qwocommandhistory.cpp
+    qwocredentialvault.cpp
     qwotermautocompletepopup.cpp
     qwosessionproperty.cpp
     qwosessionrdpproperty.cpp
@@ -291,6 +292,7 @@ set(HEADER_FILES
     qwoquickcommandbar.h
     qwocommandinputwidget.h
     qwocommandhistory.h
+    qwocredentialvault.h
     qwotermautocompletepopup.h
     qwocrtbuttonbarparser.h
     qwowindtermsessionparser.h

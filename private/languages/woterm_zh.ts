@@ -13897,4 +13897,167 @@ Tip: Setting Terminal Copy to Ctrl+C smartly copies when text is selected and se
         <translation>Tab 补全  ↑/↓+Enter 执行  Esc 关闭</translation>
     </message>
 </context>
+<context>
+    <name>QWoCredentialVault</name>
+    <message>
+        <source>Add Account Combo</source>
+        <translation>添加常用账号组合</translation>
+    </message>
+    <message>
+        <source>Edit Account Combo</source>
+        <translation>编辑常用账号组合</translation>
+    </message>
+    <message>
+        <source>Optional label (e.g. Intranet Prod)</source>
+        <translation>备注名称（可选，如：内网生产）</translation>
+    </message>
+    <message>
+        <source>e.g. root</source>
+        <translation>例如 root</translation>
+    </message>
+    <message>
+        <source>Show password</source>
+        <translation>显示密码</translation>
+    </message>
+    <message>
+        <source>Set as default for New Session</source>
+        <translation>设为新建会话默认自动填充</translation>
+    </message>
+    <message>
+        <source>Label:</source>
+        <translation>备注名：</translation>
+    </message>
+    <message>
+        <source>Username:</source>
+        <translation>用户名：</translation>
+    </message>
+    <message>
+        <source>Password:</source>
+        <translation>密码：</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>保存</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Warning</source>
+        <translation>提示</translation>
+    </message>
+    <message>
+        <source>Please enter at least a username or password.</source>
+        <translation>请至少输入用户名或密码。</translation>
+    </message>
+    <message>
+        <source>Add Saved Password</source>
+        <translation>添加常用密码</translation>
+    </message>
+    <message>
+        <source>Edit Saved Password</source>
+        <translation>编辑常用密码</translation>
+    </message>
+    <message>
+        <source>Optional label (e.g. Intranet Common)</source>
+        <translation>备注名称（可选，如：内网通用）</translation>
+    </message>
+    <message>
+        <source>Password cannot be empty.</source>
+        <translation>密码不能为空。</translation>
+    </message>
+    <message>
+        <source>Select or save common username</source>
+        <translation>选择或保存常用用户名</translation>
+    </message>
+    <message>
+        <source>Save Current Username</source>
+        <translation>保存当前用户名</translation>
+    </message>
+    <message>
+        <source>Set Current as Default</source>
+        <translation>将当前设为新建默认</translation>
+    </message>
+    <message>
+        <source>Set &apos;%1&apos; as Default</source>
+        <translation>将 &apos;%1&apos; 设为新建默认</translation>
+    </message>
+    <message>
+        <source>Clear Default Username</source>
+        <translation>取消默认用户名</translation>
+    </message>
+    <message>
+        <source>Remove Username</source>
+        <translation>移除常用用户名</translation>
+    </message>
+    <message>
+        <source>Select saved account combo (username + password) or saved password</source>
+        <translation>选择常用账号组合（用户名+密码）或常用密码</translation>
+    </message>
+    <message>
+        <source>Select or save common password</source>
+        <translation>选择或保存常用密码</translation>
+    </message>
+    <message>
+        <source>-- Account Combos (User + Pass) --</source>
+        <translation>── 常用账号组合（用户名 + 密码）──</translation>
+    </message>
+    <message>
+        <source>-- Passwords from Account Combos --</source>
+        <translation>── 账号组合中的密码 ──</translation>
+    </message>
+    <message>
+        <source>-- Saved Passwords --</source>
+        <translation>── 常用密码 ──</translation>
+    </message>
+    <message>
+        <source>No saved passwords yet</source>
+        <translation>暂无已保存的常用密码</translation>
+    </message>
+    <message>
+        <source>Save Current User + Password Combo...</source>
+        <translation>保存当前「用户名 + 密码」组合...</translation>
+    </message>
+    <message>
+        <source>Save Current Password...</source>
+        <translation>保存当前密码...</translation>
+    </message>
+    <message>
+        <source>Manage Saved Passwords &amp; Combos...</source>
+        <translation>管理常用密码与账号组合...</translation>
+    </message>
+    <message>
+        <source>Manage Saved Passwords &amp; Account Combos</source>
+        <translation>管理常用密码与账号组合</translation>
+    </message>
+    <message>
+        <source>Add...</source>
+        <translation>新增...</translation>
+    </message>
+    <message>
+        <source>Edit...</source>
+        <translation>编辑...</translation>
+    </message>
+    <message>
+        <source>Toggle Default</source>
+        <translation>设为/取消默认</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>删除</translation>
+    </message>
+    <message>
+        <source>Account Combos (User + Pass)</source>
+        <translation>账号组合（用户名 + 密码）</translation>
+    </message>
+    <message>
+        <source>Saved Passwords</source>
+        <translation>常用密码</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>关闭</translation>
+    </message>
+</context>
 </TS>
