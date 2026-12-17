@@ -307,10 +307,12 @@ protected:
                 p.setRenderHint(QPainter::Antialiasing, true);
                 p.fillPath(cardPath, isHovered ? pal.hoverFill : pal.fill);
                 p.setClipPath(cardPath, Qt::IntersectClip);
-                p.fillRect(QRect(cardRect.left(), cardRect.top(), cardRect.width() + 1, 2), pal.topBar);
+                // Bottom 2px accent bar distinguishes background output tabs from the active tab's top 3px warm-amber bar
+                p.fillRect(QRect(cardRect.left(), cardRect.bottom() - 1, cardRect.width() + 1, 2), pal.topBar);
                 p.setPen(QPen(pal.border, 1.0));
-                p.drawLine(cardRect.left(), cardRect.top() + 2, cardRect.left(), cardRect.bottom());
-                p.drawLine(cardRect.right(), cardRect.top() + 2, cardRect.right(), cardRect.bottom());
+                p.drawLine(cardRect.left(), cardRect.top(), cardRect.right(), cardRect.top());
+                p.drawLine(cardRect.left(), cardRect.top(), cardRect.left(), cardRect.bottom());
+                p.drawLine(cardRect.right(), cardRect.top(), cardRect.right(), cardRect.bottom());
                 p.restore();
             }
 

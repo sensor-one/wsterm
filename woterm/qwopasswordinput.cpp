@@ -58,7 +58,7 @@ QWoPasswordInput::QWoPasswordInput(QWidget *parent)
         QHBoxLayout *pwdRow = new QHBoxLayout();
         pwdRow->setContentsMargins(0, 0, 0, 0);
         pwdRow->setSpacing(4);
-        QToolButton *btnPwdPick = QWoCredentialVault::createPasswordPickerButton(ui->password, this, nullptr);
+        QToolButton *btnPwdPick = QWoCredentialVault::createPasswordPickerButton(ui->password, this, true);
         btnPwdPick->setFixedSize(28, 32);
         pwdRow->addWidget(ui->password, 1);
         pwdRow->addWidget(btnPwdPick);

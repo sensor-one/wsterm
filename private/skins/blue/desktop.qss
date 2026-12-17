@@ -236,9 +236,9 @@ QTabBar#mainTabBar::tab {
 }
 
 QTabBar::tab:selected {
-    background: rgba(128,128,128,145);
+    background: rgba(88, 66, 28, 210);
     color: rgb(255,255,255);
-    border-top: 3px solid #4da6ff;
+    border-top: 3px solid #f59e0b;
 }
 
 QTabBar::tab:!selected {

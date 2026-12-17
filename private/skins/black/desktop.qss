@@ -436,20 +436,20 @@ QTabBar#mainTabBar::tab:hover {
 }
 
 QTabBar::tab:selected {
-    background-color: #1e232b;
+    background-color: #2a241a;
     color: #ffffff;
-    border-top: 3px solid #2ea0ff;
-    border-left: 1px solid #525d6d;
-    border-right: 1px solid #525d6d;
+    border-top: 3px solid #f59e0b;
+    border-left: 1px solid #6b5324;
+    border-right: 1px solid #6b5324;
     border-bottom: 0px;
 }
 
 QTabBar#mainTabBar::tab:selected {
-    background-color: #1e242e;
+    background-color: #2a241a;
     color: #ffffff;
-    border-top: 3px solid #2ea0ff;
-    border-left: 1px solid #566376;
-    border-right: 1px solid #566376;
+    border-top: 3px solid #f59e0b;
+    border-left: 1px solid #6b5324;
+    border-right: 1px solid #6b5324;
     border-bottom: 0px;
 }
 

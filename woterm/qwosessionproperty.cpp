@@ -225,7 +225,7 @@ void QWoSessionProperty::init()
         ways.append(tr("Identify first"));
         ui->loginType->setModel(new QStringListModel(ways, this));
         QObject::connect(ui->loginType, SIGNAL(currentIndexChanged(int)), this, SLOT(onAuthCurrentIndexChanged(int)));
-        ui->loginType->setCurrentIndex(0);
+        ui->loginType->setCurrentIndex(1);
         onAuthCurrentIndexChanged(ui->loginType->currentIndex());
     }
     {
@@ -305,17 +305,22 @@ void QWoSessionProperty::init()
 
     QObject::connect(ui->btnGroupAdd, SIGNAL(clicked()), this, SLOT(onGroupAddCliecked()));
 
+    if(ui->loginTypeLayout) {
+        // Place Account Combo picker right beside LoginType (before the trailing horizontal spacer)
+        ui->loginTypeLayout->insertWidget(2, QWoCredentialVault::createComboPickerButton(ui->loginName, ui->password, this, ui->loginType));
+    }
     if(ui->loginNameLayout) {
         ui->loginNameLayout->addWidget(QWoCredentialVault::createUsernamePickerButton(ui->loginName, this));
     }
     if(ui->passwordLayout) {
-        ui->passwordLayout->addWidget(QWoCredentialVault::createPasswordPickerButton(ui->password, this, ui->loginName));
+        ui->passwordLayout->addWidget(QWoCredentialVault::createPasswordPickerButton(ui->password, this, false));
     }
+    setTabOrder(ui->host, ui->port);
+    setTabOrder(ui->port, ui->loginType);
+    setTabOrder(ui->loginType, ui->loginName);
+    setTabOrder(ui->loginName, ui->password);
     if(m_name.isEmpty()) {
         QWoCredentialVault::applyNewSessionDefaults(ui->loginName, ui->password);
-        if(!ui->password->text().isEmpty() && ui->loginType->count() > 1) {
-            ui->loginType->setCurrentIndex(1);
-        }
     }
 
     QStringList names = QWoSshConf::instance()->groupNameList();

@@ -248,11 +248,11 @@ QTabBar::tab:hover {
 }
 
 QTabBar::tab:selected {
-    background: rgb(0, 68, 168);
-    color: white;
-    border-top: 3px solid #38bdf8;
-    border-left: 1px solid rgb(0, 56, 140);
-    border-right: 1px solid rgb(0, 56, 140);
+    background: #ffffff;
+    color: #78350f;
+    border-top: 3px solid #d97706;
+    border-left: 1px solid #f59e0b;
+    border-right: 1px solid #f59e0b;
 }
 
 QTabBar::tab:!selected {

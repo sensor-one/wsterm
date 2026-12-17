@@ -99,20 +99,6 @@
       </layout>
      </item>
      <item>
-      <layout class="QHBoxLayout" name="loginNameLayout">
-       <item>
-        <widget class="QLabel" name="label_4">
-         <property name="text">
-          <string>  LoginName:</string>
-         </property>
-        </widget>
-       </item>
-       <item>
-        <widget class="QLineEdit" name="loginName"/>
-       </item>
-      </layout>
-     </item>
-     <item>
       <layout class="QHBoxLayout" name="loginTypeLayout">
        <item>
         <widget class="QLabel" name="label_5">
@@ -136,6 +122,20 @@
           </size>
          </property>
         </spacer>
+       </item>
+      </layout>
+     </item>
+     <item>
+      <layout class="QHBoxLayout" name="loginNameLayout">
+       <item>
+        <widget class="QLabel" name="label_4">
+         <property name="text">
+          <string>  LoginName:</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLineEdit" name="loginName"/>
        </item>
       </layout>
      </item>

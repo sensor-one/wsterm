@@ -15,6 +15,7 @@
 
 #include <QAction>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QCoreApplication>
 #include <QDialog>
 #include <QFormLayout>
@@ -389,35 +390,31 @@ QToolButton *QWoCredentialVault::createUsernamePickerButton(QLineEdit *userEdit,
     return btn;
 }
 
-QToolButton *QWoCredentialVault::createPasswordPickerButton(QLineEdit *passEdit, QWidget *parent, QLineEdit *pairedUserEdit)
+QToolButton *QWoCredentialVault::createComboPickerButton(QLineEdit *userEdit, QLineEdit *passEdit, QWidget *parent, QComboBox *authCombo)
 {
     QToolButton *btn = new QToolButton(parent);
-    btn->setText(QString::fromUtf8("\xE2\x96\xBE"));
-    btn->setToolTip(pairedUserEdit
-                        ? trVault("Select saved account combo (username + password) or saved password")
-                        : trVault("Select or save common password"));
+    btn->setText(trVault("Accounts") + QString::fromUtf8(" \xE2\x96\xBE"));
+    btn->setToolTip(trVault("Select saved account combo (auto-fills username and password)"));
     btn->setPopupMode(QToolButton::InstantPopup);
     btn->setCursor(Qt::PointingHandCursor);
-    btn->setFixedSize(26, 24);
+    btn->setFixedHeight(24);
     btn->setFocusPolicy(Qt::NoFocus);
 
     QMenu *menu = new QMenu(btn);
     btn->setMenu(menu);
 
+    QPointer<QLineEdit> pUser(userEdit);
     QPointer<QLineEdit> pPass(passEdit);
-    QPointer<QLineEdit> pUser(pairedUserEdit);
+    QPointer<QComboBox> pAuth(authCombo);
     QPointer<QWidget> pParent(parent);
 
-    QObject::connect(menu, &QMenu::aboutToShow, menu, [menu, pPass, pUser, pParent]() {
+    QObject::connect(menu, &QMenu::aboutToShow, menu, [menu, pUser, pPass, pAuth, pParent]() {
         menu->clear();
         const QList<WoSavedAccountCombo> combos = savedCombos();
-        const QList<WoSavedPassword> passwords = savedPasswords();
-
-        if(!combos.isEmpty()) {
-            QAction *hdr = menu->addAction(
-                pUser ? trVault("-- Account Combos (User + Pass) --")
-                      : trVault("-- Passwords from Account Combos --"));
-            hdr->setEnabled(false);
+        if(combos.isEmpty()) {
+            QAction *emptyAct = menu->addAction(trVault("No saved account combos yet"));
+            emptyAct->setEnabled(false);
+        }else{
             for(int i = 0; i < combos.size(); ++i) {
                 const WoSavedAccountCombo c = combos.at(i);
                 QString txt = escapeMenuText(WoCredentialVaultUtil::formatComboDisplay(c));
@@ -425,7 +422,10 @@ QToolButton *QWoCredentialVault::createPasswordPickerButton(QLineEdit *passEdit,
                     txt.prepend(starPrefix());
                 }
                 QAction *act = menu->addAction(txt);
-                QObject::connect(act, &QAction::triggered, menu, [pPass, pUser, c]() {
+                QObject::connect(act, &QAction::triggered, menu, [pUser, pPass, pAuth, c]() {
+                    if(pAuth && !c.password.isEmpty() && pAuth->count() > 1) {
+                        pAuth->setCurrentIndex(1);
+                    }
                     if(pUser && !c.username.isEmpty()) {
                         pUser->setText(c.username);
                     }
@@ -437,12 +437,78 @@ QToolButton *QWoCredentialVault::createPasswordPickerButton(QLineEdit *passEdit,
             }
         }
 
-        if(!passwords.isEmpty()) {
-            if(!combos.isEmpty()) {
-                menu->addSeparator();
+        menu->addSeparator();
+        const QString curUser = pUser ? pUser->text().trimmed() : QString();
+        const QString curPass = pPass ? pPass->text() : QString();
+        QAction *actSaveCombo = menu->addAction(trVault("Save Current User + Password Combo..."));
+        actSaveCombo->setEnabled(!curUser.isEmpty() || !curPass.isEmpty());
+        QObject::connect(actSaveCombo, &QAction::triggered, menu, [pParent, curUser, curPass]() {
+            WoSavedAccountCombo item;
+            item.username = curUser;
+            item.password = curPass;
+            if(showComboEditDialog(pParent, &item, true)) {
+                addSavedCombo(item.label, item.username, item.password, item.isDefault);
             }
-            QAction *hdr = menu->addAction(trVault("-- Saved Passwords --"));
+        });
+
+        QAction *actManage = menu->addAction(trVault("Manage Saved Passwords & Combos..."));
+        QObject::connect(actManage, &QAction::triggered, menu, [pParent]() {
+            openManagerDialog(pParent);
+        });
+    });
+
+    return btn;
+}
+
+QToolButton *QWoCredentialVault::createPasswordPickerButton(QLineEdit *passEdit, QWidget *parent, bool includeComboPasswords)
+{
+    QToolButton *btn = new QToolButton(parent);
+    btn->setText(QString::fromUtf8("\xE2\x96\xBE"));
+    btn->setToolTip(trVault("Select or save common password"));
+    btn->setPopupMode(QToolButton::InstantPopup);
+    btn->setCursor(Qt::PointingHandCursor);
+    btn->setFixedSize(26, 24);
+    btn->setFocusPolicy(Qt::NoFocus);
+
+    QMenu *menu = new QMenu(btn);
+    btn->setMenu(menu);
+
+    QPointer<QLineEdit> pPass(passEdit);
+    QPointer<QWidget> pParent(parent);
+
+    QObject::connect(menu, &QMenu::aboutToShow, menu, [menu, pPass, pParent, includeComboPasswords]() {
+        menu->clear();
+        const QList<WoSavedAccountCombo> combos = includeComboPasswords ? savedCombos() : QList<WoSavedAccountCombo>();
+        const QList<WoSavedPassword> passwords = savedPasswords();
+
+        if(includeComboPasswords && !combos.isEmpty()) {
+            QAction *hdr = menu->addAction(trVault("-- Passwords from Account Combos --"));
             hdr->setEnabled(false);
+            for(int i = 0; i < combos.size(); ++i) {
+                const WoSavedAccountCombo c = combos.at(i);
+                if(c.password.isEmpty()) {
+                    continue;
+                }
+                QString txt = escapeMenuText(WoCredentialVaultUtil::formatComboDisplay(c));
+                if(c.isDefault) {
+                    txt.prepend(starPrefix());
+                }
+                QAction *act = menu->addAction(txt);
+                QObject::connect(act, &QAction::triggered, menu, [pPass, c]() {
+                    if(pPass) {
+                        pPass->setText(c.password);
+                        pPass->setFocus();
+                    }
+                });
+            }
+        }
+
+        if(!passwords.isEmpty()) {
+            if(includeComboPasswords && !combos.isEmpty()) {
+                menu->addSeparator();
+                QAction *hdr = menu->addAction(trVault("-- Saved Passwords --"));
+                hdr->setEnabled(false);
+            }
             for(int i = 0; i < passwords.size(); ++i) {
                 const WoSavedPassword p = passwords.at(i);
                 QString txt = escapeMenuText(WoCredentialVaultUtil::formatPasswordDisplay(p));
@@ -459,27 +525,13 @@ QToolButton *QWoCredentialVault::createPasswordPickerButton(QLineEdit *passEdit,
             }
         }
 
-        if(combos.isEmpty() && passwords.isEmpty()) {
+        if((!includeComboPasswords || combos.isEmpty()) && passwords.isEmpty()) {
             QAction *emptyAct = menu->addAction(trVault("No saved passwords yet"));
             emptyAct->setEnabled(false);
         }
 
         menu->addSeparator();
         const QString curPass = pPass ? pPass->text() : QString();
-        const QString curUser = pUser ? pUser->text().trimmed() : QString();
-
-        if(pUser) {
-            QAction *actSaveCombo = menu->addAction(trVault("Save Current User + Password Combo..."));
-            actSaveCombo->setEnabled(!curUser.isEmpty() || !curPass.isEmpty());
-            QObject::connect(actSaveCombo, &QAction::triggered, menu, [pParent, curUser, curPass]() {
-                WoSavedAccountCombo item;
-                item.username = curUser;
-                item.password = curPass;
-                if(showComboEditDialog(pParent, &item, true)) {
-                    addSavedCombo(item.label, item.username, item.password, item.isDefault);
-                }
-            });
-        }
 
         QAction *actSavePass = menu->addAction(trVault("Save Current Password..."));
         actSavePass->setEnabled(!curPass.isEmpty());

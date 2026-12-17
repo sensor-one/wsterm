@@ -18,6 +18,7 @@
 #include <QString>
 #include <QStringList>
 
+class QComboBox;
 class QLineEdit;
 class QToolButton;
 class QWidget;
@@ -262,6 +263,7 @@ public:
     static void applyNewSessionDefaults(QLineEdit *userEdit, QLineEdit *passEdit);
 
     static QToolButton *createUsernamePickerButton(QLineEdit *userEdit, QWidget *parent);
-    static QToolButton *createPasswordPickerButton(QLineEdit *passEdit, QWidget *parent, QLineEdit *pairedUserEdit = nullptr);
+    static QToolButton *createComboPickerButton(QLineEdit *userEdit, QLineEdit *passEdit, QWidget *parent, QComboBox *authCombo = nullptr);
+    static QToolButton *createPasswordPickerButton(QLineEdit *passEdit, QWidget *parent, bool includeComboPasswords = false);
     static void openManagerDialog(QWidget *parent);
 };

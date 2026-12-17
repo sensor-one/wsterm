@@ -196,7 +196,24 @@ void QWoQuickConnectWidget::buildUi()
         hpRow->addWidget(m_editPort);
         netLayout->addLayout(hpRow);
 
-        // User row
+        // Auth type row (SSH / SFTP) - placed right after Host+Port with Account Combo picker beside it
+        m_rowAuth = new QWidget(netPage);
+        QHBoxLayout *authRow = new QHBoxLayout(m_rowAuth);
+        authRow->setContentsMargins(0, 0, 0, 0);
+        authRow->setSpacing(6);
+        QLabel *lblAuth = new QLabel(tr("Auth:"), m_rowAuth);
+        lblAuth->setMinimumWidth(68);
+        m_comboAuth = new QComboBox(m_rowAuth);
+        m_comboAuth->addItem(tr("Auto / Prompt"));
+        m_comboAuth->addItem(tr("Password"));
+        m_comboAuth->addItem(tr("Public Key"));
+        m_comboAuth->setCurrentIndex(1);
+        authRow->addWidget(lblAuth);
+        authRow->addWidget(m_comboAuth, 1);
+        netLayout->addWidget(m_rowAuth);
+        QObject::connect(m_comboAuth, SIGNAL(currentIndexChanged(int)), this, SLOT(onAuthTypeChanged(int)));
+
+        // Username row
         m_rowUser = new QWidget(netPage);
         QHBoxLayout *userRow = new QHBoxLayout(m_rowUser);
         userRow->setContentsMargins(0, 0, 0, 0);
@@ -209,22 +226,6 @@ void QWoQuickConnectWidget::buildUi()
         userRow->addWidget(m_editUser, 1);
         userRow->addWidget(QWoCredentialVault::createUsernamePickerButton(m_editUser, m_rowUser));
         netLayout->addWidget(m_rowUser);
-
-        // Auth type row (SSH / SFTP)
-        m_rowAuth = new QWidget(netPage);
-        QHBoxLayout *authRow = new QHBoxLayout(m_rowAuth);
-        authRow->setContentsMargins(0, 0, 0, 0);
-        authRow->setSpacing(6);
-        QLabel *lblAuth = new QLabel(tr("Auth:"), m_rowAuth);
-        lblAuth->setMinimumWidth(68);
-        m_comboAuth = new QComboBox(m_rowAuth);
-        m_comboAuth->addItem(tr("Auto / Prompt"));
-        m_comboAuth->addItem(tr("Password"));
-        m_comboAuth->addItem(tr("Public Key"));
-        authRow->addWidget(lblAuth);
-        authRow->addWidget(m_comboAuth, 1);
-        netLayout->addWidget(m_rowAuth);
-        QObject::connect(m_comboAuth, SIGNAL(currentIndexChanged(int)), this, SLOT(onAuthTypeChanged(int)));
 
         // Password row
         m_rowPassword = new QWidget(netPage);
@@ -243,10 +244,13 @@ void QWoQuickConnectWidget::buildUi()
         m_btnEye->setFixedSize(26, 24);
         pwdRow->addWidget(lblPwd);
         pwdRow->addWidget(m_editPassword, 1);
-        pwdRow->addWidget(QWoCredentialVault::createPasswordPickerButton(m_editPassword, m_rowPassword, m_editUser));
+        pwdRow->addWidget(QWoCredentialVault::createPasswordPickerButton(m_editPassword, m_rowPassword, false));
         pwdRow->addWidget(m_btnEye);
         netLayout->addWidget(m_rowPassword);
         QObject::connect(m_btnEye, SIGNAL(clicked()), this, SLOT(onTogglePasswordEcho()));
+
+        // Attach Account Combo picker beside Auth dropdown now that m_editUser & m_editPassword exist
+        authRow->addWidget(QWoCredentialVault::createComboPickerButton(m_editUser, m_editPassword, m_rowAuth, m_comboAuth));
 
         // Identity Key row
         m_rowIdentity = new QWidget(netPage);

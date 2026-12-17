@@ -14059,5 +14059,17 @@ Tip: Setting Terminal Copy to Ctrl+C smartly copies when text is selected and se
         <source>Close</source>
         <translation>关闭</translation>
     </message>
+    <message>
+        <source>Accounts</source>
+        <translation>常用账号</translation>
+    </message>
+    <message>
+        <source>Select saved account combo (auto-fills username and password)</source>
+        <translation>选择常用账号组合（一键自动填充用户名和密码）</translation>
+    </message>
+    <message>
+        <source>No saved account combos yet</source>
+        <translation>暂无已保存的账号组合</translation>
+    </message>
 </context>
 </TS>
