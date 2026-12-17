@@ -1030,24 +1030,38 @@ void QWoSetting::setWindTermActiveSidePanel(bool rightSide, const QString &panel
 QString QWoSetting::defaultShortcut(const QString &actionId)
 {
     static const QMap<QString, QString> kDefaults = {
-        {"termPaste",      "Ctrl+V"},
-        {"termCopy",       "Ctrl+Shift+C"},
-        {"selectAll",      "Ctrl+Shift+A"},
-        {"nextTab",        "Ctrl+Tab"},
-        {"prevTab",        "Ctrl+Shift+Tab"},
-        {"duplicateTab",   "Ctrl+Shift+D"},
-        {"closeTab",       "Ctrl+Shift+W"},
-        {"sessionOptions", "Alt+O"},
-        {"sessionManager", "Alt+S"},
-        {"quickConnect",   "Alt+Q"},
-        {"newSession",     "Alt+N"},
-        {"localShell",     "Alt+L"},
-        {"logSession",     ""},
-        {"copyAll",        ""},
-        {"zoomIn",         "Ctrl+="},
-        {"zoomOut",        "Ctrl+-"},
-        {"zoomReset",      "Ctrl+0"},
-        {"fullScreen",     "F11"}
+        {"termPaste",          "Ctrl+V"},
+        {"termCopy",           "Ctrl+Shift+C"},
+        {"selectAll",          "Ctrl+Shift+A"},
+        {"copyAll",            ""},
+        {"findInTerm",         "Ctrl+Shift+F"},
+        {"clearAll",           "Ctrl+Shift+K"},
+        {"clearScreen",        ""},
+        {"clearHistory",       ""},
+        {"resetTermSize",      ""},
+        {"nextTab",            "Ctrl+Tab"},
+        {"prevTab",            "Ctrl+Shift+Tab"},
+        {"duplicateTab",       "Ctrl+Shift+D"},
+        {"closeTab",           "Ctrl+Shift+W"},
+        {"splitVertical",      ""},
+        {"splitHorizontal",    ""},
+        {"sessionOptions",     "Alt+O"},
+        {"sessionManager",     "Alt+S"},
+        {"quickConnect",       "Alt+Q"},
+        {"newSession",         "Alt+N"},
+        {"localShell",         "Alt+L"},
+        {"reconnectSession",   "Alt+R"},
+        {"disconnectSession",  ""},
+        {"openSftp",           "Alt+P"},
+        {"logSession",         ""},
+        {"toggleCmdInput",     "Ctrl+Shift+I"},
+        {"toggleQuickCmdBar",  ""},
+        {"toggleLeftSidebar",  ""},
+        {"toggleRightSidebar", ""},
+        {"zoomIn",             "Ctrl+="},
+        {"zoomOut",            "Ctrl+-"},
+        {"zoomReset",          "Ctrl+0"},
+        {"fullScreen",         "F11"}
     };
     return kDefaults.value(actionId);
 }
@@ -1071,10 +1085,15 @@ void QWoSetting::setCustomShortcut(const QString &actionId, const QKeySequence &
 void QWoSetting::resetCustomShortcuts()
 {
     static const QStringList kIds = {
-        "termPaste", "termCopy", "selectAll", "copyAll",
+        "termPaste", "termCopy", "selectAll", "copyAll", "findInTerm",
+        "clearAll", "clearScreen", "clearHistory", "resetTermSize",
         "nextTab", "prevTab", "duplicateTab", "closeTab",
+        "splitVertical", "splitHorizontal",
         "sessionOptions", "sessionManager", "quickConnect",
-        "newSession", "localShell", "logSession",
+        "newSession", "localShell", "reconnectSession", "disconnectSession",
+        "openSftp", "logSession",
+        "toggleCmdInput", "toggleQuickCmdBar",
+        "toggleLeftSidebar", "toggleRightSidebar",
         "zoomIn", "zoomOut", "zoomReset", "fullScreen"
     };
     for(const QString &id : kIds) {

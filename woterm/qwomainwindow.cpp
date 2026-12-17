@@ -3915,6 +3915,37 @@ void QWoMainWindow::applyCustomShortcuts()
     if(m_actFullScreen) {
         m_actFullScreen->setText(fmtLabel(tr("Full Screen"), QWoSetting::customShortcut("fullScreen")));
     }
+    if(ui->actionFind) {
+        ui->actionFind->setShortcut(QKeySequence());
+        ui->actionFind->setText(fmtLabel(tr("Find..."), QWoSetting::customShortcut("findInTerm")));
+    }
+    if(ui->actionClearAll) {
+        ui->actionClearAll->setText(fmtLabel(tr("Clear All"), QWoSetting::customShortcut("clearAll")));
+    }
+    if(ui->actionClearScreen) {
+        ui->actionClearScreen->setText(fmtLabel(tr("Clear Screen"), QWoSetting::customShortcut("clearScreen")));
+    }
+    if(ui->actionClearHistory) {
+        ui->actionClearHistory->setText(fmtLabel(tr("Clear History"), QWoSetting::customShortcut("clearHistory")));
+    }
+    if(ui->actionResetWindowSize) {
+        ui->actionResetWindowSize->setText(fmtLabel(tr("Reset Window Size"), QWoSetting::customShortcut("resetTermSize")));
+    }
+    if(ui->actionReconnectSession) {
+        ui->actionReconnectSession->setText(fmtLabel(tr("Reconnect Session"), QWoSetting::customShortcut("reconnectSession")));
+    }
+    if(ui->actionStopSession) {
+        ui->actionStopSession->setText(fmtLabel(tr("Stop Session"), QWoSetting::customShortcut("disconnectSession")));
+    }
+    if(m_actCmdInput) {
+        m_actCmdInput->setText(fmtLabel(tr("Command Input Window"), QWoSetting::customShortcut("toggleCmdInput")));
+    }
+    if(m_actQuickCmdBar) {
+        m_actQuickCmdBar->setText(fmtLabel(tr("Quick Command Bar"), QWoSetting::customShortcut("toggleQuickCmdBar")));
+    }
+    if(m_actSftpDock) {
+        m_actSftpDock->setText(fmtLabel(tr("Right Sidebar"), QWoSetting::customShortcut("toggleRightSidebar")));
+    }
 }
 
 bool QWoMainWindow::isPointOnTabCloseButton(int idx, const QPoint &pos) const
@@ -4049,6 +4080,92 @@ bool QWoMainWindow::eventFilter(QObject *obj, QEvent *ev)
             if(!inTextInput && QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("copyAll"))) {
                 if(activeTermWidget() != nullptr) {
                     return dispatch([this]() { onActionCopyAllTriggered(); }, false);
+                }
+            }
+            // Find in Terminal: customizable (default Ctrl+Shift+F)
+            if(!inTextInput && QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("findInTerm"))) {
+                if(activeTermWidget() != nullptr) {
+                    return dispatch([this]() { onActionFindTriggered(); }, false);
+                }
+            }
+            // Clear Screen & Scrollback: customizable (default Ctrl+Shift+K)
+            if(!inTextInput && QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("clearAll"))) {
+                if(activeTermWidget() != nullptr) {
+                    return dispatch([this]() { onActionClearAllTriggered(); }, false);
+                }
+            }
+            // Clear Screen Only: customizable
+            if(!inTextInput && QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("clearScreen"))) {
+                if(activeTermWidget() != nullptr) {
+                    return dispatch([this]() { onActionClearScreenTriggered(); }, false);
+                }
+            }
+            // Clear Scrollback History: customizable
+            if(!inTextInput && QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("clearHistory"))) {
+                if(activeTermWidget() != nullptr) {
+                    return dispatch([this]() { onActionClearHistoryTriggered(); }, false);
+                }
+            }
+            // Reset Terminal Size: customizable
+            if(!inTextInput && QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("resetTermSize"))) {
+                if(activeTermWidget() != nullptr) {
+                    return dispatch([this]() { onActionResetWindowSizeTriggered(); }, false);
+                }
+            }
+            // Reconnect Current Session: customizable (default Alt+R)
+            if(QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("reconnectSession"))) {
+                if(activeShowerWidget() != nullptr) {
+                    return dispatch([this]() { onActionReconnectSessionTriggered(); }, false);
+                }
+            }
+            // Disconnect Current Session: customizable
+            if(QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("disconnectSession"))) {
+                if(activeShowerWidget() != nullptr) {
+                    return dispatch([this]() { onActionStopSessionTriggered(); }, false);
+                }
+            }
+            // Open SFTP for Current Session: customizable (default Alt+P)
+            if(!inTextInput && QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("openSftp"))) {
+                if(QWoTermWidget *tw = activeTermWidget()) {
+                    if(!tw->isLocalShell() && !tw->target().isEmpty()) {
+                        return dispatch([this, tw]() { onOpenSftpTabRequested(tw->target(), tw->gid()); }, false);
+                    }
+                }
+            }
+            // Split Pane Vertically: customizable
+            if(!inTextInput && QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("splitVertical"))) {
+                if(QWoTermWidget *tw = activeTermWidget()) {
+                    return dispatch([tw]() { tw->splitWidget(tw->target(), tw->gid(), true); }, false);
+                }
+            }
+            // Split Pane Horizontally: customizable
+            if(!inTextInput && QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("splitHorizontal"))) {
+                if(QWoTermWidget *tw = activeTermWidget()) {
+                    return dispatch([tw]() { tw->splitWidget(tw->target(), tw->gid(), false); }, false);
+                }
+            }
+            // Toggle Command Input Window: customizable (default Ctrl+Shift+I)
+            if(QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("toggleCmdInput"))) {
+                if(m_cmdInputWidget != nullptr) {
+                    return dispatch([this]() { onToggleCommandInput(!m_cmdInputWidget->isVisible()); }, false);
+                }
+            }
+            // Toggle Quick Command Bar: customizable
+            if(QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("toggleQuickCmdBar"))) {
+                if(m_quickCmdBar != nullptr) {
+                    return dispatch([this]() { onToggleQuickCommandBar(!m_quickCmdBar->isVisible()); }, false);
+                }
+            }
+            // Toggle Left Sidebar: customizable
+            if(QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("toggleLeftSidebar"))) {
+                if(m_sessionDock != nullptr) {
+                    return dispatch([this]() { m_sessionDock->setVisible(!m_sessionDock->isVisible()); }, false);
+                }
+            }
+            // Toggle Right Sidebar (SFTP): customizable
+            if(QWoSetting::matchesKeyEvent(key, mods, QWoSetting::customShortcut("toggleRightSidebar"))) {
+                if(m_sftpDock != nullptr) {
+                    return dispatch([this]() { onToggleSftpDock(); }, false);
                 }
             }
             // Zoom In Terminal: customizable (default Ctrl+=) + Ctrl++

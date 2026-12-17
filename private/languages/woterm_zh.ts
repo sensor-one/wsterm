@@ -5792,6 +5792,34 @@ Please input password to activate it.</source>
         <translation>重置缩放</translation>
     </message>
     <message>
+        <source>Find...</source>
+        <translation>查找...</translation>
+    </message>
+    <message>
+        <source>Clear All</source>
+        <translation>清屏并清空历史</translation>
+    </message>
+    <message>
+        <source>Clear Screen</source>
+        <translation>仅清屏</translation>
+    </message>
+    <message>
+        <source>Clear History</source>
+        <translation>清空回滚历史</translation>
+    </message>
+    <message>
+        <source>Reset Window Size</source>
+        <translation>重置终端尺寸</translation>
+    </message>
+    <message>
+        <source>Reconnect Session</source>
+        <translation>重新连接</translation>
+    </message>
+    <message>
+        <source>Stop Session</source>
+        <translation>断开连接</translation>
+    </message>
+    <message>
         <location filename="../../woterm/qwomainwindow.cpp" line="2057"/>
         <location filename="../../woterm/qwomainwindow.cpp" line="2263"/>
         <source>Full Screen</source>
@@ -12790,6 +12818,62 @@ Tip: Setting Terminal Copy to Ctrl+C smartly copies when text is selected and se
         <location filename="../../woterm/qwosystemoptiondialog.cpp" line="264"/>
         <source>Toggle Full Screen:</source>
         <translation>切换全屏显示：</translation>
+    </message>
+    <message>
+        <source>Find in Terminal:</source>
+        <translation>终端内查找：</translation>
+    </message>
+    <message>
+        <source>Clear Screen &amp; Scrollback:</source>
+        <translation>清屏并清空回滚历史：</translation>
+    </message>
+    <message>
+        <source>Clear Screen Only:</source>
+        <translation>仅清屏（保留历史）：</translation>
+    </message>
+    <message>
+        <source>Clear Scrollback History:</source>
+        <translation>仅清空回滚历史：</translation>
+    </message>
+    <message>
+        <source>Reset Terminal Size:</source>
+        <translation>重置终端尺寸：</translation>
+    </message>
+    <message>
+        <source>Split Pane Vertically:</source>
+        <translation>垂直分屏：</translation>
+    </message>
+    <message>
+        <source>Split Pane Horizontally:</source>
+        <translation>水平分屏：</translation>
+    </message>
+    <message>
+        <source>Reconnect Current Session:</source>
+        <translation>重新连接当前会话：</translation>
+    </message>
+    <message>
+        <source>Disconnect Current Session:</source>
+        <translation>断开当前会话：</translation>
+    </message>
+    <message>
+        <source>Open SFTP for Current Session:</source>
+        <translation>打开当前会话 SFTP：</translation>
+    </message>
+    <message>
+        <source>Toggle Command Input Window:</source>
+        <translation>开关底部命令输入框：</translation>
+    </message>
+    <message>
+        <source>Toggle Quick Command Bar:</source>
+        <translation>开关快捷命令栏：</translation>
+    </message>
+    <message>
+        <source>Toggle Left Sidebar:</source>
+        <translation>开关左侧边栏：</translation>
+    </message>
+    <message>
+        <source>Toggle Right Sidebar (SFTP):</source>
+        <translation>开关右侧边栏（SFTP）：</translation>
     </message>
     <message>
         <location filename="../../woterm/qwosystemoptiondialog.cpp" line="278"/>
