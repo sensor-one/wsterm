@@ -1382,6 +1382,13 @@ void QWoMainWindow::onAppStart()
         }
     }
 
+    if(m_shower && m_shower->tabCount() == 0 && QWoSetting::restoreTabsOnStartup()) {
+        const QByteArray savedTabs = QWoSetting::value("startup/lastTabs").toString().toUtf8();
+        const int savedActiveIdx = QWoSetting::value("startup/lastActiveTabIndex", -1).toInt();
+        if(!savedTabs.isEmpty()) {
+            m_shower->restoreOpenTabs(savedTabs, savedActiveIdx);
+        }
+    }
     if(QWoSetting::localTerminalOnAppStart()) {
         QMetaObject::invokeMethod(this, "onOpenLocalSession", Qt::QueuedConnection);
     }
@@ -4999,6 +5006,12 @@ void QWoMainWindow::saveLastState()
         m_sftpDock->setVisible(curRight);
     }
     m_applyingTabDockState = false;
+    if(m_shower) {
+        int activeTabIdx = -1;
+        const QByteArray tabsJson = m_shower->serializeOpenTabs(&activeTabIdx);
+        QWoSetting::setValue("startup/lastTabs", QString::fromUtf8(tabsJson));
+        QWoSetting::setValue("startup/lastActiveTabIndex", activeTabIdx);
+    }
     QByteArray geom = saveGeometry();
     QWoSetting::setValue("mainwindow/geometry", geom);
 }

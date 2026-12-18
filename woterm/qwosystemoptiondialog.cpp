@@ -331,6 +331,30 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
         actStyleLay->addStretch(1);
         tabBarVBox->addLayout(actStyleLay);
 
+        QHBoxLayout *dblClickLay = new QHBoxLayout();
+        dblClickLay->setSpacing(8);
+        QLabel *lblDblClick = new QLabel(tr("Double-click tab action:"), grpTabBar);
+        m_cmbTabDoubleClickAction = new QComboBox(grpTabBar);
+        m_cmbTabDoubleClickAction->setMinimumWidth(190);
+        m_cmbTabDoubleClickAction->addItem(tr("None (Default)"), QStringLiteral("none"));
+        m_cmbTabDoubleClickAction->addItem(tr("Duplicate Tab (Clone Session)"), QStringLiteral("duplicate"));
+        m_cmbTabDoubleClickAction->addItem(tr("Close Tab"), QStringLiteral("close"));
+        int dblIdx = m_cmbTabDoubleClickAction->findData(QWoSetting::tabDoubleClickAction());
+        m_cmbTabDoubleClickAction->setCurrentIndex(dblIdx >= 0 ? dblIdx : 0);
+        m_cmbTabDoubleClickAction->setToolTip(
+            tr("Action performed when double-clicking an existing tab (double-clicking empty tab bar space always opens a local shell)."));
+        dblClickLay->addWidget(lblDblClick);
+        dblClickLay->addWidget(m_cmbTabDoubleClickAction);
+        dblClickLay->addStretch(1);
+        tabBarVBox->addLayout(dblClickLay);
+
+        m_chkRestoreTabs = new QCheckBox(
+            tr("Restore previously open tabs automatically on startup"), grpTabBar);
+        m_chkRestoreTabs->setChecked(QWoSetting::restoreTabsOnStartup());
+        m_chkRestoreTabs->setToolTip(
+            tr("Remember open sessions, local shells, and Web tabs when closing FOSTerm and reopen them next time."));
+        tabBarVBox->addWidget(m_chkRestoreTabs);
+
         lay->addWidget(grpTabBar);
 
         QGroupBox *grpSidebars = new QGroupBox(tr("Sidebars & SFTP"), tabLayout);
@@ -658,6 +682,12 @@ void QWoSystemOptionDialog::onButtonSaveClicked()
     }
     if(m_cmbTabActivityStyle) {
         QWoSetting::setTabOutputActivityStyle(m_cmbTabActivityStyle->currentData().toString());
+    }
+    if(m_cmbTabDoubleClickAction) {
+        QWoSetting::setTabDoubleClickAction(m_cmbTabDoubleClickAction->currentData().toString());
+    }
+    if(m_chkRestoreTabs) {
+        QWoSetting::setRestoreTabsOnStartup(m_chkRestoreTabs->isChecked());
     }
     if(m_cmbAppIcon) {
         QWoSetting::setAppIconStyle(m_cmbAppIcon->currentData().toString());

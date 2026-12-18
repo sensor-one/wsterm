@@ -188,6 +188,10 @@ public:
     static void setTabOutputActivityHighlight(bool on);
     static QString tabOutputActivityStyle();
     static void setTabOutputActivityStyle(const QString& style);
+    static QString tabDoubleClickAction();
+    static void setTabDoubleClickAction(const QString& action);
+    static bool restoreTabsOnStartup();
+    static void setRestoreTabsOnStartup(bool on);
     static QString appIconStyle();
     static void setAppIconStyle(const QString& style);
     static QString appIconResourcePath(const QString& style = QString());

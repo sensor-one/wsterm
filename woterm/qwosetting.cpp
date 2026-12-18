@@ -895,6 +895,35 @@ void QWoSetting::setTabOutputActivityStyle(const QString &style)
     QWoSetting::setValue("ui/tabOutputActivityStyle", style.trimmed().isEmpty() ? QStringLiteral("blue") : style.trimmed());
 }
 
+QString QWoSetting::tabDoubleClickAction()
+{
+    const QString a = QWoSetting::value("ui/tabDoubleClickAction", QStringLiteral("none")).toString().trimmed().toLower();
+    if(a == QLatin1String("duplicate") || a == QLatin1String("close")) {
+        return a;
+    }
+    return QStringLiteral("none");
+}
+
+void QWoSetting::setTabDoubleClickAction(const QString &action)
+{
+    const QString a = action.trimmed().toLower();
+    if(a == QLatin1String("duplicate") || a == QLatin1String("close")) {
+        QWoSetting::setValue("ui/tabDoubleClickAction", a);
+    }else{
+        QWoSetting::setValue("ui/tabDoubleClickAction", QStringLiteral("none"));
+    }
+}
+
+bool QWoSetting::restoreTabsOnStartup()
+{
+    return QWoSetting::value("startup/restoreTabs", true).toBool();
+}
+
+void QWoSetting::setRestoreTabsOnStartup(bool on)
+{
+    QWoSetting::setValue("startup/restoreTabs", on);
+}
+
 QString QWoSetting::appIconStyle()
 {
     return QWoSetting::value("ui/appIconStyle", QStringLiteral("default")).toString();

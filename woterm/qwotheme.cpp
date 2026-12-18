@@ -100,6 +100,15 @@ QColor QWoTheme::windowBackgroundColor() const
     if(m_skinUniqueName == QLatin1String("gold")) {
         return QColor(87, 67, 13);
     }
+    if(m_skinUniqueName == QLatin1String("dige-black")) {
+        return QColor(0x14, 0x14, 0x14);
+    }
+    if(m_skinUniqueName == QLatin1String("dige-obsidian")) {
+        return QColor(0x0f, 0x12, 0x18);
+    }
+    if(m_skinUniqueName == QLatin1String("dige-matte")) {
+        return QColor(0x1c, 0x1c, 0x1c);
+    }
     return QColor(0x1e, 0x1e, 0x1e);
 }
 
@@ -134,6 +143,51 @@ void QWoTheme::applyPaletteForSkin(const QString &name)
         pal.setColor(QPalette::ButtonText, QColor(255, 251, 230));
         pal.setColor(QPalette::Highlight, QColor(205, 155, 29));
         pal.setColor(QPalette::HighlightedText, QColor(35, 35, 35));
+    }else if(name == QLatin1String("dige-black")) {
+        pal.setColor(QPalette::Window, QColor(0x14, 0x14, 0x14));
+        pal.setColor(QPalette::WindowText, QColor(0xd6, 0xd6, 0xd6));
+        pal.setColor(QPalette::Base, QColor(0x12, 0x12, 0x12));
+        pal.setColor(QPalette::AlternateBase, QColor(0x17, 0x17, 0x17));
+        pal.setColor(QPalette::ToolTipBase, QColor(0x1d, 0x1d, 0x1d));
+        pal.setColor(QPalette::ToolTipText, QColor(0xd6, 0xd6, 0xd6));
+        pal.setColor(QPalette::Text, QColor(0xd6, 0xd6, 0xd6));
+        pal.setColor(QPalette::Button, QColor(0x1d, 0x1d, 0x1d));
+        pal.setColor(QPalette::ButtonText, QColor(0xd6, 0xd6, 0xd6));
+        pal.setColor(QPalette::BrightText, Qt::white);
+        pal.setColor(QPalette::Highlight, QColor(0x1e, 0x3a, 0x5f));
+        pal.setColor(QPalette::HighlightedText, Qt::white);
+        pal.setColor(QPalette::Disabled, QPalette::Text, QColor(0x66, 0x6a, 0x70));
+        pal.setColor(QPalette::Disabled, QPalette::ButtonText, QColor(0x66, 0x6a, 0x70));
+    }else if(name == QLatin1String("dige-obsidian")) {
+        pal.setColor(QPalette::Window, QColor(0x0f, 0x12, 0x18));
+        pal.setColor(QPalette::WindowText, QColor(0xd4, 0xdc, 0xe8));
+        pal.setColor(QPalette::Base, QColor(0x0e, 0x11, 0x17));
+        pal.setColor(QPalette::AlternateBase, QColor(0x13, 0x17, 0x20));
+        pal.setColor(QPalette::ToolTipBase, QColor(0x18, 0x1d, 0x27));
+        pal.setColor(QPalette::ToolTipText, QColor(0xd4, 0xdc, 0xe8));
+        pal.setColor(QPalette::Text, QColor(0xd4, 0xdc, 0xe8));
+        pal.setColor(QPalette::Button, QColor(0x18, 0x1d, 0x27));
+        pal.setColor(QPalette::ButtonText, QColor(0xd4, 0xdc, 0xe8));
+        pal.setColor(QPalette::BrightText, Qt::white);
+        pal.setColor(QPalette::Highlight, QColor(0x1d, 0x3b, 0x66));
+        pal.setColor(QPalette::HighlightedText, Qt::white);
+        pal.setColor(QPalette::Disabled, QPalette::Text, QColor(0x61, 0x6d, 0x82));
+        pal.setColor(QPalette::Disabled, QPalette::ButtonText, QColor(0x61, 0x6d, 0x82));
+    }else if(name == QLatin1String("dige-matte")) {
+        pal.setColor(QPalette::Window, QColor(0x1c, 0x1c, 0x1c));
+        pal.setColor(QPalette::WindowText, QColor(0xdc, 0xdc, 0xd6));
+        pal.setColor(QPalette::Base, QColor(0x11, 0x11, 0x11));
+        pal.setColor(QPalette::AlternateBase, QColor(0x15, 0x15, 0x15));
+        pal.setColor(QPalette::ToolTipBase, QColor(0x18, 0x18, 0x18));
+        pal.setColor(QPalette::ToolTipText, QColor(0xdc, 0xdc, 0xd6));
+        pal.setColor(QPalette::Text, QColor(0xdc, 0xdc, 0xd6));
+        pal.setColor(QPalette::Button, QColor(0x18, 0x18, 0x18));
+        pal.setColor(QPalette::ButtonText, QColor(0xdc, 0xdc, 0xd6));
+        pal.setColor(QPalette::BrightText, Qt::white);
+        pal.setColor(QPalette::Highlight, QColor(0x23, 0x42, 0x68));
+        pal.setColor(QPalette::HighlightedText, Qt::white);
+        pal.setColor(QPalette::Disabled, QPalette::Text, QColor(0x6b, 0x6b, 0x66));
+        pal.setColor(QPalette::Disabled, QPalette::ButtonText, QColor(0x6b, 0x6b, 0x66));
     }else{
         pal.setColor(QPalette::Window, QColor(0x1e, 0x1e, 0x1e));
         pal.setColor(QPalette::WindowText, QColor(0xd4, 0xd4, 0xd4));
@@ -218,7 +272,17 @@ QAbstractFileEngine *QWoTheme::create(const QString &file) const
     if(!m_skins.contains(uname)) {
         return nullptr;
     }
-    QString fileSkin = skinPath() + "/" + skinName.mid(pos+1);
+    QString relFile = skinName.mid(pos+1);
+    QString fileSkin = skinPath() + "/" + relFile;
+    if(!(QFSFileEngine(fileSkin).fileFlags(QAbstractFileEngine::ExistsFlag) & QAbstractFileEngine::ExistsFlag)) {
+        const QString fallbackBase = m_skins.value(QStringLiteral("black")).path;
+        if(!fallbackBase.isEmpty()) {
+            const QString fallbackFile = fallbackBase + "/" + relFile;
+            if(QFSFileEngine(fallbackFile).fileFlags(QAbstractFileEngine::ExistsFlag) & QAbstractFileEngine::ExistsFlag) {
+                fileSkin = fallbackFile;
+            }
+        }
+    }
     return new QFSFileEngine(fileSkin);
 }
 

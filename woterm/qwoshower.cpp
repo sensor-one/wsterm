@@ -57,6 +57,9 @@
 #include <QIcon>
 #include <QTimer>
 #include <QClipboard>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 #define FLOAT_WINDOW_TITLE      ("FloatTitle")
 #define FLOAT_WINDOW_TOOLBAR    ("FloatToolbar")
@@ -1219,6 +1222,17 @@ void QWoShower::onTabbarDoubleClicked(int index)
 {
     if(index < 0) {
         openLocalShell();
+        return;
+    }
+    const QString action = QWoSetting::tabDoubleClickAction();
+    if(action == QLatin1String("duplicate")) {
+        QWoShowerWidget *impl = m_tab ? m_tab->tabData(index).value<QWoShowerWidget*>() : nullptr;
+        if(impl != nullptr && static_cast<ELimitType>(impl->property("ETabLimitType").toInt()) == ELT_SERIALPORT) {
+            return;
+        }
+        duplicateTab(index);
+    }else if(action == QLatin1String("close")) {
+        closeTab(index);
     }
 }
 
@@ -1332,6 +1346,143 @@ bool QWoShower::duplicateSession(QWoShowerWidget *impl)
         }
     }
     return ok;
+}
+
+QByteArray QWoShower::serializeOpenTabs(int *activeIndex) const
+{
+    if(activeIndex) {
+        *activeIndex = -1;
+    }
+    if(!m_tab) {
+        return QByteArray("[]");
+    }
+    QJsonArray arr;
+    const int curIdx = m_tab->currentIndex();
+    const QString badgePrefix = QString(QChar(0x25CF)) + QLatin1Char(' ');
+    for(int i = 0; i < m_tab->count(); ++i) {
+        QWoShowerWidget *w = m_tab->tabData(i).value<QWoShowerWidget*>();
+        if(!w) {
+            continue;
+        }
+        QJsonObject obj;
+        if(w->showerType() == QWoShowerWidget::eSessionManager) {
+            obj.insert(QStringLiteral("kind"), QStringLiteral("sessionManager"));
+        }else{
+            const ELimitType t = static_cast<ELimitType>(w->property("ETabLimitType").toInt());
+            const QString target = w->targetName();
+            if(t == ELT_LOCALSHELL) {
+                obj.insert(QStringLiteral("kind"), QStringLiteral("localShell"));
+                obj.insert(QStringLiteral("title"), target);
+                if(QWoPtyTermWidgetImpl *ptyImpl = qobject_cast<QWoPtyTermWidgetImpl*>(w)) {
+                    obj.insert(QStringLiteral("shellCommand"), ptyImpl->shellCommand());
+                }
+            }else if(t == ELT_WEB) {
+                if(!target.isEmpty() && !QWoSshConf::instance()->isTempHost(target)
+                   && QWoSshConf::instance()->exists(target)) {
+                    obj.insert(QStringLiteral("kind"), QStringLiteral("webSession"));
+                    obj.insert(QStringLiteral("target"), target);
+                }else{
+#ifdef FOSTERM_ENABLE_WEBVIEW2
+                    if(QWoWebBrowserWidget *web = qobject_cast<QWoWebBrowserWidget*>(w)) {
+                        const QString u = web->currentUrl().trimmed();
+                        if(!u.isEmpty() && u != QLatin1String("about:blank")) {
+                            QString label = m_tab->tabText(i);
+                            if(label.startsWith(badgePrefix)) {
+                                label = label.mid(badgePrefix.length());
+                            }
+                            obj.insert(QStringLiteral("kind"), QStringLiteral("webUrl"));
+                            obj.insert(QStringLiteral("url"), u);
+                            obj.insert(QStringLiteral("title"), label);
+                        }
+                    }
+#endif
+                }
+            }else if(t == ELT_SSH || t == ELT_SFTP || t == ELT_TELNET || t == ELT_RLOGIN
+                     || t == ELT_RDP || t == ELT_VNC || t == ELT_SERIALPORT) {
+                if(!target.isEmpty() && !QWoSshConf::instance()->isTempHost(target)
+                   && QWoSshConf::instance()->exists(target)) {
+                    obj.insert(QStringLiteral("kind"), QStringLiteral("session"));
+                    obj.insert(QStringLiteral("target"), target);
+                    obj.insert(QStringLiteral("limitType"), static_cast<int>(t));
+                }
+            }
+        }
+        if(!obj.isEmpty()) {
+            if(i == curIdx && activeIndex) {
+                *activeIndex = arr.size();
+            }
+            arr.append(obj);
+        }
+    }
+    return QJsonDocument(arr).toJson(QJsonDocument::Compact);
+}
+
+int QWoShower::restoreOpenTabs(const QByteArray &json, int activeIndex)
+{
+    if(json.isEmpty()) {
+        return 0;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(json);
+    if(!doc.isArray()) {
+        return 0;
+    }
+    const QJsonArray arr = doc.array();
+    int restored = 0;
+    int targetTabIdx = -1;
+    for(int i = 0; i < arr.size(); ++i) {
+        const QJsonObject obj = arr.at(i).toObject();
+        const QString kind = obj.value(QStringLiteral("kind")).toString();
+        bool ok = false;
+        if(kind == QLatin1String("sessionManager")) {
+            ok = openSessionManagerTab(false);
+        }else if(kind == QLatin1String("localShell")) {
+            ok = openLocalShell(obj.value(QStringLiteral("shellCommand")).toString(),
+                                obj.value(QStringLiteral("title")).toString());
+        }else if(kind == QLatin1String("webSession")) {
+            const QString target = obj.value(QStringLiteral("target")).toString();
+            if(!target.isEmpty() && QWoSshConf::instance()->exists(target)) {
+                ok = openWebSession(target);
+            }
+        }else if(kind == QLatin1String("webUrl")) {
+            const QString url = obj.value(QStringLiteral("url")).toString().trimmed();
+            const QString title = obj.value(QStringLiteral("title")).toString();
+            if(!url.isEmpty()) {
+                ok = openWebBrowser(url, title, false);
+            }
+        }else if(kind == QLatin1String("session")) {
+            const QString target = obj.value(QStringLiteral("target")).toString();
+            const ELimitType t = static_cast<ELimitType>(obj.value(QStringLiteral("limitType")).toInt(-1));
+            if(!target.isEmpty() && QWoSshConf::instance()->exists(target)) {
+                if(t == ELT_SSH) {
+                    ok = openSsh(target);
+                }else if(t == ELT_SFTP) {
+                    ok = openSftp(target);
+                }else if(t == ELT_TELNET) {
+                    ok = openTelnet(target);
+                }else if(t == ELT_RLOGIN) {
+                    ok = openRLogin(target);
+                }else if(t == ELT_RDP) {
+                    ok = openMstsc(target);
+                }else if(t == ELT_VNC) {
+                    ok = openVnc(target);
+                }else if(t == ELT_SERIALPORT) {
+                    ok = openSerialSession(target);
+                }else{
+                    ok = openHostByTarget(target);
+                }
+            }
+        }
+        if(ok) {
+            if(i == activeIndex && m_tab) {
+                targetTabIdx = m_tab->currentIndex();
+            }
+            restored++;
+        }
+    }
+    if(m_tab && targetTabIdx >= 0 && targetTabIdx < m_tab->count()) {
+        m_tab->setCurrentIndex(targetTabIdx);
+    }
+    return restored;
 }
 
 void QWoShower::onNewTheSameSession()

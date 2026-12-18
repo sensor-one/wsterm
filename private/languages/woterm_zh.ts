@@ -12573,6 +12573,34 @@ Make sure the corresponding SSH session is open and at a shell prompt.</source>
         <translation>高亮配色风格：</translation>
     </message>
     <message>
+        <source>Double-click tab action:</source>
+        <translation>双击标签页动作：</translation>
+    </message>
+    <message>
+        <source>None (Default)</source>
+        <translation>无操作（默认）</translation>
+    </message>
+    <message>
+        <source>Duplicate Tab (Clone Session)</source>
+        <translation>复制标签页（克隆会话）</translation>
+    </message>
+    <message>
+        <source>Close Tab</source>
+        <translation>关闭标签页</translation>
+    </message>
+    <message>
+        <source>Action performed when double-clicking an existing tab (double-clicking empty tab bar space always opens a local shell).</source>
+        <translation>双击已有标签页时执行的动作（双击标签栏空白处始终打开本地终端）。</translation>
+    </message>
+    <message>
+        <source>Restore previously open tabs automatically on startup</source>
+        <translation>启动时自动恢复上次打开的标签页</translation>
+    </message>
+    <message>
+        <source>Remember open sessions, local shells, and Web tabs when closing FOSTerm and reopen them next time.</source>
+        <translation>关闭 FOSTerm 时自动记住当前打开的会话、本地终端与 Web 标签页，下次启动时自动重新打开。</translation>
+    </message>
+    <message>
         <source>Application Icon</source>
         <translation>应用图标</translation>
     </message>

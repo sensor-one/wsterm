@@ -65,6 +65,8 @@ private:
     QPointer<QCheckBox> m_chkAutoConnectSftp;
     QPointer<QCheckBox> m_chkTabOutputActivity;
     QPointer<QComboBox> m_cmbTabActivityStyle;
+    QPointer<QComboBox> m_cmbTabDoubleClickAction;
+    QPointer<QCheckBox> m_chkRestoreTabs;
     QPointer<QComboBox> m_cmbAppIcon;
     QPointer<QLabel> m_lblAppIconPreview;
     QPointer<QDoubleSpinBox> m_spinTabHoverSec;

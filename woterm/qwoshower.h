@@ -98,6 +98,8 @@ public:
     bool duplicateTab(int idx);
     bool duplicateCurrentTab();
     bool duplicateSession(QWoShowerWidget *impl);
+    QByteArray serializeOpenTabs(int *activeIndex = nullptr) const;
+    int restoreOpenTabs(const QByteArray &json, int activeIndex = -1);
     //
 
     Q_INVOKABLE void mergeFromRightTab();
