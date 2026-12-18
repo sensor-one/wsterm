@@ -2,6 +2,7 @@
 #include <functional>
 #include "qkxtermitem.h"
 #include "qwoapplication.h"
+#include "qwoquickcommandbar.h"
 #include "qwosetting.h"
 #include "qwosshconf.h"
 #include "qwosshtermwidget.h"
@@ -319,6 +320,74 @@ int main(int argc, char **argv)
         const auto entries = QJsonDocument::fromJson(tabs.serializeOpenTabs()).array();
         VERIFY(!entries.isEmpty() && entries.last().toObject()["target"] == hi.name);
     }
+
+    // Quick command button width customization: Auto, Minimum width, Fixed uniform width + elision.
+    {
+        VERIFY(QWoQuickCommandBar::resolveButtonWidth(18, 12, 0, false) == 30);
+        VERIFY(QWoQuickCommandBar::resolveButtonWidth(6, 12, 0, false) == 22);
+        VERIFY(QWoQuickCommandBar::resolveButtonWidth(18, 12, 100, false) == 100);
+        VERIFY(QWoQuickCommandBar::resolveButtonWidth(140, 12, 100, false) == 152);
+        VERIFY(QWoQuickCommandBar::resolveButtonWidth(140, 12, 100, true) == 100);
+        VERIFY(QWoQuickCommandBar::resolveButtonWidth(18, 12, 10, true) == 24);
+        VERIFY(QWoQuickCommandBar::resolveButtonWidth(18, 12, 500, true) == 300);
+
+        QWoSetting::setQuickCommandButtonWidth(0);
+        QWoSetting::setQuickCommandButtonFixedWidth(false);
+        VERIFY(QWoSetting::quickCommandButtonWidth() == 0);
+        VERIFY(!QWoSetting::quickCommandButtonFixedWidth());
+        QWoSetting::setQuickCommandButtonWidth(15);
+        VERIFY(QWoSetting::quickCommandButtonWidth() == 24);
+        QWoSetting::setQuickCommandButtonWidth(450);
+        VERIFY(QWoSetting::quickCommandButtonWidth() == 300);
+
+        QuickCommandItem shortItem;
+        shortItem.id = "short-1";
+        shortItem.label = "ll";
+        shortItem.command = "ls -la";
+        QuickCommandItem longItem;
+        longItem.id = "long-1";
+        longItem.label = "VeryLongProductionDeploymentCommandName";
+        longItem.command = "deploy.sh";
+        QVariantList savedCmds;
+        savedCmds << shortItem.toVariantMap() << longItem.toVariantMap();
+        QWoSetting::setValue("quickCommandBar/initialized", true);
+        QWoSetting::setValue("quickCommandBar/items", savedCmds);
+        QWoSetting::setValue("quickCommandBar/group", "All");
+
+        QWoSetting::setQuickCommandButtonWidth(0);
+        QWoSetting::setQuickCommandButtonFixedWidth(false);
+        QWoQuickCommandBar cmdBar;
+        auto findBtn = [&](const QString &id) -> QToolButton* {
+            for(QToolButton *b : cmdBar.findChildren<QToolButton*>("quickCmdBtn")) {
+                if(b->property("quickCmdId").toString() == id) {
+                    return b;
+                }
+            }
+            return nullptr;
+        };
+        QToolButton *autoShort = findBtn("short-1");
+        QToolButton *autoLong = findBtn("long-1");
+        VERIFY(autoShort && autoLong && autoShort->width() < 80 && autoLong->width() > autoShort->width());
+
+        QWoSetting::setQuickCommandButtonWidth(110);
+        QWoSetting::setQuickCommandButtonFixedWidth(false);
+        cmdBar.reload();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QToolButton *minShort = findBtn("short-1");
+        QToolButton *minLong = findBtn("long-1");
+        VERIFY(minShort && minLong && minShort->width() == 110 && minLong->width() >= 110);
+        VERIFY(minLong->text() == longItem.label);
+
+        QWoSetting::setQuickCommandButtonWidth(90);
+        QWoSetting::setQuickCommandButtonFixedWidth(true);
+        cmdBar.reload();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QToolButton *fixShort = findBtn("short-1");
+        QToolButton *fixLong = findBtn("long-1");
+        VERIFY(fixShort && fixLong && fixShort->width() == 90 && fixLong->width() == 90);
+        VERIFY(fixLong->toolTip().startsWith(longItem.label + "\n"));
+    }
+
     puts("test_pane_lifecycle: PASS");
     return 0;
 }

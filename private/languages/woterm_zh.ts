@@ -7212,6 +7212,58 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
         <source>Show %1 hidden quick command(s)</source>
         <translation>展开其余 %1 个未显示的快捷命令</translation>
     </message>
+    <message>
+        <source>Button Width</source>
+        <translation>按钮宽度</translation>
+    </message>
+    <message>
+        <source>Auto (Fit Text)</source>
+        <translation>自动（适应文本）</translation>
+    </message>
+    <message>
+        <source>%1 px</source>
+        <translation>%1 px</translation>
+    </message>
+    <message>
+        <source>Custom (%1 px)...</source>
+        <translation>自定义（%1 px）...</translation>
+    </message>
+    <message>
+        <source>Custom...</source>
+        <translation>自定义...</translation>
+    </message>
+    <message>
+        <source>Quick Command Button Width</source>
+        <translation>快捷命令按钮宽度</translation>
+    </message>
+    <message>
+        <source>Button width in pixels (0 = Auto fit text, 24–300 px):</source>
+        <translation>按钮宽度（像素，0 = 自动适应文本，24–300 px）：</translation>
+    </message>
+    <message>
+        <source>Fixed Uniform Width (Truncate Long Labels)</source>
+        <translation>固定统一宽度（过长名称自动省略）</translation>
+    </message>
+    <message>
+        <source>Button width:</source>
+        <translation>按钮宽度：</translation>
+    </message>
+    <message>
+        <source> px</source>
+        <translation> px</translation>
+    </message>
+    <message>
+        <source>Customize quick command button width. Set to Auto to fit each button&apos;s label text.</source>
+        <translation>自定义快捷命令按钮宽度；设为“自动”时按按钮名称长度自适应。</translation>
+    </message>
+    <message>
+        <source>Fixed uniform width (truncate long labels)</source>
+        <translation>固定统一宽度（过长名称自动省略）</translation>
+    </message>
+    <message>
+        <source>When unchecked, custom width acts as minimum width so long labels still expand; when checked, all buttons share the exact width.</source>
+        <translation>未勾选时，自定义宽度作为最小宽度（较长名称仍会自动拉宽）；勾选后，所有按钮保持完全一致的宽度。</translation>
+    </message>
 </context>
 <context>
     <name>QWoQuickConnectDialog</name>
@@ -13004,6 +13056,34 @@ Tip: Setting Terminal Copy to Ctrl+C smartly copies when text is selected and se
     <message>
         <source>Import SecureCRT Button Bar (.ini)...</source>
         <translation>导入 SecureCRT 快捷按钮配置 (.ini)...</translation>
+    </message>
+    <message>
+        <source>Quick Command Bar</source>
+        <translation>快捷命令栏</translation>
+    </message>
+    <message>
+        <source>Button width:</source>
+        <translation>按钮宽度：</translation>
+    </message>
+    <message>
+        <source> px</source>
+        <translation> px</translation>
+    </message>
+    <message>
+        <source>Auto (Fit Text)</source>
+        <translation>自动（适应文本）</translation>
+    </message>
+    <message>
+        <source>Set a custom width (24–300 px) for bottom Quick Command Bar buttons, or choose Auto to fit each button&apos;s label.</source>
+        <translation>为底部快捷命令栏按钮设置自定义宽度（24–300 px），或选择“自动”按按钮文字自适应。</translation>
+    </message>
+    <message>
+        <source>Fixed uniform width (truncate long labels with ellipsis)</source>
+        <translation>固定统一宽度（过长名称以省略号显示）</translation>
+    </message>
+    <message>
+        <source>When fixed width is unchecked, the configured width acts as a minimum width so long button labels remain fully visible. You can also adjust this from the Quick Command Bar right-click menu.</source>
+        <translation>未勾选固定宽度时，设置的宽度将作为最小宽度，较长名称仍完整展示；也可直接在快捷命令栏右键菜单中快速调整。</translation>
     </message>
 </context>
 <context>

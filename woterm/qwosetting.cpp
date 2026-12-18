@@ -1090,6 +1090,34 @@ void QWoSetting::setPerTabSidebarState(bool on)
     QWoSetting::setValue("ui/perTabSidebarState", on);
 }
 
+int QWoSetting::quickCommandButtonWidth()
+{
+    int w = QWoSetting::value("quickCommandBar/buttonWidth", 0).toInt();
+    if(w <= 0) {
+        return 0;
+    }
+    return qBound(24, w, 300);
+}
+
+void QWoSetting::setQuickCommandButtonWidth(int widthPx)
+{
+    if(widthPx <= 0) {
+        QWoSetting::setValue("quickCommandBar/buttonWidth", 0);
+    }else{
+        QWoSetting::setValue("quickCommandBar/buttonWidth", qBound(24, widthPx, 300));
+    }
+}
+
+bool QWoSetting::quickCommandButtonFixedWidth()
+{
+    return QWoSetting::value("quickCommandBar/buttonFixedWidth", false).toBool();
+}
+
+void QWoSetting::setQuickCommandButtonFixedWidth(bool fixed)
+{
+    QWoSetting::setValue("quickCommandBar/buttonFixedWidth", fixed);
+}
+
 QString QWoSetting::defaultShortcut(const QString &actionId)
 {
     static const QMap<QString, QString> kDefaults = {

@@ -35,6 +35,8 @@
 #include <QFrame>
 #include <QScrollBar>
 #include <QDoubleSpinBox>
+#include <QSpinBox>
+#include <QInputDialog>
 #include <QRegularExpression>
 #include <QTextCursor>
 #include <QTextBlock>
@@ -122,6 +124,16 @@ bool QWoQuickCommandBar::hasDelayedSteps(const QuickCommandItem &item)
         }
     }
     return false;
+}
+
+int QWoQuickCommandBar::resolveButtonWidth(int textWidth, int padWidth, int configuredWidth, bool fixedWidth)
+{
+    const int autoW = qMax(22, textWidth + padWidth);
+    if(configuredWidth <= 0) {
+        return autoW;
+    }
+    const int targetW = qBound(24, configuredWidth, 300);
+    return fixedWidth ? targetW : qMax(targetW, autoW);
 }
 
 QWoQuickCommandBar::QWoQuickCommandBar(QWidget *parent)
@@ -224,6 +236,7 @@ void QWoQuickCommandBar::buildUi()
         QMenu menu(this);
         menu.addAction(QIcon("../private/skins/black/add2.png"), tr("Add Quick Command..."), this, SLOT(openAddDialog()));
         menu.addAction(QIcon("../private/skins/black/setting.png"), tr("Manage Quick Commands..."), this, SLOT(openManageDialog()));
+        appendButtonWidthMenu(&menu);
         menu.addSeparator();
         menu.addAction(QIcon("../private/skins/black/tabclose.png"), tr("Hide Quick Command Bar"), this, SIGNAL(closeRequested()));
         menu.exec(mapToGlobal(pos));
@@ -334,15 +347,36 @@ QToolButton *QWoQuickCommandBar::createCommandButton(const QuickCommandItem &it,
     btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
     btn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     const QString displayText = it.label.isEmpty() ? it.command.left(16) : it.label;
-    // Escape '&' so labels containing '&' display literally instead of being eaten as mnemonics
-    QString qtText = displayText;
-    qtText.replace(QLatin1Char('&'), QStringLiteral("&&"));
-    btn->setText(qtText);
     btn->setProperty("quickCmdId", it.id);
     btn->setFixedHeight(21);
     btn->setContextMenuPolicy(Qt::CustomContextMenu);
 
-    QString tip = it.command;
+    if(!it.color.isEmpty()) {
+        btn->setStyleSheet(QString("QToolButton#quickCmdBtn { border-left: 3px solid %1; }").arg(it.color));
+    }
+    btn->ensurePolished();
+    const int textW = btn->fontMetrics().horizontalAdvance(displayText);
+    const int padW = it.color.isEmpty() ? 12 : 15;
+    const int cfgWidth = QWoSetting::quickCommandButtonWidth();
+    const bool fixedWidth = QWoSetting::quickCommandButtonFixedWidth();
+    const int btnW = resolveButtonWidth(textW, padW, cfgWidth, fixedWidth);
+
+    QString shownText = displayText;
+    const bool elided = (cfgWidth > 0 && fixedWidth && textW + padW > btnW);
+    if(elided) {
+        shownText = btn->fontMetrics().elidedText(displayText, Qt::ElideRight, qMax(8, btnW - padW));
+    }
+    // Escape '&' so labels containing '&' display literally instead of being eaten as mnemonics
+    QString qtText = shownText;
+    qtText.replace(QLatin1Char('&'), QStringLiteral("&&"));
+    btn->setText(qtText);
+    btn->setFixedWidth(btnW);
+
+    QString tip;
+    if(elided) {
+        tip = displayText + QLatin1Char('\n');
+    }
+    tip += it.command;
     if(hasDelayedSteps(it)) {
         tip += tr("\n[Timed / Delayed Sequence]");
     }
@@ -353,14 +387,6 @@ QToolButton *QWoQuickCommandBar::createCommandButton(const QuickCommandItem &it,
         tip += tr("  [All Panes]");
     }
     btn->setToolTip(tip);
-
-    if(!it.color.isEmpty()) {
-        btn->setStyleSheet(QString("QToolButton#quickCmdBtn { border-left: 3px solid %1; }").arg(it.color));
-    }
-    btn->ensurePolished();
-    const int textW = btn->fontMetrics().horizontalAdvance(displayText);
-    const int padW = it.color.isEmpty() ? 12 : 15;
-    btn->setFixedWidth(qMax(22, textW + padW));
     return btn;
 }
 
@@ -546,7 +572,8 @@ void QWoQuickCommandBar::onOverflowClicked()
     rowsLayout->setContentsMargins(2, 2, 2, 2);
     rowsLayout->setSpacing(4);
 
-    const int maxRowWidth = qBound(340, width() - 40, 620);
+    const int cfgW = QWoSetting::quickCommandButtonWidth();
+    const int maxRowWidth = qMax(qBound(340, width() - 40, 620), cfgW + 20);
     const int hSpacing = 3;
 
     QHBoxLayout *curRow = new QHBoxLayout();
@@ -610,7 +637,7 @@ void QWoQuickCommandBar::onOverflowClicked()
     const int contentH = rowCount * 21 + qMax(0, rowCount - 1) * 4 + 8;
     const bool needVScroll = (contentH > 320);
     const int popupH = qMin(contentH, 320) + 14;
-    const int popupW = qBound(180, maxUsedWidth + 24 + (needVScroll ? 18 : 0), maxRowWidth + 32);
+    const int popupW = qBound(180, maxUsedWidth + 24 + (needVScroll ? 18 : 0), qMax(maxRowWidth, maxUsedWidth) + 32);
     popup->resize(popupW, popupH);
 
     // Anchor directly above the overflow button, right-aligned and clamped to screen bounds
@@ -715,6 +742,8 @@ void QWoQuickCommandBar::showItemContextMenu(const QString &id, const QPoint &gl
         });
     }
     menu.addSeparator();
+    appendButtonWidthMenu(&menu);
+    menu.addSeparator();
     menu.addAction(QIcon("../private/skins/black/delete.png"), tr("Delete"), this, [=]() {
         int p = findIndexById(id);
         if(p >= 0) {
@@ -725,6 +754,64 @@ void QWoQuickCommandBar::showItemContextMenu(const QString &id, const QPoint &gl
         }
     });
     menu.exec(globalPos);
+}
+
+void QWoQuickCommandBar::appendButtonWidthMenu(QMenu *menu)
+{
+    if(menu == nullptr) {
+        return;
+    }
+    QMenu *widthMenu = menu->addMenu(tr("Button Width"));
+    const int curWidth = QWoSetting::quickCommandButtonWidth();
+    const bool curFixed = QWoSetting::quickCommandButtonFixedWidth();
+
+    const int presets[] = { 0, 60, 80, 100, 120, 160 };
+    bool matchedPreset = false;
+    for(int w : presets) {
+        const QString title = (w == 0) ? tr("Auto (Fit Text)") : tr("%1 px").arg(w);
+        QAction *act = widthMenu->addAction(title);
+        act->setCheckable(true);
+        if(curWidth == w) {
+            act->setChecked(true);
+            matchedPreset = true;
+        }
+        QObject::connect(act, &QAction::triggered, this, [this, w]() {
+            QWoSetting::setQuickCommandButtonWidth(w);
+            rebuildButtons();
+        });
+    }
+
+    QAction *actCustom = widthMenu->addAction(
+        (!matchedPreset && curWidth > 0) ? tr("Custom (%1 px)...").arg(curWidth) : tr("Custom..."));
+    actCustom->setCheckable(!matchedPreset && curWidth > 0);
+    actCustom->setChecked(!matchedPreset && curWidth > 0);
+    QObject::connect(actCustom, &QAction::triggered, this, [this]() {
+        bool ok = false;
+        const int cur = QWoSetting::quickCommandButtonWidth();
+        const int val = QInputDialog::getInt(
+            this,
+            tr("Quick Command Button Width"),
+            tr("Button width in pixels (0 = Auto fit text, 24–300 px):"),
+            cur > 0 ? cur : 80,
+            0,
+            300,
+            10,
+            &ok);
+        if(ok) {
+            QWoSetting::setQuickCommandButtonWidth(val);
+            rebuildButtons();
+        }
+    });
+
+    widthMenu->addSeparator();
+    QAction *actFixed = widthMenu->addAction(tr("Fixed Uniform Width (Truncate Long Labels)"));
+    actFixed->setCheckable(true);
+    actFixed->setChecked(curFixed);
+    actFixed->setEnabled(curWidth > 0);
+    QObject::connect(actFixed, &QAction::toggled, this, [this](bool on) {
+        QWoSetting::setQuickCommandButtonFixedWidth(on);
+        rebuildButtons();
+    });
 }
 
 int QWoQuickCommandBar::findIndexById(const QString &id) const
@@ -981,6 +1068,42 @@ void QWoQuickCommandBar::openManageDialog()
         }
     };
     populateTree();
+
+    QHBoxLayout *widthRow = new QHBoxLayout();
+    widthRow->setSpacing(8);
+    QLabel *lblBtnWidth = new QLabel(tr("Button width:"), &dlg);
+    QSpinBox *spinBtnWidth = new QSpinBox(&dlg);
+    spinBtnWidth->setRange(20, 300);
+    spinBtnWidth->setSingleStep(10);
+    spinBtnWidth->setSuffix(tr(" px"));
+    spinBtnWidth->setSpecialValueText(tr("Auto (Fit Text)"));
+    spinBtnWidth->setKeyboardTracking(false);
+    spinBtnWidth->setMinimumWidth(135);
+    const int savedBtnWidth = QWoSetting::quickCommandButtonWidth();
+    spinBtnWidth->setValue(savedBtnWidth > 0 ? savedBtnWidth : 20);
+    spinBtnWidth->setToolTip(tr("Customize quick command button width. Set to Auto to fit each button's label text."));
+
+    QCheckBox *chkFixedWidth = new QCheckBox(tr("Fixed uniform width (truncate long labels)"), &dlg);
+    chkFixedWidth->setChecked(QWoSetting::quickCommandButtonFixedWidth());
+    chkFixedWidth->setEnabled(savedBtnWidth > 0);
+    chkFixedWidth->setToolTip(tr("When unchecked, custom width acts as minimum width so long labels still expand; when checked, all buttons share the exact width."));
+
+    QObject::connect(spinBtnWidth, static_cast<void(QSpinBox::*)(int)>(&QSpinBox::valueChanged), &dlg, [this, chkFixedWidth](int v) {
+        const int px = (v <= 20) ? 0 : v;
+        QWoSetting::setQuickCommandButtonWidth(px);
+        chkFixedWidth->setEnabled(px > 0);
+        rebuildButtons();
+    });
+    QObject::connect(chkFixedWidth, &QCheckBox::toggled, &dlg, [this](bool on) {
+        QWoSetting::setQuickCommandButtonFixedWidth(on);
+        rebuildButtons();
+    });
+
+    widthRow->addWidget(lblBtnWidth);
+    widthRow->addWidget(spinBtnWidth);
+    widthRow->addWidget(chkFixedWidth);
+    widthRow->addStretch(1);
+    vlay->addLayout(widthRow);
 
     QHBoxLayout *btnRow = new QHBoxLayout();
     QPushButton *btnAdd = new QPushButton(QIcon("../private/skins/black/add2.png"), tr("Add"), &dlg);

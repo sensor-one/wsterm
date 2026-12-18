@@ -212,6 +212,10 @@ public:
     static void setWindTermActiveSidePanel(bool rightSide, const QString& panelId);
     static bool perTabSidebarState();
     static void setPerTabSidebarState(bool on);
+    static int quickCommandButtonWidth();
+    static void setQuickCommandButtonWidth(int widthPx);
+    static bool quickCommandButtonFixedWidth();
+    static void setQuickCommandButtonFixedWidth(bool fixed);
 
     static QString defaultShortcut(const QString& actionId);
     static QKeySequence customShortcut(const QString& actionId);

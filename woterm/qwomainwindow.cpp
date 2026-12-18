@@ -2570,9 +2570,10 @@ void QWoMainWindow::onActionSystemOptionsTriggered()
 {
     QWoSystemOptionDialog dlg(this);
     if(dlg.exec() == QDialog::Accepted) {
-        // Apply mouse, copy/paste, output highlighting, and custom shortcut changes immediately
+        // Apply mouse, copy/paste, output highlighting, quick command bar, and custom shortcut changes immediately
         applyGlobalInputPreferences();
         applyCustomShortcuts();
+        reloadQuickCommandBar(false);
 
         QString lang = dlg.language();
         QString skin = dlg.skin();

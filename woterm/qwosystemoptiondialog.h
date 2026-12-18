@@ -27,6 +27,7 @@ class QCheckBox;
 class QLabel;
 class QKeySequenceEdit;
 class QDoubleSpinBox;
+class QSpinBox;
 class QComboBox;
 
 class QWoSystemOptionDialog : public QDialog
@@ -71,6 +72,8 @@ private:
     QPointer<QComboBox> m_cmbAppIcon;
     QPointer<QLabel> m_lblAppIconPreview;
     QPointer<QDoubleSpinBox> m_spinTabHoverSec;
+    QPointer<QSpinBox> m_spinQuickCmdBtnWidth;
+    QPointer<QCheckBox> m_chkQuickCmdBtnFixed;
     QMap<QString, QPointer<QKeySequenceEdit>> m_shortcutEdits;
 };
 

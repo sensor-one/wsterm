@@ -21,6 +21,7 @@ class QComboBox;
 class QScrollArea;
 class QToolButton;
 class QFrame;
+class QMenu;
 
 struct QuickCommandStep {
     int delayMs;
@@ -66,6 +67,7 @@ public:
     static QByteArray buildPayload(const QuickCommandItem& item);
     static QList<QuickCommandStep> buildSteps(const QuickCommandItem& item);
     static bool hasDelayedSteps(const QuickCommandItem& item);
+    static int resolveButtonWidth(int textWidth, int padWidth, int configuredWidth, bool fixedWidth);
     static bool importFromCrtButtonBar(QWidget *parent);
 
 public slots:
@@ -98,6 +100,7 @@ private:
     QToolButton *createCommandButton(const QuickCommandItem &it, QWidget *parent);
     void executeItemById(const QString &id, bool forceAllPanes = false);
     void showItemContextMenu(const QString &id, const QPoint &globalPos);
+    void appendButtonWidthMenu(QMenu *menu);
     QStringList collectHiddenItemIds() const;
     bool showEditDialog(QuickCommandItem *item, bool isNew);
     int findIndexById(const QString& id) const;

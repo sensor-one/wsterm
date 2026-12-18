@@ -42,6 +42,7 @@
 #include <QKeySequenceEdit>
 #include <QKeyEvent>
 #include <QDoubleSpinBox>
+#include <QSpinBox>
 #include <QIcon>
 #include <QPainter>
 #include <QPixmap>
@@ -385,6 +386,50 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
 
         lay->addWidget(grpSidebars);
 
+        QGroupBox *grpQuickCmd = new QGroupBox(tr("Quick Command Bar"), tabLayout);
+        QVBoxLayout *qcLay = new QVBoxLayout(grpQuickCmd);
+        qcLay->setSpacing(6);
+
+        QHBoxLayout *qcWidthRow = new QHBoxLayout();
+        qcWidthRow->setSpacing(8);
+        QLabel *lblQcWidth = new QLabel(tr("Button width:"), grpQuickCmd);
+        m_spinQuickCmdBtnWidth = new QSpinBox(grpQuickCmd);
+        m_spinQuickCmdBtnWidth->setRange(20, 300);
+        m_spinQuickCmdBtnWidth->setSingleStep(10);
+        m_spinQuickCmdBtnWidth->setSuffix(tr(" px"));
+        m_spinQuickCmdBtnWidth->setSpecialValueText(tr("Auto (Fit Text)"));
+        m_spinQuickCmdBtnWidth->setKeyboardTracking(false);
+        m_spinQuickCmdBtnWidth->setMinimumWidth(145);
+        const int qcSavedW = QWoSetting::quickCommandButtonWidth();
+        m_spinQuickCmdBtnWidth->setValue(qcSavedW > 0 ? qcSavedW : 20);
+        m_spinQuickCmdBtnWidth->setToolTip(
+            tr("Set a custom width (24–300 px) for bottom Quick Command Bar buttons, or choose Auto to fit each button's label."));
+
+        m_chkQuickCmdBtnFixed = new QCheckBox(
+            tr("Fixed uniform width (truncate long labels with ellipsis)"), grpQuickCmd);
+        m_chkQuickCmdBtnFixed->setChecked(QWoSetting::quickCommandButtonFixedWidth());
+        m_chkQuickCmdBtnFixed->setEnabled(qcSavedW > 0);
+        QObject::connect(m_spinQuickCmdBtnWidth, static_cast<void(QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+                         this, [this](int v) {
+            if(m_chkQuickCmdBtnFixed) {
+                m_chkQuickCmdBtnFixed->setEnabled(v > 20);
+            }
+        });
+
+        qcWidthRow->addWidget(lblQcWidth);
+        qcWidthRow->addWidget(m_spinQuickCmdBtnWidth);
+        qcWidthRow->addStretch(1);
+        qcLay->addLayout(qcWidthRow);
+        qcLay->addWidget(m_chkQuickCmdBtnFixed);
+
+        QLabel *lblQcWidthHint = new QLabel(
+            tr("When fixed width is unchecked, the configured width acts as a minimum width so long button labels remain fully visible. You can also adjust this from the Quick Command Bar right-click menu."),
+            grpQuickCmd);
+        lblQcWidthHint->setWordWrap(true);
+        qcLay->addWidget(lblQcWidthHint);
+
+        lay->addWidget(grpQuickCmd);
+
         QLabel *lblLayoutTip = new QLabel(
             tr("Tab bar and sidebar settings take effect immediately without restarting."), tabLayout);
         lblLayoutTip->setWordWrap(true);
@@ -687,6 +732,13 @@ void QWoSystemOptionDialog::onButtonSaveClicked()
     }
     if(m_spinTabHoverSec) {
         QWoSetting::setTabHoverSwitchDelayMs(qRound(m_spinTabHoverSec->value() * 1000.0));
+    }
+    if(m_spinQuickCmdBtnWidth) {
+        const int v = m_spinQuickCmdBtnWidth->value();
+        QWoSetting::setQuickCommandButtonWidth(v <= 20 ? 0 : v);
+    }
+    if(m_chkQuickCmdBtnFixed) {
+        QWoSetting::setQuickCommandButtonFixedWidth(m_chkQuickCmdBtnFixed->isChecked());
     }
     if(m_chkTabOutputActivity) {
         QWoSetting::setTabOutputActivityHighlight(m_chkTabOutputActivity->isChecked());
