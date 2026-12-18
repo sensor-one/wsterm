@@ -662,7 +662,9 @@ void QWoSshTermWidget::contextMenuEvent(QContextMenuEvent *ev)
     QClipboard *clip = QGuiApplication::clipboard();
     QString clipTxt = clip->text();
 
-    QMenu menu(this);
+    // A modal action can destroy the pane while menu.exec() is still on the stack.
+    QMenu menu;
+    connect(this, &QObject::destroyed, &menu, &QMenu::close);
     if(!selTxt.isEmpty()) {
         menu.addAction(tr("Copy"), this, SLOT(onCopyToClipboard()));
     }

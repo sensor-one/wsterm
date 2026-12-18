@@ -79,6 +79,45 @@ QWoTermWidgetImpl::~QWoTermWidgetImpl()
     }
 }
 
+void QWoTermWidgetImpl::setTargetName(const QString &target)
+{
+    const QString previous = targetName();
+    QWoShowerWidget::setTargetName(target);
+    if(previous == target) {
+        return;
+    }
+    if(isRemoteSession()) {
+        renameRemotePanes(previous, target);
+    }else if(auto *primary = m_terms.value(0).data()) {
+        primary->m_target = target;
+        resetTabText();
+    }
+}
+
+bool QWoTermWidgetImpl::renameRemotePanes(const QString &oldName, const QString &newName)
+{
+    bool changed = false;
+    for(const auto &pane : m_terms) {
+        if(!pane || pane->termType() != QWoTermWidget::ETTRemoteTarget || pane->target() != oldName) {
+            continue;
+        }
+        pane->m_target = newName;
+        const QString label = pane->termName();
+        if(label.endsWith(":" + oldName)) {
+            const QString updated = label.left(label.size() - oldName.size()) + newName;
+            pane->setTermName(updated);
+            if(pane->objectName() == label) {
+                pane->setObjectName(updated);
+            }
+        }
+        changed = true;
+    }
+    if(changed) {
+        resetTabText();
+    }
+    return changed;
+}
+
 void QWoTermWidgetImpl::joinToVertical(const QString &target)
 {
     if(m_terms.isEmpty()) {

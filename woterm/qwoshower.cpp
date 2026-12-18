@@ -91,6 +91,27 @@ QWoShower::QWoShower(QTabBar *tab, QWidget *parent)
     QObject::connect(tab, SIGNAL(tabCloseRequested(int)), this, SLOT(onTabCloseRequested(int)));
     QObject::connect(tab, SIGNAL(currentChanged(int)), this, SLOT(onTabCurrentChanged(int)));
     QObject::connect(tab, SIGNAL(tabBarDoubleClicked(int)), this, SLOT(onTabbarDoubleClicked(int)));
+    connect(QWoSshConf::instance(), &QWoSshConf::serverRenamed, this,
+            [this](const QString &oldName, const QString &newName) {
+        // A saved session may also be a secondary pane or live in a floating window.
+        bool changed = false;
+        for(QObject *widget : m_widgetTargets.keys()) {
+            auto *impl = qobject_cast<QWoTermWidgetImpl*>(widget);
+            if(!impl) {
+                continue;
+            }
+            if(impl->isRemoteSession() && impl->targetName() == oldName) {
+                impl->setTargetName(newName);
+                updateTabTarget(impl);
+                changed = true;
+            }else if(impl->renameRemotePanes(oldName, newName)) {
+                changed = true;
+            }
+        }
+        if(changed) {
+            notifyActiveTargetsChanged();
+        }
+    });
     tab->installEventFilter(this);
 }
 
@@ -1279,7 +1300,8 @@ bool QWoShower::tabMouseButtonPress(QMouseEvent *ev)
     QVariant v = m_tab->tabData(idx);
     QWoShowerWidget *impl = v.value<QWoShowerWidget*>();
     if(ev->buttons().testFlag(Qt::RightButton)) {
-        QMenu menu(impl);
+        QMenu menu;
+        connect(impl, &QObject::destroyed, &menu, &QMenu::close);
         m_tabMenu = &menu;
         m_tabMenu->setProperty(TAB_TARGET_IMPL, QVariant::fromValue(impl));
         if(impl->showerType() != QWoShowerWidget::eSessionManager) {
@@ -1733,6 +1755,23 @@ void QWoShower::onToggleLogForTab()
     }
 }
 
+void QWoShower::updateTabTarget(QWoShowerWidget *impl)
+{
+    const QString target = impl->targetName();
+    m_widgetTargets.insert(impl, target);
+    impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:" + target);
+    if(auto *term = qobject_cast<QWoTermWidgetImpl*>(impl)) {
+        term->resetTabText();
+        return;
+    }
+    for(int i = 0; i < m_tab->count(); ++i) {
+        if(m_tab->tabData(i).value<QWoShowerWidget*>() == impl) {
+            m_tab->setTabText(i, target);
+            break;
+        }
+    }
+}
+
 void QWoShower::onEditThisTabSession()
 {
     if(m_tabMenu == nullptr) {
@@ -1754,13 +1793,7 @@ void QWoShower::onEditThisTabSession()
                 QWoSshConf::instance()->removeTempHost(oldTarget);
             }
         }
-        m_widgetTargets.insert(impl, newTarget);
-        for(int i = 0; i < m_tab->count(); ++i) {
-            if(m_tab->tabData(i).value<QWoShowerWidget*>() == impl) {
-                m_tab->setTabText(i, newTarget);
-                break;
-            }
-        }
+        updateTabTarget(impl);
 #ifdef FOSTERM_ENABLE_WEBVIEW2
         if(QWoWebBrowserWidget *web = qobject_cast<QWoWebBrowserWidget*>(impl)) {
             if(!QWoSshConf::instance()->isTempHost(newTarget)) {
@@ -1805,13 +1838,7 @@ void QWoShower::onSaveTempTabSession()
                 QWoSshConf::instance()->removeTempHost(target);
             }
             impl->setTargetName(savedName);
-            m_widgetTargets.insert(impl, savedName);
-            for(int i = 0; i < m_tab->count(); ++i) {
-                if(m_tab->tabData(i).value<QWoShowerWidget*>() == impl) {
-                    m_tab->setTabText(i, savedName);
-                    break;
-                }
-            }
+            updateTabTarget(impl);
 #ifdef FOSTERM_ENABLE_WEBVIEW2
             if(QWoWebBrowserWidget *web = qobject_cast<QWoWebBrowserWidget*>(impl)) {
                 web->setProperty("webFixedTitle", true);

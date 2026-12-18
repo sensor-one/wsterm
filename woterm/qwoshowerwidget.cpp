@@ -48,7 +48,7 @@ bool QWoShowerWidget::handleCustomProperties()
         if(ret == QWoSessionProperty::Save || ret == QWoSessionProperty::Connect) {
             const QString savedName = dlg.lastSaveName();
             if(!savedName.isEmpty()) {
-                m_target = savedName;
+                setTargetName(savedName);
             }
             return true;
         }
@@ -65,7 +65,7 @@ bool QWoShowerWidget::handleCustomProperties()
     if(ret == QWoSessionProperty::Save) {
         const QString savedName = dlg.lastSaveName();
         if(!savedName.isEmpty()) {
-            m_target = savedName;
+            setTargetName(savedName);
         }
         return true;
     }

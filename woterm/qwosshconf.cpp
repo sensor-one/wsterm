@@ -872,6 +872,7 @@ bool QWoSshConf::renameAndSave(const QString &oldName, const HostInfo &hi)
     }
     m_hosts.remove(oldName);
     m_hosts.insert(hi.name, hi);
+    emit serverRenamed(oldName, hi.name);
     emit serverRemove(oldName);
     resetLater();
     return true;

@@ -82,6 +82,7 @@ public:
     int hostCount() const;
 
 signals:
+    void serverRenamed(const QString &oldName, const QString &newName);
     void serverRemove(const QString& name);
     void dataReset();
 private slots:

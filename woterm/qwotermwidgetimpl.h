@@ -30,6 +30,7 @@ class QWoTermWidgetImpl : public QWoShowerWidget
 public:
     explicit QWoTermWidgetImpl(const QString& target, int gid, QTabBar *tab, QWidget *parent=nullptr);
     virtual ~QWoTermWidgetImpl();
+    void setTargetName(const QString &target) override;
     void joinToVertical(const QString& target);
     void joinToHorizontal(int row, const QString& target);
     // different function for diffent thing, donot merge them.
@@ -86,6 +87,7 @@ protected:
     friend class QWoTermWidget;
     friend class QWoShower;
     void adoptPanesFrom(QWoTermWidgetImpl *source);
+    bool renameRemotePanes(const QString &oldName, const QString &newName);
     const int m_gid;
     const QPointer<QTabBar> m_tab;
     QPointer<QSplitter> m_termRoot;

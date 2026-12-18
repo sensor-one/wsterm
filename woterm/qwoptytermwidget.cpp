@@ -326,8 +326,11 @@ void QWoPtyTermWidget::contextMenuEvent(QContextMenuEvent *ev)
     QClipboard *clip = QGuiApplication::clipboard();
     QString clipTxt = clip->text();
     m_paste->setDisabled(clipTxt.isEmpty());
-    m_menu->exec(QCursor::pos());
-    m_menu->deleteLater();
+    const QPointer<QMenu> menu = m_menu;
+    menu->exec(QCursor::pos());
+    if(menu) {
+        menu->deleteLater();
+    }
 }
 
 QList<QString> QWoPtyTermWidget::collectUnsafeCloseMessage()

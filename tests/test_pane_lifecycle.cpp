@@ -1,7 +1,10 @@
 #include <QtWidgets>
+#include <functional>
 #include "qkxtermitem.h"
 #include "qwoapplication.h"
 #include "qwosetting.h"
+#include "qwosshconf.h"
+#include "qwosshtermwidget.h"
 #include "qwoshower.h"
 #include "qwotermwidget.h"
 #include "qwotermwidgetimpl.h"
@@ -10,8 +13,7 @@
 #include "qwotelnettermwidget.h"
 #include "qwotelnettermwidgetimpl.h"
 
-// Use the actual tab and terminal classes without opening a window or starting
-// the local shell. Only deliver the queued calls and deletions under test.
+// Exercise real tabs and context menus with a temporary profile.
 class PaneTestApp : public QWoApplication {
 public:
     using QWoApplication::QWoApplication;
@@ -24,11 +26,39 @@ public:
     fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #expr); return 1; \
 } } while(false)
 
+static bool inspectMenu(QWoTermWidget *pane, std::function<bool(QMenu *)> inspect)
+{
+    const QString root = qEnvironmentVariable("FOSTERM_REPO_ROOT", QDir::currentPath());
+    if(!pane->termItem()->loadKeyTranslator(root + "/private/keytabs/default.keytab")) {
+        return false;
+    }
+    bool ok = false;
+    QTimer timeout;
+    timeout.setSingleShot(true);
+    QObject::connect(&timeout, &QTimer::timeout, []() {
+        qFatal("Timeout waiting for terminal context menu or paste dialog");
+    });
+    timeout.start(5000);
+    QTimer::singleShot(0, &timeout, [&]() {
+        QPointer<QMenu> menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        if(menu) {
+            ok = inspect(menu);
+            if(menu) {
+                menu->close();
+            }
+        }
+    });
+    QContextMenuEvent ev(QContextMenuEvent::Keyboard, QPoint(20, 20));
+    QCoreApplication::sendEvent(pane, &ev);
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
     QTemporaryDir tmp;
     VERIFY(tmp.isValid());
     qputenv("APP_DATA_PATH", tmp.path().toUtf8());
+    qputenv("QT_QPA_PLATFORM", "offscreen");
     PaneTestApp app(argc, argv);
     VERIFY(QDir(QKxSetting::applicationDataPath()) == QDir(tmp.path()));
     QTabBar bar;
@@ -75,6 +105,7 @@ int main(int argc, char **argv)
     VERIFY(!a && bar.count() == 1 && at(0)->termAll().first() == c);
     // Do not dispatch Telnet's queued reconnect. Only exercise its tab ownership.
     auto *remote = new QWoTelnetTermWidget("offline", 91);
+    QCoreApplication::removePostedEvents(remote, QEvent::MetaCall);
     VERIFY(c->attachWidget(remote, false));
     tabs.seperateSingleTermToTab(c);
     flush();
@@ -128,17 +159,26 @@ int main(int argc, char **argv)
         auto *impl0 = flAt(0);
         auto flA = impl0->termAll().first();
         auto *flRemote = new QWoTelnetTermWidget("flt-telnet", 92);
+        QCoreApplication::removePostedEvents(flRemote, QEvent::MetaCall);
         VERIFY(flA->attachWidget(flRemote, false));
         QWidget floatHost;
         flTabs.removeWidget(impl0);
         flBar.removeTab(0);
         impl0->setParent(&floatHost);
-        struct TermAccess : QWoTermWidget {
-            using QWoTermWidget::appendSeparatePaneActions;
-        };
-        QMenu floatMenu;
-        static_cast<TermAccess*>(flA.data())->appendSeparatePaneActions(&floatMenu, false);
-        VERIFY(floatMenu.actions().isEmpty());
+        VERIFY(inspectMenu(flA, [](QMenu *menu) {
+            bool hasPaste = false;
+            for(auto *action : menu->actions()) {
+                if(!action->isVisible()) {
+                    continue;
+                }
+                if(action->text() == "Move pane to separate tab"
+                   || action->text() == "Restore all panes to separate tabs") {
+                    return false;
+                }
+                hasPaste |= action->text() == "Paste";
+            }
+            return hasPaste;
+        }));
         flA->closeAndDelete();
         flush();
         VERIFY(!flA && flRemote);
@@ -171,6 +211,7 @@ int main(int argc, char **argv)
         VERIFY(sepBar.count() == 2);
         VERIFY(qobject_cast<QWoPtyTermWidgetImpl*>(sepAt(0)) != nullptr);
         VERIFY(qobject_cast<QWoPtyTermWidget*>(sepAt(0)->termAll().value(0)) == ptyPane);
+        VERIFY(sepAt(0)->targetName() == ptyPane->target() && sepBar.tabText(0) == ptyPane->target());
         VERIFY(qobject_cast<QWoTelnetTermWidgetImpl*>(sepAt(1)) != nullptr);
         VERIFY(qobject_cast<QWoTelnetTermWidget*>(sepAt(1)->termAll().value(0)) == telPane);
     }
@@ -194,7 +235,7 @@ int main(int argc, char **argv)
                 QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
             }
         });
-        QTimer::singleShot(150, []() {
+        QTimer::singleShot(150, &pTabs, []() {
             for(QWidget *w : QApplication::topLevelWidgets()) {
                 if(auto *d = qobject_cast<QDialog*>(w)) {
                     d->reject();
@@ -206,6 +247,78 @@ int main(int argc, char **argv)
         VERIFY(!pPane && sent.isEmpty());
     }
 
+    // Select Paste through SSH's actual menu. The pane dies inside the nested dialog loop.
+    {
+        QWoSetting::setConfirmMultiLinePaste(true);
+        QGuiApplication::clipboard()->setText("first\nsecond");
+        QPointer<QWoSshTermWidget> ssh = new QWoSshTermWidget("offline-ssh", 94);
+        QCoreApplication::removePostedEvents(ssh, QEvent::MetaCall);
+        VERIFY(c->attachWidget(ssh, false));
+        QByteArray sent;
+        QObject::connect(ssh->termItem(), &QKxTermItem::sendData, [&](const QByteArray &b) { sent += b; });
+        bool dialogOpened = false;
+        VERIFY(inspectMenu(ssh, [&](QMenu *menu) {
+            for(auto *action : menu->actions()) {
+                if(action->text() == "Paste" && action->isEnabled()) {
+                    QTimer::singleShot(0, ssh, [&]() {
+                        auto *dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                        dialogOpened = dialog && dialog->windowTitle() == "Multi-line Paste";
+                        ssh->closeAndDelete();
+                    });
+                    menu->setActiveAction(action);
+                    QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+                    QCoreApplication::sendEvent(menu, &enter);
+                    return true;
+                }
+            }
+            return false;
+        }));
+        VERIFY(dialogOpened && !ssh && sent.isEmpty());
+    }
+
+    // Save a temporary connection under a new name, then rename it while it is
+    // a secondary pane. A local shell with the same title must stay independent.
+    {
+        auto *conf = QWoSshConf::instance();
+        conf->refresh();
+        HostInfo hi;
+        hi.name = "temporary";
+        hi.type = Telnet;
+        hi.host = "192.0.2.1";
+        hi.port = 23;
+        hi.group = "Default";
+        const QString temp = conf->registerTempHost(hi);
+        auto *pane = new QWoTelnetTermWidget(temp, 95);
+        QCoreApplication::removePostedEvents(pane, QEvent::MetaCall);
+        add("saved");
+        auto local = at(2)->termAll().first();
+        VERIFY(local->attachWidget(pane, false));
+        tabs.seperateSingleTermToTab(pane);
+        hi.name = "saved";
+        VERIFY(conf->promoteTempHost(temp, hi));
+        QWoShowerWidget *savedTab = at(3);
+        savedTab->setTargetName(hi.name);
+        VERIFY(pane->target() == hi.name && !conf->existsAny(temp));
+        tabs.mergeFromRightTabFor(at(2));
+        tabs.seperateToRightTabFor(at(2));
+        flush();
+        VERIFY(at(3)->targetName() == hi.name && conf->exists(at(3)->targetName()));
+        const auto afterSave = QJsonDocument::fromJson(tabs.serializeOpenTabs()).array();
+        VERIFY(!afterSave.isEmpty() && afterSave.last().toObject()["target"] == hi.name);
+        tabs.mergeFromRightTabFor(at(2));
+        hi.name = "renamed";
+        VERIFY(conf->renameAndSave("saved", hi));
+        VERIFY(pane->target() == hi.name && local->target() == "saved");
+        tabs.seperateToRightTabFor(at(2));
+        flush();
+        VERIFY(at(3)->targetName() == hi.name && at(3)->gid() == 95);
+        VERIFY(bar.tabText(3) == hi.name && conf->exists(pane->target()));
+        hi.name = "final";
+        VERIFY(conf->renameAndSave("renamed", hi));
+        VERIFY(pane->target() == hi.name && at(3)->targetName() == hi.name);
+        const auto entries = QJsonDocument::fromJson(tabs.serializeOpenTabs()).array();
+        VERIFY(!entries.isEmpty() && entries.last().toObject()["target"] == hi.name);
+    }
     puts("test_pane_lifecycle: PASS");
     return 0;
 }

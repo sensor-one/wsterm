@@ -156,6 +156,7 @@ private slots:
     void onOpenQuickConnect();
 
 private:
+    void updateTabTarget(QWoShowerWidget *impl);
     void notifyActiveTargetsChanged();
     bool isTargetReferencedElsewhere(const QString& target, QWidget *exclude = nullptr) const;
     bool openHostByTarget(const QString& target);
