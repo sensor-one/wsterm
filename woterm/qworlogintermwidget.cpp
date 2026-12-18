@@ -61,7 +61,9 @@ QWoRLoginTermWidget::QWoRLoginTermWidget(const QString& target, int gid, QWidget
 
 QWoRLoginTermWidget::~QWoRLoginTermWidget()
 {
-    QWoRLoginFactory::instance()->release(m_rlogin);
+    if(m_rlogin) {
+        QWoRLoginFactory::instance()->release(m_rlogin);
+    }
     QWoModemFactory::instance()->release(m_modem);
 }
 

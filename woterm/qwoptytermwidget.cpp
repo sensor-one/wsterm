@@ -58,7 +58,9 @@ QWoPtyTermWidget::QWoPtyTermWidget(const QString& target, int gid, QWidget *pare
 
 QWoPtyTermWidget::~QWoPtyTermWidget()
 {
-    QWoPtyFactory::instance()->release(m_pty);
+    if(m_pty) {
+        QWoPtyFactory::instance()->release(m_pty);
+    }
 }
 
 QWoTermWidget::EConnectionState QWoPtyTermWidget::connectionState() const

@@ -58,7 +58,9 @@ QWoTelnetTermWidget::QWoTelnetTermWidget(const QString& target, int gid, QWidget
 
 QWoTelnetTermWidget::~QWoTelnetTermWidget()
 {
-    QWoTelnetFactory::instance()->release(m_telnet);
+    if(m_telnet) {
+        QWoTelnetFactory::instance()->release(m_telnet);
+    }
     QWoModemFactory::instance()->release(m_modem);
 }
 

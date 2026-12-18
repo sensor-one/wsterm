@@ -308,6 +308,9 @@ bool QKxTermItem::readOnly() const
 void QKxTermItem::setReadOnly(bool on)
 {
     if(on != m_readOnly) {
+        if(on) {
+            cancelPacedPaste();
+        }
         m_readOnly = on;
         emit readOnlyChanged();
     }
@@ -1145,6 +1148,7 @@ void QKxTermItem::tryToCopy()
 
 void QKxTermItem::tryToPaste()
 {
+    cancelPacedPaste();
     if(m_readOnly) {
         return;
     }
@@ -1173,8 +1177,9 @@ void QKxTermItem::tryToPaste()
         }
     }
 
-    if(lineDelayMs > 0 && normalized.contains(QLatin1Char('\n'))) {
-        cancelPacedPaste();
+    // A bracketed paste is one transaction. Never send its newlines as Enter.
+    if(lineDelayMs > 0 && normalized.contains(QLatin1Char('\n'))
+       && !m_vte->bracketedPaste() && !(m_echoInput && m_bEchoInputEnabled)) {
         const QStringList parts = normalized.split(QLatin1Char('\n'));
         for(int i = 0; i < parts.size(); ++i) {
             const bool isLast = (i == parts.size() - 1);
@@ -1223,22 +1228,25 @@ bool QKxTermItem::isPacedPasteActive() const
 
 void QKxTermItem::onPacedPasteTick()
 {
-    if(m_readOnly || m_pasteQueue.isEmpty()) {
+    if(m_readOnly || m_pasteQueue.isEmpty() || m_vte->bracketedPaste()
+       || (m_echoInput && m_bEchoInputEnabled)) {
         cancelPacedPaste();
         return;
     }
     const QString chunk = m_pasteQueue.takeFirst();
-    QTextCodec *codec = m_vte ? m_vte->getTextCodec() : nullptr;
-    QByteArray buf = codec ? codec->fromUnicode(chunk) : chunk.toUtf8();
-    if(!buf.isEmpty()) {
-        handleSendData(buf);
-    }
+    sendPasteText(chunk);
     if(m_pasteQueue.isEmpty() && m_pasteTimer) {
         m_pasteTimer->stop();
     }
 }
 
 void QKxTermItem::pastePlainText(const QString &txt)
+{
+    cancelPacedPaste();
+    sendPasteText(txt);
+}
+
+void QKxTermItem::sendPasteText(const QString &txt)
 {
     if(!txt.isEmpty()){
         if(m_echoInput != nullptr && m_bEchoInputEnabled) {
@@ -1305,6 +1313,7 @@ void QKxTermItem::resetTermSize()
 
 void QKxTermItem::resetState()
 {
+    cancelPacedPaste();
     if(appMode()){
         parse("\033[?25h\033[?25l\033[?1049l");        
     }

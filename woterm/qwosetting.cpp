@@ -942,6 +942,10 @@ bool QWoSetting::restoreTabsOnStartup()
 void QWoSetting::setRestoreTabsOnStartup(bool on)
 {
     QWoSetting::setValue("startup/restoreTabs", on);
+    if(!on) {
+        QWoSetting::remove("startup/lastTabs");
+        QWoSetting::remove("startup/lastActiveTabIndex");
+    }
 }
 
 QString QWoSetting::appIconStyle()

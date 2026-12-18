@@ -137,7 +137,34 @@ int main(int argc, char **argv) {
     ok &= check(sent.startsWith("\033[200~") && sent.endsWith("\033[201~")
                 && sent.count("\033[201~") == 1 && sent.contains("line1evil"),
                 "Shift+Insert triggers Bracketed Paste (?2004h) and strips embedded ESC[201~");
+    term.setMultiLinePasteHandler([](const QString &text, QString &out, int &delay) {
+        out = text;
+        delay = 1000;
+        return true;
+    });
+    sent.clear();
+    term.tryToPaste();
+    ok &= check(sent == "\033[200~line1evil\nline2\033[201~" && !term.isPacedPasteActive(),
+                "Line delay preserves bracketed paste as one sanitized transaction");
     term.parse("\033[?2004l");
+    sent.clear();
+    QGuiApplication::clipboard()->setText("one\r\ntwo\n");
+    term.tryToPaste();
+    ok &= check(sent == "one\r" && term.isPacedPasteActive(), "Paced paste sends one CR per line");
+    term.resetState();
+    term.onPacedPasteTick();
+    ok &= check(sent == "one\r" && !term.isPacedPasteActive(), "Reset drops pending lines");
+    term.tryToPaste();
+    QGuiApplication::clipboard()->setText("new");
+    term.tryToPaste();
+    term.onPacedPasteTick();
+    ok &= check(sent == "one\rone\rnew" && !term.isPacedPasteActive(), "New paste cancels old lines");
+    QGuiApplication::clipboard()->setText("one\ntwo\n");
+    term.tryToPaste();
+    term.setReadOnly(true);
+    term.setReadOnly(false);
+    ok &= check(!term.isPacedPasteActive(), "Read-only transition cancels pending paste");
+    term.setMultiLinePasteHandler({});
     sent.clear();
     QGuiApplication::clipboard()->setText(QStringLiteral("SHIFT_INS_PLAIN"));
     term.triggerKey(Qt::Key_Insert, Qt::ShiftModifier | Qt::KeypadModifier);

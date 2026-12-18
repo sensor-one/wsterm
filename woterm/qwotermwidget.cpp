@@ -117,6 +117,7 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
     QObject::connect(m_acTimer, SIGNAL(timeout()), this, SLOT(onAutoCompleteTimeout()));
 
     m_term->setMultiLinePasteHandler([this](const QString &rawText, QString &outText, int &outLineDelayMs) -> bool {
+        const auto generation = m_connectionGeneration;
         if(!QWoSetting::confirmMultiLinePaste()) {
             outText = rawText;
             outLineDelayMs = QWoSetting::multiLinePasteLineDelayMs();
@@ -160,7 +161,7 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
         spinDelay->setMinimumWidth(140);
         spinDelay->setValue(QWoSetting::multiLinePasteLineDelayMs());
         QLabel *lblDelayHint = new QLabel(
-            tr("Set 30-100 ms for switches/routers/telnet; press Esc while pasting to stop."), &dlg);
+            tr("A delay sends lines individually. Press Esc to stop. Bracketed paste always sends the text together."), &dlg);
         lblDelayHint->setWordWrap(true);
         delayRow->addWidget(lblDelay);
         delayRow->addWidget(spinDelay);
@@ -190,7 +191,7 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
         QObject::connect(scCtrlKpEnter, SIGNAL(activated()), &dlg, SLOT(accept()));
 
         btnPaste->setFocus();
-        if(dlg.exec() != QDialog::Accepted) {
+        if(dlg.exec() != QDialog::Accepted || generation != m_connectionGeneration) {
             return false;
         }
         QWoSetting::setMultiLinePasteLineDelayMs(spinDelay->value());
@@ -261,6 +262,7 @@ QWoShowerWidget *QWoTermWidget::implementWidget()
 
 void QWoTermWidget::bumpConnectionGeneration()
 {
+    m_term->cancelPacedPaste();
     ++m_connectionGeneration;
 }
 
@@ -269,7 +271,7 @@ void QWoTermWidget::notifyConnectionStateChanged()
     const EConnectionState cur = connectionState();
     if(cur != m_lastNotifiedConnState) {
         if(m_lastNotifiedConnState != ECS_None || cur == ECS_Disconnected) {
-            ++m_connectionGeneration;
+            bumpConnectionGeneration();
         }
         m_lastNotifiedConnState = cur;
     }
@@ -302,43 +304,25 @@ void QWoTermWidget::notifyOutputActivity()
 
 void QWoTermWidget::closeAndDelete()
 {
+    if(m_bexit) {
+        return;
+    }
     m_bexit = true;
-    QWoTermWidgetImpl *oldImpl = findTermImpl();
-    QSplitter *termRoot = oldImpl ? oldImpl->m_termRoot.data() : nullptr;
-    removeFromTermImpl();
-    QSplitter *splitParent = qobject_cast<QSplitter*>(parent());
-    setParent(nullptr);
+    m_term->cancelPacedPaste();
+    QWoTermWidgetImpl *impl = findTermImpl();
+    const bool primary = impl && impl->termAll().value(0) == this;
+    detachWidget();
     deleteLater();
-    if(splitParent == nullptr) {
+    if(!impl) {
         return;
     }
-    if(oldImpl && oldImpl->termCount() == 0) {
-        if(termRoot != nullptr) {
-            termRoot->deleteLater();
+    if(impl->termCount() == 0) {
+        if(impl->m_termRoot) {
+            impl->m_termRoot->deleteLater();
         }
-        return;
-    }
-    while(splitParent != nullptr && splitParent != termRoot) {
-        QSplitter *grandParent = qobject_cast<QSplitter*>(splitParent->parent());
-        if(splitParent->count() == 0) {
-            splitParent->hide();
-            splitParent->setParent(nullptr);
-            splitParent->deleteLater();
-            splitParent = grandParent;
-        }else if(splitParent->count() == 1 && grandParent != nullptr) {
-            int idx = grandParent->indexOf(splitParent);
-            QWidget *onlyChild = splitParent->widget(0);
-            if(onlyChild != nullptr) {
-                onlyChild->setParent(grandParent);
-                grandParent->insertWidget(idx, onlyChild);
-                onlyChild->show();
-            }
-            splitParent->hide();
-            splitParent->setParent(nullptr);
-            splitParent->deleteLater();
-            break;
-        }else{
-            break;
+    }else if(primary) {
+        if(auto *shower = qobject_cast<QWoShower*>(impl->parentWidget())) {
+            shower->promoteFirstPane(impl);
         }
     }
 }
@@ -1020,17 +1004,29 @@ void QWoTermWidget::detachWidget()
 
 void QWoTermWidget::onMovePaneToSeparateTab()
 {
-    if(QWoShower *shower = QWoMainWindow::shower()) {
-        QMetaObject::invokeMethod(shower, "seperateSingleTermToTab", Qt::QueuedConnection, Q_ARG(QWoTermWidget*, this));
+    QWoTermWidgetImpl *impl = findTermImpl();
+    auto *shower = impl ? qobject_cast<QWoShower*>(impl->parentWidget()) : nullptr;
+    if(shower) {
+        QPointer<QWoTermWidget> pane(this);
+        QPointer<QWoTermWidgetImpl> owner(impl);
+        QTimer::singleShot(0, shower, [shower, pane, owner]() {
+            if(pane && owner && owner->termCount() > 1 && pane->implementWidget() == owner.data()) {
+                shower->seperateSingleTermToTab(pane);
+            }
+        });
     }
 }
 
 void QWoTermWidget::onSeparateAllPanesToTabs()
 {
-    if(QWoTermWidgetImpl *impl = findTermImpl()) {
-        if(QWoShower *shower = QWoMainWindow::shower()) {
-            QMetaObject::invokeMethod(shower, "seperateToRightTabFor", Qt::QueuedConnection, Q_ARG(QWoShowerWidget*, impl));
-        }
+    QPointer<QWoTermWidgetImpl> impl = findTermImpl();
+    auto *shower = impl ? qobject_cast<QWoShower*>(impl->parentWidget()) : nullptr;
+    if(shower) {
+        QTimer::singleShot(0, shower, [shower, impl]() {
+            if(impl && impl->termCount() > 1) {
+                shower->seperateToRightTabFor(impl);
+            }
+        });
     }
 }
 
@@ -1087,16 +1083,12 @@ QWoTermWidget::ETermType QWoTermWidget::termType() const
 
 QWoTermWidgetImpl *QWoTermWidget::findTermImpl()
 {
-    QWidget *widgetParent = parentWidget();
-    QWoTermWidgetImpl *impl = qobject_cast<QWoTermWidgetImpl*>(widgetParent);
-    while(impl == nullptr) {
-        widgetParent = widgetParent->parentWidget();
-        if(widgetParent == nullptr) {
-            return nullptr;
+    for(QWidget *p = parentWidget(); p; p = p->parentWidget()) {
+        if(auto *impl = qobject_cast<QWoTermWidgetImpl*>(p)) {
+            return impl;
         }
-        impl = qobject_cast<QWoTermWidgetImpl*>(widgetParent);
     }
-    return impl;
+    return nullptr;
 }
 
 void QWoTermWidget::addToTermImpl()

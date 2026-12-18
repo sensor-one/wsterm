@@ -344,6 +344,7 @@ private:
     void handleKeyEvent(QKeyEvent *ev);
     bool encodeEnhancedKeyEvent(QKeyEvent *ev, bool isRelease, QByteArray& out) const;
     void handleSendData(const QByteArray& buf);
+    void sendPasteText(const QString &txt);
     void sendMouseReport(int buttonCode, bool pressed, const QPoint& pos, Qt::KeyboardModifiers mods);
     void scroll(int offsety);    
     bool isLineVisible(int y);

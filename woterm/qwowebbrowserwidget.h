@@ -27,6 +27,15 @@ class QWidget;
 
 namespace WoWebBrowserUtil {
 
+inline QString restorableUrl(const QString &raw)
+{
+    const QUrl url(raw.trimmed());
+    if(!url.isValid() || (url.scheme() != "https" && url.scheme() != "http" && !url.isLocalFile())) {
+        return {};
+    }
+    return url.toString(QUrl::RemoveUserInfo | QUrl::RemoveQuery | QUrl::RemoveFragment | QUrl::FullyEncoded);
+}
+
 struct CertificateException {
     QUrl url;
     QByteArray sha256;

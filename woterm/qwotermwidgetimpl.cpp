@@ -135,6 +135,35 @@ void QWoTermWidgetImpl::attachBy(QWoTermWidget *term)
     QMetaObject::invokeMethod(this, "openInput", Qt::QueuedConnection);
 }
 
+void QWoTermWidgetImpl::adoptPanesFrom(QWoTermWidgetImpl *source)
+{
+    // Move the splitter intact so nested splits keep their positions and sizes.
+    m_initialized = true;
+    m_id = source->m_id;
+    m_termRoot->disconnect(this);
+    delete m_termRoot.data();
+    m_termRoot = source->m_termRoot;
+    source->m_termRoot = nullptr;
+    m_termRoot->disconnect(source);
+    m_termRoot->removeEventFilter(source);
+    m_root->addWidget(m_termRoot);
+    m_termRoot->installEventFilter(this);
+    connect(m_termRoot, &QObject::destroyed, this, &QWoTermWidgetImpl::onRootSplitterDestroy);
+    m_terms.swap(source->m_terms);
+    for(auto pane : m_terms) {
+        if(pane) {
+            QObject::disconnect(pane, nullptr, source, nullptr);
+            pane->setImplementWidget(this);
+            onTermAttached(pane);
+        }
+    }
+    setLastFocusWidget(m_terms.value(0));
+    m_termRoot->show();
+    if(m_terms.size() > 1 && source->m_input) {
+        openInput();
+    }
+}
+
 void QWoTermWidgetImpl::setForCreated(QWoTermWidget *term)
 {
     if(term == nullptr || m_termRoot == nullptr) {
@@ -389,7 +418,11 @@ void QWoTermWidgetImpl::onRootSplitterDestroy()
         return;
     }
     m_closing = true;
-    if(QWoShower *shower = QWoMainWindow::shower()) {
+    auto *shower = qobject_cast<QWoShower*>(parentWidget());
+    if(!shower && QWoMainWindow::instance()) {
+        shower = QWoMainWindow::shower();
+    }
+    if(shower) {
         shower->detachAndCloseWidget(this);
     }else{
         deleteLater();

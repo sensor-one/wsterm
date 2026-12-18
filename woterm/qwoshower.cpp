@@ -341,6 +341,17 @@ bool QWoShower::openPlayBook(const QString& name, const QString &path)
     return true;
 }
 
+bool QWoShower::hasDefaultLocalShell() const
+{
+    for(int i = 0; i < m_tab->count(); ++i) {
+        auto *shell = qobject_cast<QWoPtyTermWidgetImpl*>(m_tab->tabData(i).value<QWoShowerWidget*>());
+        if(shell && shell->shellCommand().trimmed().isEmpty()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool QWoShower::openLocalShell(const QString &shellCommand, const QString &tabTitle)
 {
     if(m_implCount >= QKxVer::instance()->maxTabCount()) {
@@ -359,24 +370,6 @@ bool QWoShower::openLocalShell(const QString &shellCommand, const QString &tabTi
     return true;
 }
 
-void QWoShower::attachLocalShell(QWoTermWidget *term, int idx)
-{
-    QString target = term->target();
-    int gid = term->gid();
-    QString shellCmd;
-    if(QWoPtyTermWidget *ptyTerm = qobject_cast<QWoPtyTermWidget*>(term)) {
-        shellCmd = ptyTerm->shellCommand();
-    }
-    QWoPtyTermWidgetImpl *impl = new QWoPtyTermWidgetImpl(target, gid, m_tab, this, shellCmd);
-    impl->setProperty("ETabLimitType", ELT_LOCALSHELL);
-    impl->setForCreated(term);
-    createTab(impl, m_ptyico, target, idx);
-    impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Term);
-    impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:"+target);
-    impl->setProperty(FLOAT_WINDOW_ICON, ":/woterm/resource/images/console.png");
-    emit floatChanged(impl, false);
-    m_implCount++;
-}
 
 bool QWoShower::openSsh(const QString &target, int gid)
 {
@@ -400,20 +393,6 @@ bool QWoShower::openSsh(const QString &target, int gid)
     return true;
 }
 
-void QWoShower::attachSsh(QWoTermWidget *term, int idx)
-{
-    QString target = term->target();
-    int gid = term->gid();
-    QWoSshTermWidgetImpl *impl = new QWoSshTermWidgetImpl(target, gid, m_tab, this);
-    impl->setForCreated(term);
-    impl->setProperty("ETabLimitType", ELT_SSH);
-    createTab(impl, m_sshico, target, idx);
-    impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Term);
-    impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:"+target);
-    impl->setProperty(FLOAT_WINDOW_ICON, ":/woterm/resource/images/ssh2.png");
-    emit floatChanged(impl, false);
-    m_implCount++;
-}
 
 bool QWoShower::openSftp(const QString &target, int gid)
 {
@@ -456,20 +435,6 @@ bool QWoShower::openTelnet(const QString &target)
     return true;
 }
 
-void QWoShower::attachTelnet(QWoTermWidget *term, int idx)
-{
-    QString target = term->target();
-    int gid = term->gid();
-    QWoTelnetTermWidgetImpl *impl = new QWoTelnetTermWidgetImpl(target, gid, m_tab, this);
-    impl->setForCreated(term);
-    impl->setProperty("ETabLimitType", ELT_TELNET);
-    createTab(impl, m_telico, target, idx);
-    impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Term);
-    impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:"+target);
-    impl->setProperty(FLOAT_WINDOW_ICON, ":/woterm/resource/images/telnet.png");
-    emit floatChanged(impl, false);
-    m_implCount++;
-}
 
 bool QWoShower::openRLogin(const QString &target)
 {
@@ -497,20 +462,6 @@ bool QWoShower::openRLogin(const QString &target)
     return false;
 }
 
-void QWoShower::attachRLogin(QWoTermWidget *term, int idx)
-{
-    QString target = term->target();
-    int gid = term->gid();
-    QWoRLoginTermWidgetImpl *impl = new QWoRLoginTermWidgetImpl(target, gid, m_tab, this);
-    impl->setForCreated(term);
-    impl->setProperty("ETabLimitType", ELT_RLOGIN);
-    createTab(impl, m_rloico, target, idx);
-    impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Term);
-    impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:"+target);
-    impl->setProperty(FLOAT_WINDOW_ICON, ":/woterm/resource/images/rlogin.png");
-    emit floatChanged(impl, false);
-    m_implCount++;
-}
 
 bool QWoShower::openMstsc(const QString &target)
 {
@@ -791,58 +742,77 @@ void QWoShower::mergeFromRightTabFor(QWoShowerWidget *targetImpl)
     }
 }
 
-bool QWoShower::canAttachTermToTab(QWoTermWidget *term) const
+bool QWoShower::attachPaneTab(QWoTermWidget *term, int idx, QWoTermWidgetImpl *source)
 {
-    if(term == nullptr) {
+    if(!term) {
         return false;
     }
-    if(qobject_cast<QWoPtyTermWidget*>(term) != nullptr || term->isLocalShell()) {
-        return true;
+    const QString target = term->target();
+    const int gid = term->gid();
+    QWoTermWidgetImpl *impl = nullptr;
+    QIcon icon;
+    QString floatIcon;
+    ELimitType type;
+    if(auto *pty = qobject_cast<QWoPtyTermWidget*>(term)) {
+        impl = new QWoPtyTermWidgetImpl(target, gid, m_tab, this, pty->shellCommand());
+        type = ELT_LOCALSHELL;
+        icon = m_ptyico;
+        floatIcon = QStringLiteral(":/woterm/resource/images/console.png");
+    }else if(qobject_cast<QWoSshTermWidget*>(term)) {
+        impl = new QWoSshTermWidgetImpl(target, gid, m_tab, this);
+        type = ELT_SSH;
+        icon = m_sshico;
+        floatIcon = QStringLiteral(":/woterm/resource/images/ssh2.png");
+    }else if(qobject_cast<QWoTelnetTermWidget*>(term)) {
+        impl = new QWoTelnetTermWidgetImpl(target, gid, m_tab, this);
+        type = ELT_TELNET;
+        icon = m_telico;
+        floatIcon = QStringLiteral(":/woterm/resource/images/telnet.png");
+    }else if(qobject_cast<QWoRLoginTermWidget*>(term)) {
+        impl = new QWoRLoginTermWidgetImpl(target, gid, m_tab, this);
+        type = ELT_RLOGIN;
+        icon = m_rloico;
+        floatIcon = QStringLiteral(":/woterm/resource/images/rlogin.png");
+    }else{
+        return false;
     }
-    if(qobject_cast<QWoSshTermWidget*>(term) != nullptr
-       || qobject_cast<QWoTelnetTermWidget*>(term) != nullptr
-       || qobject_cast<QWoRLoginTermWidget*>(term) != nullptr) {
-        return true;
-    }
-    const HostInfo hi = QWoSshConf::instance()->find(term->target());
-    return hi.isValid() && (hi.type == SshWithSftp || hi.type == Telnet || hi.type == RLogin);
-}
 
-bool QWoShower::attachDetachedTermToTab(QWoTermWidget *term, int idx)
-{
-    if(term == nullptr) {
-        return false;
+    impl->setProperty("ETabLimitType", type);
+    if(source) {
+        impl->adoptPanesFrom(source);
+    }else{
+        term->detachWidget();
+        impl->setForCreated(term);
     }
-    if(qobject_cast<QWoPtyTermWidget*>(term) != nullptr || term->isLocalShell()) {
-        attachLocalShell(term, idx);
-        return true;
-    }
-    if(qobject_cast<QWoSshTermWidget*>(term) != nullptr) {
-        attachSsh(term, idx);
-        return true;
-    }
-    if(qobject_cast<QWoTelnetTermWidget*>(term) != nullptr) {
-        attachTelnet(term, idx);
-        return true;
-    }
-    if(qobject_cast<QWoRLoginTermWidget*>(term) != nullptr) {
-        attachRLogin(term, idx);
-        return true;
-    }
-    const HostInfo hi = QWoSshConf::instance()->find(term->target());
-    if(hi.isValid()) {
-        if(hi.type == SshWithSftp) {
-            attachSsh(term, idx);
-            return true;
-        }else if(hi.type == Telnet) {
-            attachTelnet(term, idx);
-            return true;
-        }else if(hi.type == RLogin) {
-            attachRLogin(term, idx);
-            return true;
+    createTab(impl, icon, target, idx);
+    impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Term);
+    impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:" + target);
+    impl->setProperty(FLOAT_WINDOW_ICON, floatIcon);
+    emit floatChanged(impl, false);
+    ++m_implCount;
+    if(source) {
+        detachAndCloseWidget(source);
+        impl->resetTabText();
+        if(auto *mw = QWoMainWindow::instance()) {
+            mw->syncSidebarSftpSession();
+            mw->updateStatusBarInfo();
         }
     }
-    return false;
+    return true;
+}
+
+void QWoShower::promoteFirstPane(QWoTermWidgetImpl *source)
+{
+    // Use the new primary pane's protocol, connection ID and shell profile.
+    if(!source || source->termCount() == 0) {
+        return;
+    }
+    for(int i = 0; i < m_tab->count(); ++i) {
+        if(m_tab->tabData(i).value<QWoShowerWidget*>() == source) {
+            attachPaneTab(source->termAll().value(0), i, source);
+            return;
+        }
+    }
 }
 
 void QWoShower::seperateToRightTab()
@@ -910,11 +880,7 @@ void QWoShower::seperateToRightTabFor(QWoShowerWidget *targetImpl)
 
     for(int i = all.length() - 1; i >= 0; i--) {
         QWoTermWidget *term = all.at(i);
-        if(term == nullptr || !canAttachTermToTab(term)) {
-            continue;
-        }
-        term->detachWidget();
-        attachDetachedTermToTab(term, idx + 1);
+        attachPaneTab(term, idx + 1);
     }
 
     if(impl->termCount() == 0) {
@@ -945,7 +911,7 @@ void QWoShower::seperateToRightTabFor(QWoShowerWidget *targetImpl)
 
 void QWoShower::seperateSingleTermToTab(QWoTermWidget *term)
 {
-    if(term == nullptr || !canAttachTermToTab(term)) {
+    if(term == nullptr) {
         return;
     }
     QWoTermWidgetImpl *impl = qobject_cast<QWoTermWidgetImpl*>(term->implementWidget());
@@ -971,8 +937,14 @@ void QWoShower::seperateSingleTermToTab(QWoTermWidget *term)
         return;
     }
 
-    term->detachWidget();
-    attachDetachedTermToTab(term, idx + 1);
+    const bool primary = impl->termAll().value(0) == term;
+    if(!attachPaneTab(term, idx + 1)) {
+        return;
+    }
+    if(primary && impl->termCount() > 0) {
+        promoteFirstPane(impl);
+        impl = qobject_cast<QWoTermWidgetImpl*>(m_tab->tabData(idx).value<QWoShowerWidget*>());
+    }
 
     // Focus the newly separated tab so the user immediately sees the restored pane.
     if(QWoShowerWidget *newImpl = term->implementWidget()) {
@@ -1501,7 +1473,6 @@ QByteArray QWoShower::serializeOpenTabs(int *activeIndex) const
     }
     QJsonArray arr;
     const int curIdx = m_tab->currentIndex();
-    const QString badgePrefix = QString(QChar(0x25CF)) + QLatin1Char(' ');
     for(int i = 0; i < m_tab->count(); ++i) {
         QWoShowerWidget *w = m_tab->tabData(i).value<QWoShowerWidget*>();
         if(!w) {
@@ -1520,22 +1491,17 @@ QByteArray QWoShower::serializeOpenTabs(int *activeIndex) const
                     obj.insert(QStringLiteral("shellCommand"), ptyImpl->shellCommand());
                 }
             }else if(t == ELT_WEB) {
-                if(!target.isEmpty() && !QWoSshConf::instance()->isTempHost(target)
+                if(w->property("webFixedTitle").toBool() && !target.isEmpty() && !QWoSshConf::instance()->isTempHost(target)
                    && QWoSshConf::instance()->exists(target)) {
                     obj.insert(QStringLiteral("kind"), QStringLiteral("webSession"));
                     obj.insert(QStringLiteral("target"), target);
                 }else{
 #ifdef FOSTERM_ENABLE_WEBVIEW2
                     if(QWoWebBrowserWidget *web = qobject_cast<QWoWebBrowserWidget*>(w)) {
-                        const QString u = web->currentUrl().trimmed();
-                        if(!u.isEmpty() && u != QLatin1String("about:blank")) {
-                            QString label = m_tab->tabText(i);
-                            if(label.startsWith(badgePrefix)) {
-                                label = label.mid(badgePrefix.length());
-                            }
+                        const QString u = WoWebBrowserUtil::restorableUrl(web->currentUrl());
+                        if(!u.isEmpty()) {
                             obj.insert(QStringLiteral("kind"), QStringLiteral("webUrl"));
                             obj.insert(QStringLiteral("url"), u);
-                            obj.insert(QStringLiteral("title"), label);
                         }
                     }
 #endif
@@ -1587,11 +1553,12 @@ int QWoShower::restoreOpenTabs(const QByteArray &json, int activeIndex)
                 ok = openWebSession(target);
             }
         }else if(kind == QLatin1String("webUrl")) {
-            const QString url = obj.value(QStringLiteral("url")).toString().trimmed();
-            const QString title = obj.value(QStringLiteral("title")).toString();
+#ifdef FOSTERM_ENABLE_WEBVIEW2
+            const QString url = WoWebBrowserUtil::restorableUrl(obj.value(QStringLiteral("url")).toString());
             if(!url.isEmpty()) {
-                ok = openWebBrowser(url, title, false);
+                ok = openWebBrowser(url);
             }
+#endif
         }else if(kind == QLatin1String("session")) {
             const QString target = obj.value(QStringLiteral("target")).toString();
             const ELimitType t = static_cast<ELimitType>(obj.value(QStringLiteral("limitType")).toInt(-1));

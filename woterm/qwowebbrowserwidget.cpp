@@ -828,7 +828,9 @@ void QWoWebBrowserWidget::initWebView()
                                 }
                                 if(self->m_activePopupDownloads == 0 && self->m_openedFromPopup && !self->m_hasCommittedPage) {
                                     QTimer::singleShot(300, self.data(), [self]() {
-                                        if(!self.isNull() && self->m_activePopupDownloads == 0 && !self->m_hasCommittedPage) {
+                                        if(self && self->m_openedFromPopup && self->m_downloadStartedInPopup
+                                           && self->m_activePopupDownloads == 0 && !self->m_hasCommittedPage
+                                           && !self->m_isLoading) {
                                             emit self->closeTabRequested(self.data());
                                         }
                                     });
@@ -893,6 +895,9 @@ void QWoWebBrowserWidget::initWebView()
 
             auto *navStartH = new NavStartingHandler([self](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs *args) -> HRESULT {
                 if(!self.isNull()) {
+                    if(self->m_downloadStartedInPopup) {
+                        self->m_openedFromPopup = false;
+                    }
                     self->m_isLoading = true;
                     if(self->m_btnReload) {
                         self->m_btnReload->setText(QString::fromUtf8("\xE2\x9C\x95"));
@@ -937,7 +942,7 @@ void QWoWebBrowserWidget::initWebView()
                     if(args != nullptr) {
                         args->get_IsSuccess(&isSuccess);
                     }
-                    if(isSuccess == TRUE && !self->m_downloadStartedInPopup && sender != nullptr) {
+                    if(isSuccess == TRUE && sender != nullptr) {
                         LPWSTR srcUri = nullptr;
                         if(SUCCEEDED(sender->get_Source(&srcUri)) && srcUri != nullptr) {
                             const QString s = QString::fromWCharArray(srcUri);
@@ -1200,6 +1205,8 @@ void QWoWebBrowserWidget::initWebView()
 
 void QWoWebBrowserWidget::navigate(const QString &url)
 {
+    // Explicit navigation takes ownership even before WebView2 reports NavigationStarting.
+    m_openedFromPopup = false;
     const QString norm = WoWebBrowserUtil::normalizeUrl(url);
     m_currentUrl = norm;
     m_pendingUrl = norm;

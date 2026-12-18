@@ -84,6 +84,8 @@ private:
     void resetUnionInput();
 protected:
     friend class QWoTermWidget;
+    friend class QWoShower;
+    void adoptPanesFrom(QWoTermWidgetImpl *source);
     const int m_gid;
     const QPointer<QTabBar> m_tab;
     QPointer<QSplitter> m_termRoot;

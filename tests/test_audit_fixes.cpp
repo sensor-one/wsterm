@@ -738,6 +738,12 @@ int main(int argc, char **argv)
 
     // Built-in WebView2 browser URL normalization helpers
     {
+        check(WoWebBrowserUtil::restorableUrl("https://a:b@example.com:8443/a%20b?token=123#secret")
+                  == "https://example.com:8443/a%20b",
+              "Restored Web tabs omit credentials, query strings and fragments");
+        check(WoWebBrowserUtil::restorableUrl("data:text/plain,private").isEmpty()
+              && WoWebBrowserUtil::restorableUrl("about:blank").isEmpty(),
+              "Transient pages are not saved for startup");
         check(WoWebBrowserUtil::normalizeUrl("10.190.127.33") == "http://10.190.127.33",
               "normalizeUrl defaults plain IPv4 intranet host to http://");
         check(WoWebBrowserUtil::normalizeUrl("10.190.127.33:8006") == "https://10.190.127.33:8006",

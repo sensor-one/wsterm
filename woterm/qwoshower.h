@@ -69,17 +69,14 @@ public:
     bool openTargetsInSameTab(const QStringList& targets);
     bool openPlayBook(const QString& name, const QString& path);
     bool openLocalShell(const QString& shellCommand = QString(), const QString& tabTitle = QString());
-    void attachLocalShell(QWoTermWidget* term, int idx);
+    bool hasDefaultLocalShell() const;
 
     bool openSsh(const QString& target, int gid = -1);
-    void attachSsh(QWoTermWidget* term, int idx);
     bool openSftp(const QString& target, int gid = -1);
 
     bool openTelnet(const QString& target);
-    void attachTelnet(QWoTermWidget* term, int idx);
 
     bool openRLogin(const QString& target);
-    void attachRLogin(QWoTermWidget* term, int idx);
 
     bool openMstsc(const QString& target);
     bool openVnc(const QString& target);
@@ -107,6 +104,7 @@ public:
     Q_INVOKABLE void seperateToRightTab();
     Q_INVOKABLE void seperateToRightTabFor(QWoShowerWidget *targetImpl);
     Q_INVOKABLE void seperateSingleTermToTab(QWoTermWidget *term);
+    void promoteFirstPane(QWoTermWidgetImpl *source);
     Q_INVOKABLE bool restoreSession(QWoShowerWidget *impl);
     Q_INVOKABLE void floatSession(QWoShowerWidget *impl, bool full);
     void detachAndCloseWidget(QWoShowerWidget *target);
@@ -161,8 +159,7 @@ private:
     void notifyActiveTargetsChanged();
     bool isTargetReferencedElsewhere(const QString& target, QWidget *exclude = nullptr) const;
     bool openHostByTarget(const QString& target);
-    bool canAttachTermToTab(QWoTermWidget *term) const;
-    bool attachDetachedTermToTab(QWoTermWidget *term, int idx);
+    bool attachPaneTab(QWoTermWidget *term, int idx, QWoTermWidgetImpl *source = nullptr);
 
 private:
     QIcon m_manageico;

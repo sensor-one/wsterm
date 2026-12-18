@@ -1390,7 +1390,7 @@ void QWoMainWindow::onAppStart()
             m_shower->restoreOpenTabs(savedTabs, savedActiveIdx);
         }
     }
-    if(QWoSetting::localTerminalOnAppStart()) {
+    if(QWoSetting::localTerminalOnAppStart() && !m_shower->hasDefaultLocalShell()) {
         QMetaObject::invokeMethod(this, "onOpenLocalSession", Qt::QueuedConnection);
     }
     if(QWoSetting::serialportOnAppStart()) {
@@ -5031,7 +5031,9 @@ void QWoMainWindow::saveLastState()
         m_sftpDock->setVisible(curRight);
     }
     m_applyingTabDockState = false;
-    if(m_shower) {
+    if(!QWoSetting::restoreTabsOnStartup()) {
+        QWoSetting::setRestoreTabsOnStartup(false);
+    }else if(m_shower) {
         int activeTabIdx = -1;
         const QByteArray tabsJson = m_shower->serializeOpenTabs(&activeTabIdx);
         QWoSetting::setValue("startup/lastTabs", QString::fromUtf8(tabsJson));

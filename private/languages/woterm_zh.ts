@@ -13194,8 +13194,8 @@ Tip: Setting Terminal Copy to Ctrl+C smartly copies when text is selected and se
         <translation>0 毫秒（立即发送）</translation>
     </message>
     <message>
-        <source>Set 30-100 ms for switches/routers/telnet; press Esc while pasting to stop.</source>
-        <translation>交换机/路由器/telnet 建议设 30–100 毫秒避免冲爆缓冲；发送期间按 Esc 可随时中止。</translation>
+        <source>A delay sends lines individually. Press Esc to stop. Bracketed paste always sends the text together.</source>
+        <translation>设置延迟后将逐行发送，按 Esc 可中止。终端开启括号粘贴模式时始终整段发送。</translation>
     </message>
     <message>
         <source>Do not ask again (can re-enable in System Options)</source>
