@@ -2746,6 +2746,9 @@ void QKxTermItem::updateTermSize()
     if(lineHeight <= 0 || charWidth <= 0 || width() <= 0 || height() <= 0) {
         return;
     }
+    if(!isVisible() && (width() < charWidth * 30 || height() < lineHeight * 6)) {
+        return;
+    }
     int newRows = qMax(2, int(height()) / lineHeight);
     int newCols = qMax(10, int(width()) / charWidth);
     int oldHistory = m_view->historyLineCount();

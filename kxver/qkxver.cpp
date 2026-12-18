@@ -11,6 +11,7 @@
 #include <QHostInfo>
 #include <QNetworkInterface>
 #include <QSysInfo>
+#include <climits>
 
 Q_GLOBAL_STATIC(QKxVer, gKxVer)
 
@@ -61,7 +62,7 @@ bool QKxVer::isExpired() const
 
 int QKxVer::maxTabCount() const
 {
-    return 10;
+    return INT_MAX;
 }
 
 int QKxVer::maxSessionCount() const
