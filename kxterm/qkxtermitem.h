@@ -20,6 +20,7 @@
 #include <QTouchEvent>
 #include <QKeySequence>
 #include <QHash>
+#include <functional>
 
 class QVteImpl;
 class QKxView;
@@ -236,6 +237,10 @@ public:
     Q_INVOKABLE void tryToCopy();
     Q_INVOKABLE void tryToPaste();
     Q_INVOKABLE void pastePlainText(const QString& txt);
+    using MultiLinePasteHandler = std::function<bool(const QString &rawText, QString &outText, int &outLineDelayMs)>;
+    void setMultiLinePasteHandler(MultiLinePasteHandler handler);
+    void cancelPacedPaste();
+    bool isPacedPasteActive() const;
     Q_INVOKABLE void selectAll();
     Q_INVOKABLE QString copyAllText();
     Q_INVOKABLE QString currentCursorLineText() const;
@@ -274,6 +279,7 @@ public slots:
     void onGuessActivePathChanged(const QString& path);
     void onSetActive();
     void onKeyAutoRepeat();
+    void onPacedPasteTick();
 public:
     Q_INVOKABLE void scrollLine(int n);
     Q_INVOKABLE void scrollPage(int n);
@@ -441,6 +447,9 @@ private:
     QPointer<QTimer> m_keyAutoRepeat;
     QKeyEvent m_keyRepeat;
     qint64 m_timeLast;
+    QPointer<QTimer> m_pasteTimer;
+    QStringList m_pasteQueue;
+    MultiLinePasteHandler m_multiLinePasteHandler;
 
     // real-time session log (from-now logging)
     QFile *m_logFile;

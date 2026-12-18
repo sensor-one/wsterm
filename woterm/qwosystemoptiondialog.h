@@ -61,6 +61,7 @@ private:
     QPointer<QRadioButton> m_radTuiAppPassthrough;
     QPointer<QRadioButton> m_radTuiSinglePasteDoubleApp;
     QPointer<QCheckBox> m_chkAutoCopyOnSelect;
+    QPointer<QCheckBox> m_chkConfirmMultiLinePaste;
     QPointer<QCheckBox> m_chkPerTabSidebar;
     QPointer<QCheckBox> m_chkAutoConnectSftp;
     QPointer<QCheckBox> m_chkTabOutputActivity;

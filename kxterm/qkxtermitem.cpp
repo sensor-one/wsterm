@@ -1155,51 +1155,87 @@ void QKxTermItem::tryToPaste()
         return;
     }
 
-#define NEVER_TRY_TO_FIX_CRLF_PROBLEM_AND_LEFT_FOR_USER_FIX_OUTSIZE
-#if defined(NEVER_TRY_TO_FIX_CRLF_PROBLEM_AND_LEFT_FOR_USER_FIX_OUTSIZE)
-    /***
-     *    No longer trying to convert line breaks for different platforms.
-     *    If there are any issues, the user will fix them themselves.
-     *
-     *       clipTxt = clipTxt.replace("\r\n", "\n");
-     *       clipTxt += "\r\naaaabbbb\r\nccccc\r1111\r2222\n3\n4\n\tdddddd5\r\n64541\r\r\n3\r\r\r";
-     *
-     ***/
+    QString normalized = clipTxt;
+    normalized.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    normalized.replace(QLatin1Char('\r'), QLatin1Char('\n'));
 
-    QString out;
-    for(int i = 0; i < clipTxt.length(); i++) {
-        QChar c = clipTxt[i];
-        if(c == '\r') {
-            if((i+1) < clipTxt.length()) {
-                if(clipTxt.at(i+1) != '\n') {
-                    out.append('\n');
-                }else{
-                    out.append(c);
-                }
-            }else if((i+1) == clipTxt.length()){
-                out.append('\n');
-            }else{
-                out.append(c);
-            }
-        }else{
-            out.append(c);
+    int lineDelayMs = 0;
+    if(normalized.contains(QLatin1Char('\n')) && m_multiLinePasteHandler) {
+        QString edited = normalized;
+        if(!m_multiLinePasteHandler(normalized, edited, lineDelayMs)) {
+            return;
+        }
+        normalized = edited;
+        normalized.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+        normalized.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+        if(normalized.isEmpty()) {
+            return;
         }
     }
-    pastePlainText(out);
-#else
-    //vim / vi:  it is very bad  on local terminal.
-    clipTxt = clipTxt.replace("\r\n", "\n");
-    clipTxt = clipTxt.replace("\r", "\n");
-    QStringList lines = clipTxt.split("\n");
-    QString last = lines.takeLast();
-    QKeyEvent ev(QEvent::KeyPress, Qt::Key_Enter, Qt::NoModifier, "\r\n");
-    for(int i = 0; i < lines.length(); i++) {
-        QString line = lines.at(i);
-        pastePlainText(line);
-        handleKeyEvent(&ev);
+
+    if(lineDelayMs > 0 && normalized.contains(QLatin1Char('\n'))) {
+        cancelPacedPaste();
+        const QStringList parts = normalized.split(QLatin1Char('\n'));
+        for(int i = 0; i < parts.size(); ++i) {
+            const bool isLast = (i == parts.size() - 1);
+            QString chunk = parts.at(i);
+            if(!isLast) {
+                chunk.append(QLatin1Char('\r'));
+            }
+            if(!chunk.isEmpty()) {
+                m_pasteQueue.append(chunk);
+            }
+        }
+        if(!m_pasteQueue.isEmpty()) {
+            if(m_pasteTimer == nullptr) {
+                m_pasteTimer = new QTimer(this);
+                QObject::connect(m_pasteTimer, SIGNAL(timeout()), this, SLOT(onPacedPasteTick()));
+            }
+            m_pasteTimer->setInterval(qBound(1, lineDelayMs, 5000));
+            onPacedPasteTick();
+            if(!m_pasteQueue.isEmpty()) {
+                m_pasteTimer->start();
+            }
+        }
+        return;
     }
-    pastePlainText(last);
-#endif
+
+    pastePlainText(normalized);
+}
+
+void QKxTermItem::setMultiLinePasteHandler(MultiLinePasteHandler handler)
+{
+    m_multiLinePasteHandler = std::move(handler);
+}
+
+void QKxTermItem::cancelPacedPaste()
+{
+    m_pasteQueue.clear();
+    if(m_pasteTimer && m_pasteTimer->isActive()) {
+        m_pasteTimer->stop();
+    }
+}
+
+bool QKxTermItem::isPacedPasteActive() const
+{
+    return m_pasteTimer != nullptr && m_pasteTimer->isActive();
+}
+
+void QKxTermItem::onPacedPasteTick()
+{
+    if(m_readOnly || m_pasteQueue.isEmpty()) {
+        cancelPacedPaste();
+        return;
+    }
+    const QString chunk = m_pasteQueue.takeFirst();
+    QTextCodec *codec = m_vte ? m_vte->getTextCodec() : nullptr;
+    QByteArray buf = codec ? codec->fromUnicode(chunk) : chunk.toUtf8();
+    if(!buf.isEmpty()) {
+        handleSendData(buf);
+    }
+    if(m_pasteQueue.isEmpty() && m_pasteTimer) {
+        m_pasteTimer->stop();
+    }
 }
 
 void QKxTermItem::pastePlainText(const QString &txt)
@@ -1212,6 +1248,7 @@ void QKxTermItem::pastePlainText(const QString &txt)
             QByteArray buf = m_codec->fromUnicode(txt);
             if(m_vte->bracketedPaste()) {
                 buf.replace("\r\n", "\n");
+                buf.replace('\r', '\n');
                 buf.replace("\033[200~", "");
                 buf.replace("\033[201~", "");
                 QByteArray wrapped;
@@ -1221,6 +1258,8 @@ void QKxTermItem::pastePlainText(const QString &txt)
                 wrapped.append("\033[201~");
                 handleSendData(wrapped);
             }else{
+                buf.replace("\r\n", "\r");
+                buf.replace('\n', '\r');
                 handleSendData(buf);
             }
         }
@@ -3095,6 +3134,15 @@ void QKxTermItem::handleKeyEvent(QKeyEvent *ev)
     int key = ev->key();
     Qt::KeyboardModifiers modifiers = ev->modifiers();
     Qt::KeyboardModifiers cleanMod = modifiers & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+    if(isPacedPasteActive()) {
+        if(key == Qt::Key_Escape && cleanMod == Qt::NoModifier) {
+            cancelPacedPaste();
+            return;
+        }
+        if(key == Qt::Key_C && cleanMod == Qt::ControlModifier) {
+            cancelPacedPaste();
+        }
+    }
     int normKey = (key == Qt::Key_Backtab) ? Qt::Key_Tab : key;
     if(key == Qt::Key_Backtab) {
         cleanMod |= Qt::ShiftModifier;

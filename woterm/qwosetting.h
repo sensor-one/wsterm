@@ -180,6 +180,10 @@ public:
     static void setRightClickDirectPaste(bool on);
     static bool autoCopyOnSelect();
     static void setAutoCopyOnSelect(bool on);
+    static bool confirmMultiLinePaste();
+    static void setConfirmMultiLinePaste(bool on);
+    static int multiLinePasteLineDelayMs();
+    static void setMultiLinePasteLineDelayMs(int ms);
     static QString tuiMouseRightClickMode();
     static void setTuiMouseRightClickMode(const QString& mode);
     static int tabHoverSwitchDelayMs();

@@ -48,6 +48,14 @@
 #include <QDateTime>
 #include <QKeyEvent>
 #include <QDir>
+#include <QDialog>
+#include <QPlainTextEdit>
+#include <QSpinBox>
+#include <QCheckBox>
+#include <QPushButton>
+#include <QVBoxLayout>
+#include <QHBoxLayout>
+#include <QFontDatabase>
 #include <QFile>
 #include <QFontDatabase>
 
@@ -107,6 +115,92 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
     m_acTimer = new QTimer(this);
     m_acTimer->setSingleShot(true);
     QObject::connect(m_acTimer, SIGNAL(timeout()), this, SLOT(onAutoCompleteTimeout()));
+
+    m_term->setMultiLinePasteHandler([this](const QString &rawText, QString &outText, int &outLineDelayMs) -> bool {
+        if(!QWoSetting::confirmMultiLinePaste()) {
+            outText = rawText;
+            outLineDelayMs = QWoSetting::multiLinePasteLineDelayMs();
+            return true;
+        }
+        hideAutoCompletePopup();
+        QDialog dlg(this);
+        dlg.setWindowTitle(tr("Multi-line Paste"));
+        dlg.setMinimumSize(520, 340);
+        dlg.resize(580, 380);
+
+        QVBoxLayout *root = new QVBoxLayout(&dlg);
+        root->setContentsMargins(12, 12, 12, 12);
+        root->setSpacing(8);
+
+        QLabel *lblInfo = new QLabel(&dlg);
+        root->addWidget(lblInfo);
+
+        QPlainTextEdit *editor = new QPlainTextEdit(&dlg);
+        editor->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        editor->setLineWrapMode(QPlainTextEdit::NoWrap);
+        editor->setPlainText(rawText);
+        root->addWidget(editor, 1);
+
+        auto refreshCounts = [lblInfo, editor]() {
+            const QString txt = editor->toPlainText();
+            const int lines = txt.isEmpty() ? 0 : (txt.count(QLatin1Char('\n')) + 1);
+            lblInfo->setText(tr("Review or edit before pasting (%1 lines, %2 chars):").arg(lines).arg(txt.size()));
+        };
+        refreshCounts();
+        QObject::connect(editor, &QPlainTextEdit::textChanged, &dlg, refreshCounts);
+
+        QHBoxLayout *delayRow = new QHBoxLayout();
+        delayRow->setSpacing(8);
+        QLabel *lblDelay = new QLabel(tr("Line delay:"), &dlg);
+        QSpinBox *spinDelay = new QSpinBox(&dlg);
+        spinDelay->setRange(0, 2000);
+        spinDelay->setSingleStep(10);
+        spinDelay->setSuffix(tr(" ms"));
+        spinDelay->setSpecialValueText(tr("0 ms (Immediate)"));
+        spinDelay->setMinimumWidth(140);
+        spinDelay->setValue(QWoSetting::multiLinePasteLineDelayMs());
+        QLabel *lblDelayHint = new QLabel(
+            tr("Set 30-100 ms for switches/routers/telnet; press Esc while pasting to stop."), &dlg);
+        lblDelayHint->setWordWrap(true);
+        delayRow->addWidget(lblDelay);
+        delayRow->addWidget(spinDelay);
+        delayRow->addWidget(lblDelayHint, 1);
+        root->addLayout(delayRow);
+
+        QHBoxLayout *footRow = new QHBoxLayout();
+        footRow->setSpacing(8);
+        QCheckBox *chkDontAsk = new QCheckBox(tr("Do not ask again (can re-enable in System Options)"), &dlg);
+        QPushButton *btnCancel = new QPushButton(tr("Cancel"), &dlg);
+        QPushButton *btnPaste = new QPushButton(tr("Paste"), &dlg);
+        btnCancel->setAutoDefault(false);
+        btnCancel->setDefault(false);
+        btnPaste->setAutoDefault(true);
+        btnPaste->setDefault(true);
+        footRow->addWidget(chkDontAsk);
+        footRow->addStretch(1);
+        footRow->addWidget(btnCancel);
+        footRow->addWidget(btnPaste);
+        root->addLayout(footRow);
+
+        QObject::connect(btnCancel, SIGNAL(clicked()), &dlg, SLOT(reject()));
+        QObject::connect(btnPaste, SIGNAL(clicked()), &dlg, SLOT(accept()));
+        QShortcut *scCtrlEnter = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Return), &dlg);
+        QObject::connect(scCtrlEnter, SIGNAL(activated()), &dlg, SLOT(accept()));
+        QShortcut *scCtrlKpEnter = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Enter), &dlg);
+        QObject::connect(scCtrlKpEnter, SIGNAL(activated()), &dlg, SLOT(accept()));
+
+        btnPaste->setFocus();
+        if(dlg.exec() != QDialog::Accepted) {
+            return false;
+        }
+        QWoSetting::setMultiLinePasteLineDelayMs(spinDelay->value());
+        if(chkDontAsk->isChecked()) {
+            QWoSetting::setConfirmMultiLinePaste(false);
+        }
+        outText = editor->toPlainText();
+        outLineDelayMs = spinDelay->value();
+        return !outText.isEmpty();
+    });
 
     QObject::connect((QKxTermItem*)m_term, &QKxTermItem::outputArrived, this, [=]() {
         notifyOutputActivity();

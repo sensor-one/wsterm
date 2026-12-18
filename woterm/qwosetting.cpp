@@ -854,6 +854,26 @@ void QWoSetting::setAutoCopyOnSelect(bool on)
     QWoSetting::setValue("input/autoCopyOnSelect", on);
 }
 
+bool QWoSetting::confirmMultiLinePaste()
+{
+    return QWoSetting::value("term/confirmMultiLinePaste", true).toBool();
+}
+
+void QWoSetting::setConfirmMultiLinePaste(bool on)
+{
+    QWoSetting::setValue("term/confirmMultiLinePaste", on);
+}
+
+int QWoSetting::multiLinePasteLineDelayMs()
+{
+    return qBound(0, QWoSetting::value("term/multiLinePasteLineDelayMs", 0).toInt(), 5000);
+}
+
+void QWoSetting::setMultiLinePasteLineDelayMs(int ms)
+{
+    QWoSetting::setValue("term/multiLinePasteLineDelayMs", qBound(0, ms, 5000));
+}
+
 QString QWoSetting::tuiMouseRightClickMode()
 {
     return QWoSetting::value("input/tuiMouseRightClickMode", QStringLiteral("paste_middle_menu")).toString();

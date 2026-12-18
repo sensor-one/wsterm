@@ -12783,6 +12783,14 @@ Make sure the corresponding SSH session is open and at a shell prompt.</source>
         <translation>鼠标选中文本松开后自动复制到剪贴板</translation>
     </message>
     <message>
+        <source>Show preview &amp; edit dialog before pasting multi-line text</source>
+        <translation>粘贴多行文本前弹出预览与编辑确认窗口</translation>
+    </message>
+    <message>
+        <source>Prevents accidental multi-line command execution and supports line-by-line delay for switches/routers.</source>
+        <translation>防止误粘贴多行命令直接执行，并支持为交换机/路由器设置逐行发送延迟。</translation>
+    </message>
+    <message>
         <source>These terminal and mouse settings take effect immediately on all open terminals without restarting.
 In TUI mouse mode, hold Shift+Right-Click to open FOSTerm&apos;s menu or Shift+Drag to select text locally.</source>
         <translation>以上终端显示和鼠标设置会立即在所有已打开的终端生效，无需重启。
@@ -13152,6 +13160,42 @@ Tip: Setting Terminal Copy to Ctrl+C smartly copies when text is selected and se
         <location filename="../../woterm/qwotermwidget.cpp" line="91"/>
         <source>Zoom: %1%</source>
         <translation>缩放：%1%</translation>
+    </message>
+    <message>
+        <source>Multi-line Paste</source>
+        <translation>多行粘贴确认与编辑</translation>
+    </message>
+    <message>
+        <source>Review or edit before pasting (%1 lines, %2 chars):</source>
+        <translation>粘贴前请确认或编辑内容（共 %1 行，%2 个字符）：</translation>
+    </message>
+    <message>
+        <source>Line delay:</source>
+        <translation>行间延迟：</translation>
+    </message>
+    <message>
+        <source> ms</source>
+        <translation> 毫秒</translation>
+    </message>
+    <message>
+        <source>0 ms (Immediate)</source>
+        <translation>0 毫秒（立即发送）</translation>
+    </message>
+    <message>
+        <source>Set 30-100 ms for switches/routers/telnet; press Esc while pasting to stop.</source>
+        <translation>交换机/路由器/telnet 建议设 30–100 毫秒避免冲爆缓冲；发送期间按 Esc 可随时中止。</translation>
+    </message>
+    <message>
+        <source>Do not ask again (can re-enable in System Options)</source>
+        <translation>下次不再提示（可在系统选项中重新开启）</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>粘贴</translation>
     </message>
     <message>
         <location filename="../../woterm/qwotermwidget.cpp" line="270"/>

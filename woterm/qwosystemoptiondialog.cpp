@@ -487,6 +487,14 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
             tr("Auto-copy selected text to clipboard on mouse release"), grpSelect);
         m_chkAutoCopyOnSelect->setChecked(QWoSetting::autoCopyOnSelect());
         selLay->addWidget(m_chkAutoCopyOnSelect);
+
+        m_chkConfirmMultiLinePaste = new QCheckBox(
+            tr("Show preview & edit dialog before pasting multi-line text"), grpSelect);
+        m_chkConfirmMultiLinePaste->setChecked(QWoSetting::confirmMultiLinePaste());
+        m_chkConfirmMultiLinePaste->setToolTip(
+            tr("Prevents accidental multi-line command execution and supports line-by-line delay for switches/routers."));
+        selLay->addWidget(m_chkConfirmMultiLinePaste);
+
         lay->addWidget(grpSelect);
 
         QLabel *lblTip = new QLabel(
@@ -667,6 +675,9 @@ void QWoSystemOptionDialog::onButtonSaveClicked()
     }
     if(m_chkAutoCopyOnSelect) {
         QWoSetting::setAutoCopyOnSelect(m_chkAutoCopyOnSelect->isChecked());
+    }
+    if(m_chkConfirmMultiLinePaste) {
+        QWoSetting::setConfirmMultiLinePaste(m_chkConfirmMultiLinePaste->isChecked());
     }
     if(m_chkPerTabSidebar) {
         QWoSetting::setPerTabSidebarState(m_chkPerTabSidebar->isChecked());
