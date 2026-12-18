@@ -45,7 +45,6 @@ class QWoTermWidget;
 class QWoQuickCommandBar;
 class QWoCommandInputWidget;
 class QSplitter;
-class QSystemTrayIcon;
 
 namespace Ui {
 class QWoMainWindow;
@@ -327,8 +326,6 @@ private:
     QPointer<QToolButton> m_btnStatusZoom;
     QPointer<QToolButton> m_btnStopQuickSeq;
     QPointer<QToolButton> m_btnStatusQuickConfig;
-    QPointer<QSystemTrayIcon> m_notifyTrayIcon;
-    QPointer<QWoShowerWidget> m_lastNotifiedTab;
     QMap<QObject*, QMetaObject::Connection> m_notifiedTabs;
     QMap<QObject*, QMetaObject::Connection> m_activityTabs;
     qint64 m_lastTrayNotifyMs;

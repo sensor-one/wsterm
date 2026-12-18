@@ -102,7 +102,6 @@
 #include <QScrollArea>
 #include <QSet>
 #include <QSignalBlocker>
-#include <QSystemTrayIcon>
 #include <QDateTime>
 #include <QMouseEvent>
 #include <QCursor>
@@ -714,9 +713,6 @@ QWoMainWindow::~QWoMainWindow()
     delete ui;
     if(m_dlgTunnel) {
         delete m_dlgTunnel;
-    }
-    if(m_notifyTrayIcon) {
-        m_notifyTrayIcon->hide();
     }
 }
 
@@ -1772,37 +1768,10 @@ void QWoMainWindow::handleTerminalNotification(QWoShowerWidget *tabOwner, const 
     }
 
     if(isBackgroundTab || isWindowUnfocused) {
-        m_lastNotifiedTab = tabOwner;
         const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
         if(nowMs - m_lastTrayNotifyMs >= 3000) {
             m_lastTrayNotifyMs = nowMs;
             QApplication::alert(this, 0);
-            if(QSystemTrayIcon::isSystemTrayAvailable()) {
-                auto focusNotifiedTab = [this]() {
-                    showNormal();
-                    raise();
-                    activateWindow();
-                    if(m_lastNotifiedTab && m_tab) {
-                        for(int i = 0; i < m_tab->count(); ++i) {
-                            if(m_tab->tabData(i).value<QWoShowerWidget*>() == m_lastNotifiedTab.data()) {
-                                m_tab->setCurrentIndex(i);
-                                break;
-                            }
-                        }
-                    }
-                };
-                if(m_notifyTrayIcon == nullptr) {
-                    m_notifyTrayIcon = new QSystemTrayIcon(windowIcon(), this);
-                    QObject::connect(m_notifyTrayIcon, &QSystemTrayIcon::messageClicked, this, focusNotifiedTab);
-                    QObject::connect(m_notifyTrayIcon, &QSystemTrayIcon::activated, this, [focusNotifiedTab](QSystemTrayIcon::ActivationReason reason) {
-                        if(reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
-                            focusNotifiedTab();
-                        }
-                    });
-                    m_notifyTrayIcon->show();
-                }
-                m_notifyTrayIcon->showMessage(notifTitle, notifBody, QSystemTrayIcon::Information, 5000);
-            }
         }
     }
 }
@@ -3620,9 +3589,6 @@ void QWoMainWindow::applyGlobalInputPreferences()
     const QIcon appIcon = QWoSetting::appWindowIcon();
     QApplication::setWindowIcon(appIcon);
     setWindowIcon(appIcon);
-    if(m_notifyTrayIcon) {
-        m_notifyTrayIcon->setIcon(appIcon);
-    }
     applyWindowsAppIcon(true);
     m_tabHoverSwitchDelayMs = QWoSetting::tabHoverSwitchDelayMs();
     if(m_tabHoverSwitchDelayMs <= 0) {
