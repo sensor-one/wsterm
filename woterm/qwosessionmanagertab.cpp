@@ -877,9 +877,13 @@ void QWoSessionManagerTab::onTreeDoubleClicked(const QModelIndex &idx)
     if(!idx.isValid()) {
         return;
     }
-    QVariant hostVar = idx.data(ROLE_HOSTINFO);
+    QModelIndex col0 = (idx.column() == 0) ? idx : idx.sibling(idx.row(), 0);
+    QVariant hostVar = col0.data(ROLE_HOSTINFO);
     if(!hostVar.isValid()) {
-        if(idx.data(ROLE_GROUP).isValid()) {
+        if(col0.data(ROLE_GROUP).isValid()) {
+            if(idx.column() != 0 && m_tree) {
+                m_tree->setExpanded(col0, !m_tree->isExpanded(col0));
+            }
             saveSessionsExpandState();
         }
         return;

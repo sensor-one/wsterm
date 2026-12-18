@@ -131,6 +131,9 @@ QVariant QWoHostTreeModel::data(const QModelIndex &index, int role) const
     if(role == Qt::SizeHintRole) {
         return QSize(-1, 25);
     }
+    if((role == ROLE_HOSTINFO || role == ROLE_GROUP) && index.column() != 0) {
+        return QStandardItemModel::data(index.sibling(index.row(), 0), role);
+    }
     if(role == ROLE_REFILTER) {
         QVariant v = QStandardItemModel::data(index, ROLE_HOSTINFO);
         if(!v.isValid()) {
