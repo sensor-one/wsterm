@@ -94,5 +94,6 @@ protected:
 
     QPointer<QWoUnionInputItem> m_input;
     bool m_closing;
+    bool m_initialized;
 
 };

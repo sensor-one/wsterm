@@ -303,21 +303,42 @@ void QWoTermWidget::notifyOutputActivity()
 void QWoTermWidget::closeAndDelete()
 {
     m_bexit = true;
-    deleteLater();
+    QWoTermWidgetImpl *oldImpl = findTermImpl();
+    QSplitter *termRoot = oldImpl ? oldImpl->m_termRoot.data() : nullptr;
+    removeFromTermImpl();
     QSplitter *splitParent = qobject_cast<QSplitter*>(parent());
+    setParent(nullptr);
+    deleteLater();
     if(splitParent == nullptr) {
         return;
     }
-    int cnt = splitParent->count();
-    if(cnt == 1) {
-        splitParent->deleteLater();
-        splitParent = qobject_cast<QSplitter*>(splitParent->parent());
-        while(splitParent != nullptr) {
-            if(splitParent->count() > 1) {
-                break;
-            }
+    if(oldImpl && oldImpl->termCount() == 0) {
+        if(termRoot != nullptr) {
+            termRoot->deleteLater();
+        }
+        return;
+    }
+    while(splitParent != nullptr && splitParent != termRoot) {
+        QSplitter *grandParent = qobject_cast<QSplitter*>(splitParent->parent());
+        if(splitParent->count() == 0) {
+            splitParent->hide();
+            splitParent->setParent(nullptr);
             splitParent->deleteLater();
-            splitParent = qobject_cast<QSplitter*>(splitParent->parent());
+            splitParent = grandParent;
+        }else if(splitParent->count() == 1 && grandParent != nullptr) {
+            int idx = grandParent->indexOf(splitParent);
+            QWidget *onlyChild = splitParent->widget(0);
+            if(onlyChild != nullptr) {
+                onlyChild->setParent(grandParent);
+                grandParent->insertWidget(idx, onlyChild);
+                onlyChild->show();
+            }
+            splitParent->hide();
+            splitParent->setParent(nullptr);
+            splitParent->deleteLater();
+            break;
+        }else{
+            break;
         }
     }
 }
@@ -953,25 +974,109 @@ bool QWoTermWidget::attachWidget(QWoTermWidget *term, bool vertical)
 
 void QWoTermWidget::detachWidget()
 {
-    if(QWoTermWidgetImpl *oldImpl = findTermImpl()) {
+    QWoTermWidgetImpl *oldImpl = findTermImpl();
+    QSplitter *termRoot = oldImpl ? oldImpl->m_termRoot.data() : nullptr;
+    if(oldImpl != nullptr) {
         QObject::disconnect(this, nullptr, oldImpl, nullptr);
     }
     removeFromTermImpl();
+    m_implementWidget = nullptr;
+    if(oldImpl != nullptr && oldImpl->lastFocusWidget() == this) {
+        const QList<QPointer<QWoTermWidget>> rem = oldImpl->termAll();
+        oldImpl->setLastFocusWidget(rem.isEmpty() ? nullptr : rem.first().data());
+    }
     QSplitter *splitParent = qobject_cast<QSplitter*>(parent());
     setParent(nullptr);
     if(splitParent == nullptr) {
         return;
     }
-    if(splitParent->count() == 0) {
-        splitParent->deleteLater();
-        splitParent = qobject_cast<QSplitter*>(splitParent->parent());
-        while(splitParent != nullptr) {
-            if(splitParent->count() > 1) {
-                break;
-            }
+    // Collapse/unwrap only intermediate sub-splitters strictly below m_termRoot.
+    // Never delete m_termRoot or m_root here: doing so fires onRootSplitterDestroy()
+    // and kills the remaining tab while separating merged panes.
+    while(splitParent != nullptr && splitParent != termRoot) {
+        QSplitter *grandParent = qobject_cast<QSplitter*>(splitParent->parent());
+        if(splitParent->count() == 0) {
+            splitParent->hide();
+            splitParent->setParent(nullptr);
             splitParent->deleteLater();
-            splitParent = qobject_cast<QSplitter*>(splitParent->parent());
+            splitParent = grandParent;
+        }else if(splitParent->count() == 1 && grandParent != nullptr) {
+            int idx = grandParent->indexOf(splitParent);
+            QWidget *onlyChild = splitParent->widget(0);
+            if(onlyChild != nullptr) {
+                onlyChild->setParent(grandParent);
+                grandParent->insertWidget(idx, onlyChild);
+                onlyChild->show();
+            }
+            splitParent->hide();
+            splitParent->setParent(nullptr);
+            splitParent->deleteLater();
+            break;
+        }else{
+            break;
         }
+    }
+}
+
+void QWoTermWidget::onMovePaneToSeparateTab()
+{
+    if(QWoShower *shower = QWoMainWindow::shower()) {
+        QMetaObject::invokeMethod(shower, "seperateSingleTermToTab", Qt::QueuedConnection, Q_ARG(QWoTermWidget*, this));
+    }
+}
+
+void QWoTermWidget::onSeparateAllPanesToTabs()
+{
+    if(QWoTermWidgetImpl *impl = findTermImpl()) {
+        if(QWoShower *shower = QWoMainWindow::shower()) {
+            QMetaObject::invokeMethod(shower, "seperateToRightTabFor", Qt::QueuedConnection, Q_ARG(QWoShowerWidget*, impl));
+        }
+    }
+}
+
+void QWoTermWidget::appendSeparatePaneActions(QMenu *menu, bool persistentMenu)
+{
+    if(menu == nullptr) {
+        return;
+    }
+    if(persistentMenu) {
+        m_actSeparatePane = menu->addAction(
+            QIcon("../private/skins/black/seperate.png"),
+            tr("Move pane to separate tab"),
+            this,
+            SLOT(onMovePaneToSeparateTab()));
+        m_actSeparateAllPanes = menu->addAction(
+            QIcon("../private/skins/black/seperate.png"),
+            tr("Restore all panes to separate tabs"),
+            this,
+            SLOT(onSeparateAllPanesToTabs()));
+        syncSeparatePaneActions();
+    }else{
+        QWoTermWidgetImpl *impl = findTermImpl();
+        if(impl != nullptr && impl->termCount() > 1) {
+            menu->addAction(
+                QIcon("../private/skins/black/seperate.png"),
+                tr("Move pane to separate tab"),
+                this,
+                SLOT(onMovePaneToSeparateTab()));
+            menu->addAction(
+                QIcon("../private/skins/black/seperate.png"),
+                tr("Restore all panes to separate tabs"),
+                this,
+                SLOT(onSeparateAllPanesToTabs()));
+        }
+    }
+}
+
+void QWoTermWidget::syncSeparatePaneActions()
+{
+    QWoTermWidgetImpl *impl = findTermImpl();
+    const bool multi = (impl != nullptr && impl->termCount() > 1);
+    if(m_actSeparatePane) {
+        m_actSeparatePane->setVisible(multi);
+    }
+    if(m_actSeparateAllPanes) {
+        m_actSeparateAllPanes->setVisible(multi);
     }
 }
 

@@ -393,6 +393,7 @@ static const StatusQuickButtonDef kStatusQuickButtonDefs[] = {
     { "keys",      QT_TRANSLATE_NOOP("QWoMainWindow", "SSH Keys"),          "../private/skins/black/keyset.png",     false, false },
     { "tunnel",    QT_TRANSLATE_NOOP("QWoMainWindow", "Tunnel"),            "../private/skins/black/magento.png",    false, false },
     { "merge",     QT_TRANSLATE_NOOP("QWoMainWindow", "Merge Tab"),         "../private/skins/black/merge.png",      false, false },
+    { "separate",  QT_TRANSLATE_NOOP("QWoMainWindow", "Separate Tabs"),     "../private/skins/black/seperate.png",   false, false },
     { "playbooks", QT_TRANSLATE_NOOP("QWoMainWindow", "Playbooks"),         "../private/skins/black/js.png",         false, false },
     { "tabnav",    QT_TRANSLATE_NOOP("QWoMainWindow", "Prev / Next Tab"),   "../private/skins/black/nodes.png",      false, false }
 };
@@ -3538,9 +3539,19 @@ void QWoMainWindow::initToolBar()
     {
         QPushButton *btnMerge = new QPushButton(QIcon("../private/skins/black/merge.png"), tr("Merge"), tool);
         btnMerge->setFlat(true);
+        btnMerge->setToolTip(tr("Merge Right Tab into Split Pane"));
         QObject::connect(btnMerge, SIGNAL(clicked()), this, SLOT(onTabMergeButtonClicked()));
         tool->addWidget(btnMerge);
         m_btnTabMerge = btnMerge;
+    }
+
+    {
+        QPushButton *btnSeparate = new QPushButton(QIcon("../private/skins/black/seperate.png"), tr("Separate"), tool);
+        btnSeparate->setFlat(true);
+        btnSeparate->setToolTip(tr("Restore Merged Split Panes to Separate Tabs"));
+        QObject::connect(btnSeparate, SIGNAL(clicked()), this, SLOT(onTabSeperateButtonClicked()));
+        tool->addWidget(btnSeparate);
+        m_btnTabSeparate = btnSeparate;
     }
 
     tool->addSeparator();
@@ -4417,6 +4428,7 @@ void QWoMainWindow::initStatusBar()
     addPermQuick("keys", "../private/skins/black/keyset.png", tr("SSH Keys"), tr("SSH Identity Key Manager"), SLOT(onActionSshKeyManageTriggered()));
     addPermQuick("tunnel", "../private/skins/black/magento.png", tr("Tunnel"), tr("SSH Tunnel / Port Forwarding"), SLOT(onTunnelButtonClicked()));
     addPermQuick("merge", "../private/skins/black/merge.png", tr("Merge"), tr("Merge Right Tab into Split Pane"), SLOT(onTabMergeButtonClicked()));
+    addPermQuick("separate", "../private/skins/black/seperate.png", tr("Separate"), tr("Restore Merged Split Panes to Separate Tabs"), SLOT(onTabSeperateButtonClicked()));
     addPermQuick("playbooks", "../private/skins/black/js.png", tr("Playbooks"), tr("Open Playbooks"), SLOT(onPlaybookButtonClicked()));
 
     // Optional Prev / Next Tab quick buttons
@@ -4850,6 +4862,19 @@ QString QWoMainWindow::resolveSshCurrentPath(const QString &target, int gid) con
 void QWoMainWindow::updateStatusBarInfo()
 {
     QWoTermWidget *tw = activeTermWidget();
+    QWoTermWidgetImpl *activeImpl = qobject_cast<QWoTermWidgetImpl*>(activeShowerWidget());
+    const bool canSeparate = (activeImpl != nullptr && activeImpl->termCount() > 1);
+    if(m_btnTabSeparate) {
+        m_btnTabSeparate->setEnabled(canSeparate);
+    }
+    if(m_statusQuickButtons.contains(QStringLiteral("separate"))) {
+        const QList<QPointer<QToolButton>> &sepBtns = m_statusQuickButtons[QStringLiteral("separate")];
+        for(int i = 0; i < sepBtns.size(); ++i) {
+            if(sepBtns.at(i)) {
+                sepBtns.at(i)->setEnabled(canSeparate);
+            }
+        }
+    }
     bool isLogging = (tw != nullptr && tw->hasHistoryFile());
     if(m_btnStatusLogging) {
         m_btnStatusLogging->setVisible(isLogging);

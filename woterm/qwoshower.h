@@ -106,6 +106,7 @@ public:
     Q_INVOKABLE void mergeFromRightTabFor(QWoShowerWidget *targetImpl);
     Q_INVOKABLE void seperateToRightTab();
     Q_INVOKABLE void seperateToRightTabFor(QWoShowerWidget *targetImpl);
+    Q_INVOKABLE void seperateSingleTermToTab(QWoTermWidget *term);
     Q_INVOKABLE bool restoreSession(QWoShowerWidget *impl);
     Q_INVOKABLE void floatSession(QWoShowerWidget *impl, bool full);
     void detachAndCloseWidget(QWoShowerWidget *target);
@@ -160,6 +161,8 @@ private:
     void notifyActiveTargetsChanged();
     bool isTargetReferencedElsewhere(const QString& target, QWidget *exclude = nullptr) const;
     bool openHostByTarget(const QString& target);
+    bool canAttachTermToTab(QWoTermWidget *term) const;
+    bool attachDetachedTermToTab(QWoTermWidget *term, int idx);
 
 private:
     QIcon m_manageico;

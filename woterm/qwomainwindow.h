@@ -73,6 +73,8 @@ public:
     bool isTabOutputActive(QWoShowerWidget *tabOwner) const;
     void refreshTabVisualState(QWoShowerWidget *tabOwner);
     void refreshTabVisualState(int idx);
+    void updateStatusBarInfo();
+    void syncSidebarSftpSession();
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -262,7 +264,6 @@ private:
     void populateFontMenu(QMenu *menu);
     QStringList normalizedStatusBarQuickKeys() const;
     void applyBottomQuickButtonsVisibility();
-    void updateStatusBarInfo();
     void restoreLastState();
     void saveLastState();
 
@@ -272,7 +273,6 @@ private:
 
     // QWoShowWidget
     QWoShowerWidget *activeShowerWidget();
-    void syncSidebarSftpSession();
     QWoTermWidget *activeTermWidget();
     QWoTermWidget *focusTermWidget();
 private:
@@ -312,6 +312,7 @@ private:
     QPointer<QWoShower> m_shower;
     QPointer<QWoRecentHistory> m_recent;
     QPointer<QPushButton> m_btnTabMerge;
+    QPointer<QPushButton> m_btnTabSeparate;
     QPointer<QPushButton> m_btnToolLeftDock;
     QPointer<QPushButton> m_btnToolRightDock;
     QPointer<QAction> m_actToolRightDock;

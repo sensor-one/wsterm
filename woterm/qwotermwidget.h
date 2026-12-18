@@ -138,12 +138,16 @@ protected:
     void notifyConnectionStateChanged();
     void bumpConnectionGeneration();
     void notifyOutputActivity();
+    void appendSeparatePaneActions(QMenu *menu, bool persistentMenu);
+    void syncSeparatePaneActions();
 protected slots:
     void onResetTermSize();
     void onCleanHistory();
     void onOutputHistoryToFile();
     void onStopOutputHistoryFile();
     void onFloatThisTab();
+    void onMovePaneToSeparateTab();
+    void onSeparateAllPanesToTabs();
     void onTimeoutToSelectCopy();
     void onAutoCompleteTimeout();
     bool onAutoCompleteAccepted(const QString &command, bool execute);
@@ -176,6 +180,8 @@ protected:
     EConnectionState m_lastNotifiedConnState;
     QPointer<QTimer> m_acTimer;
     QPointer<QWoTermAutoCompletePopup> m_acPopup;
+    QPointer<QAction> m_actSeparatePane;
+    QPointer<QAction> m_actSeparateAllPanes;
     ETermType m_ttype;
 
     static QList<QPointer<QWoTermWidget>> m_gsTermsAll;

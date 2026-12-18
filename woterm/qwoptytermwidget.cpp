@@ -293,6 +293,7 @@ void QWoPtyTermWidget::contextMenuEvent(QContextMenuEvent *ev)
         QObject::connect(vsplit, SIGNAL(triggered()), this, SLOT(onVerticalSplitView()));
         QAction *hsplit = m_menu->addAction(QIcon("../private/skins/black/hsplit.png"), tr("Split horizontal"));
         QObject::connect(hsplit, SIGNAL(triggered()), this, SLOT(onHorizontalSplitView()));
+        appendSeparatePaneActions(m_menu, true);
 
         QAction *close = m_menu->addAction(tr("Close session"));
         QObject::connect(close, SIGNAL(triggered()), this, SLOT(onCloseThisSession()));
@@ -318,6 +319,7 @@ void QWoPtyTermWidget::contextMenuEvent(QContextMenuEvent *ev)
     m_copy->setDisabled(selTxt.isEmpty());
     m_output->setVisible(!hasHistoryFile());
     m_stop->setVisible(hasHistoryFile());
+    syncSeparatePaneActions();
 
     QClipboard *clip = QGuiApplication::clipboard();
     QString clipTxt = clip->text();

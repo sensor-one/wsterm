@@ -24,6 +24,9 @@
 #include "qwordpwidgetimpl.h"
 #include "qwoptytermwidgetimpl.h"
 #include "qwoptytermwidget.h"
+#include "qwosshtermwidget.h"
+#include "qwotelnettermwidget.h"
+#include "qworlogintermwidget.h"
 #include "qwomainwindow.h"
 #include "qwosshconf.h"
 #include "qwoevent.h"
@@ -781,6 +784,65 @@ void QWoShower::mergeFromRightTabFor(QWoShowerWidget *targetImpl)
             break;
         }
     }
+    if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+        mw->refreshTabVisualState(impl);
+        mw->syncSidebarSftpSession();
+        mw->updateStatusBarInfo();
+    }
+}
+
+bool QWoShower::canAttachTermToTab(QWoTermWidget *term) const
+{
+    if(term == nullptr) {
+        return false;
+    }
+    if(qobject_cast<QWoPtyTermWidget*>(term) != nullptr || term->isLocalShell()) {
+        return true;
+    }
+    if(qobject_cast<QWoSshTermWidget*>(term) != nullptr
+       || qobject_cast<QWoTelnetTermWidget*>(term) != nullptr
+       || qobject_cast<QWoRLoginTermWidget*>(term) != nullptr) {
+        return true;
+    }
+    const HostInfo hi = QWoSshConf::instance()->find(term->target());
+    return hi.isValid() && (hi.type == SshWithSftp || hi.type == Telnet || hi.type == RLogin);
+}
+
+bool QWoShower::attachDetachedTermToTab(QWoTermWidget *term, int idx)
+{
+    if(term == nullptr) {
+        return false;
+    }
+    if(qobject_cast<QWoPtyTermWidget*>(term) != nullptr || term->isLocalShell()) {
+        attachLocalShell(term, idx);
+        return true;
+    }
+    if(qobject_cast<QWoSshTermWidget*>(term) != nullptr) {
+        attachSsh(term, idx);
+        return true;
+    }
+    if(qobject_cast<QWoTelnetTermWidget*>(term) != nullptr) {
+        attachTelnet(term, idx);
+        return true;
+    }
+    if(qobject_cast<QWoRLoginTermWidget*>(term) != nullptr) {
+        attachRLogin(term, idx);
+        return true;
+    }
+    const HostInfo hi = QWoSshConf::instance()->find(term->target());
+    if(hi.isValid()) {
+        if(hi.type == SshWithSftp) {
+            attachSsh(term, idx);
+            return true;
+        }else if(hi.type == Telnet) {
+            attachTelnet(term, idx);
+            return true;
+        }else if(hi.type == RLogin) {
+            attachRLogin(term, idx);
+            return true;
+        }
+    }
+    return false;
 }
 
 void QWoShower::seperateToRightTab()
@@ -814,7 +876,13 @@ void QWoShower::seperateToRightTabFor(QWoShowerWidget *targetImpl)
         QKxMessageBox::information(this, tr("Seperation information"), tr("Current tab is not a text terminal tab."));
         return;
     }
-    QList<QPointer<QWoTermWidget> > all = impl->termAll();
+    QList<QPointer<QWoTermWidget>> rawAll = impl->termAll();
+    QList<QPointer<QWoTermWidget>> all;
+    for(int i = 0; i < rawAll.size(); ++i) {
+        if(rawAll.at(i) != nullptr) {
+            all.append(rawAll.at(i));
+        }
+    }
     if(all.length() <= 1) {
         QKxMessageBox::information(this, tr("Seperation information"), tr("Current tab has only one window, not need to seperate."));
         return;
@@ -824,38 +892,113 @@ void QWoShower::seperateToRightTabFor(QWoShowerWidget *targetImpl)
         QKxMessageBox::information(this, tr("Version restrictions"), tr("The remaining number of tabs is not enough to seperate."));
         return;
     }
-    QString targetName = impl->targetName();
-    auto it = std::find_if(all.begin(), all.end(), [=](const QWoTermWidget* term) {
-        return term != nullptr && term->target() == targetName;
-    });
-    if(it != all.end()) {
-        all.erase(it);
+
+    // Keep the tab's primary pane in impl; if targetName no longer matches any pane, keep the first pane.
+    const QString targetName = impl->targetName();
+    int keepIdx = -1;
+    for(int i = 0; i < all.size(); ++i) {
+        if(all.at(i)->target() == targetName) {
+            keepIdx = i;
+            break;
+        }
     }
+    if(keepIdx < 0) {
+        keepIdx = 0;
+    }
+    QPointer<QWoTermWidget> keptTerm = all.at(keepIdx);
+    all.removeAt(keepIdx);
 
     for(int i = all.length() - 1; i >= 0; i--) {
         QWoTermWidget *term = all.at(i);
-        if(term == nullptr) {
+        if(term == nullptr || !canAttachTermToTab(term)) {
             continue;
         }
         term->detachWidget();
-        if(term->isLocalShell()) {
-            attachLocalShell(term, idx+1);
-        }else{
-            const HostInfo& hi = QWoSshConf::instance()->find(term->target());
-            if(hi.type == SshWithSftp) {
-                attachSsh(term, idx+1);
-            }else if(hi.type == Telnet) {
-                attachTelnet(term, idx+1);
-            }else if(hi.type == RLogin) {
-                attachRLogin(term, idx+1);
+        attachDetachedTermToTab(term, idx + 1);
+    }
+
+    if(impl->termCount() == 0) {
+        detachAndCloseWidget(impl);
+    }else{
+        if(keptTerm != nullptr) {
+            keptTerm->show();
+            keptTerm->setUpdatesEnabled(true);
+            impl->setLastFocusWidget(keptTerm);
+        }
+        for(int i = 0; i < m_tab->count(); ++i) {
+            if(m_tab->tabData(i).value<QWoShowerWidget*>() == impl) {
+                m_tab->setCurrentIndex(i);
+                setCurrentWidget(impl);
+                break;
             }
         }
+        if(keptTerm != nullptr) {
+            keptTerm->setFocus();
+        }
+    }
+    if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+        mw->refreshTabVisualState(impl);
+        mw->syncSidebarSftpSession();
+        mw->updateStatusBarInfo();
+    }
+}
+
+void QWoShower::seperateSingleTermToTab(QWoTermWidget *term)
+{
+    if(term == nullptr || !canAttachTermToTab(term)) {
+        return;
+    }
+    QWoTermWidgetImpl *impl = qobject_cast<QWoTermWidgetImpl*>(term->implementWidget());
+    if(impl == nullptr) {
+        return;
+    }
+    if(impl->termCount() <= 1) {
+        QKxMessageBox::information(this, tr("Seperation information"), tr("Current tab has only one window, not need to seperate."));
+        return;
+    }
+    if(m_tab->count() + 1 >= QKxVer::instance()->maxTabCount()) {
+        QKxMessageBox::information(this, tr("Version restrictions"), tr("The remaining number of tabs is not enough to seperate."));
+        return;
+    }
+    int idx = -1;
+    for(int i = 0; i < m_tab->count(); ++i) {
+        if(m_tab->tabData(i).value<QWoShowerWidget*>() == impl) {
+            idx = i;
+            break;
+        }
+    }
+    if(idx < 0) {
+        return;
+    }
+
+    term->detachWidget();
+    attachDetachedTermToTab(term, idx + 1);
+
+    // Focus the newly separated tab so the user immediately sees the restored pane.
+    if(QWoShowerWidget *newImpl = term->implementWidget()) {
+        for(int i = 0; i < m_tab->count(); ++i) {
+            if(m_tab->tabData(i).value<QWoShowerWidget*>() == newImpl) {
+                m_tab->setCurrentIndex(i);
+                setCurrentWidget(newImpl);
+                break;
+            }
+        }
+        term->show();
+        term->setFocus();
     }
     if(impl->termCount() == 0) {
         detachAndCloseWidget(impl);
     }else{
-        m_tab->setCurrentIndex(idx);
-        setCurrentWidget(impl);
+        const QList<QPointer<QWoTermWidget>> rem = impl->termAll();
+        if(!rem.isEmpty() && rem.first() != nullptr) {
+            rem.first()->show();
+            rem.first()->setUpdatesEnabled(true);
+        }
+    }
+    if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+        mw->refreshTabVisualState(impl);
+        mw->syncSidebarSftpSession();
+        mw->updateStatusBarInfo();
     }
 }
 

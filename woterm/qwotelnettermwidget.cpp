@@ -438,6 +438,7 @@ void QWoTelnetTermWidget::contextMenuEvent(QContextMenuEvent *ev)
         QObject::connect(vsplit, SIGNAL(triggered()), this, SLOT(onVerticalSplitView()));
         QAction *hsplit = m_menu->addAction(QIcon("../private/skins/black/hsplit.png"), tr("Split Horizontal"));
         QObject::connect(hsplit, SIGNAL(triggered()), this, SLOT(onHorizontalSplitView()));
+        appendSeparatePaneActions(m_menu, true);
 
         //QAction *vinvite = m_menu->addAction(QIcon("../private/skins/black/vaddsplit.png"), tr("Add To Vertical"));
         //QObject::connect(vinvite, SIGNAL(triggered()), this, SLOT(onVerticalInviteView()));
@@ -471,6 +472,7 @@ void QWoTelnetTermWidget::contextMenuEvent(QContextMenuEvent *ev)
     m_copy->setDisabled(selTxt.isEmpty());
     m_output->setVisible(!hasHistoryFile());
     m_stop->setVisible(hasHistoryFile());
+    syncSeparatePaneActions();
 
     QClipboard *clip = QGuiApplication::clipboard();
     QString clipTxt = clip->text();

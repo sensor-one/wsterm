@@ -676,6 +676,7 @@ void QWoSshTermWidget::contextMenuEvent(QContextMenuEvent *ev)
     QObject::connect(vsplit, SIGNAL(triggered()), this, SLOT(onVerticalSplitView()));
     QAction *hsplit = menu.addAction(QIcon("../private/skins/black/hsplit.png"), tr("Split Horizontal"));
     QObject::connect(hsplit, SIGNAL(triggered()), this, SLOT(onHorizontalSplitView()));
+    appendSeparatePaneActions(&menu, false);
 
     menu.addAction(QIcon("../private/skins/black/sftp.png"), tr("Sftp independent tab"), this, SLOT(onSftpTabConnectReady()));
     QKeySequence ksFind = m_term->keyTranslator()->shortcut(QKxKeyTranslator::EFind);

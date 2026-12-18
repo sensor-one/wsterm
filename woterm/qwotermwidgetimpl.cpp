@@ -11,6 +11,7 @@
 
 #include "qwotermwidgetimpl.h"
 #include "qwotermwidget.h"
+#include <qkxtermitem.h>
 #include "qwoglobal.h"
 #include "qwoshower.h"
 #include "qwosshconf.h"
@@ -38,6 +39,7 @@ QWoTermWidgetImpl::QWoTermWidgetImpl(const QString& target, int gid, QTabBar *ta
     , m_gid(gid)
     , m_tab(tab)
     , m_closing(false)
+    , m_initialized(false)
 {
     QVBoxLayout *layout = new QVBoxLayout(this);
     layout->setMargin(0);
@@ -135,7 +137,21 @@ void QWoTermWidgetImpl::attachBy(QWoTermWidget *term)
 
 void QWoTermWidgetImpl::setForCreated(QWoTermWidget *term)
 {
-    m_inject = term;
+    if(term == nullptr || m_termRoot == nullptr) {
+        return;
+    }
+    m_inject = nullptr;
+    m_initialized = true;
+    term->setParent(m_termRoot);
+    term->setImplementWidget(this);
+    m_termRoot->addWidget(term);
+    term->show();
+    term->setUpdatesEnabled(true);
+    addToList(term);
+    setLastFocusWidget(term);
+    if(QKxTermItem *ti = term->termItem()) {
+        ti->updateTermSize();
+    }
 }
 
 QList<QPointer<QWoTermWidget> > QWoTermWidgetImpl::termAll()
@@ -243,7 +259,7 @@ void QWoTermWidgetImpl::handleTabContextMenu(QMenu *menu)
 {
     menu->addAction(QIcon("../private/skins/black/merge.png"), tr("Merge the right tab"), this, SLOT(onMergeTheRightTabTriggered()));
     if(m_terms.length() > 1) {
-        menu->addAction(QIcon("../private/skins/black/seperate.png"), tr("Seperate the child window"), this, SLOT(onSeperateChildWindowTriggered()));
+        menu->addAction(QIcon("../private/skins/black/seperate.png"), tr("Restore to separate tabs"), this, SLOT(onSeperateChildWindowTriggered()));
     }
 }
 
@@ -407,15 +423,23 @@ void QWoTermWidgetImpl::onSeperateChildWindowTriggered()
 
 void QWoTermWidgetImpl::init()
 {
+    if(m_initialized || !m_terms.isEmpty()) {
+        return;
+    }
+    m_initialized = true;
     QWoTermWidget *term = m_inject;
     m_inject = nullptr;
     if(term == nullptr) {
         term = createTermWidget(m_target, m_gid, m_termRoot);
     }else{
+        term->setParent(m_termRoot);
         term->setImplementWidget(this);
-        QMetaObject::invokeMethod(term, "addToTermImpl", Qt::QueuedConnection);
+        addToList(term);
     }
     m_termRoot->addWidget(term);
+    term->show();
+    term->setUpdatesEnabled(true);
+    setLastFocusWidget(term);
 }
 
 QMap<QString, QString> QWoTermWidgetImpl::collectUnsafeCloseMessage()
@@ -456,6 +480,7 @@ void QWoTermWidgetImpl::addToList(QWoTermWidget *w)
     resetTabText();
     if(QWoMainWindow *mw = QWoMainWindow::instance()) {
         mw->refreshTabVisualState(this);
+        mw->updateStatusBarInfo();
     }
 }
 
@@ -469,6 +494,7 @@ void QWoTermWidgetImpl::removeFromList(QWoTermWidget *w)
     }
     if(QWoMainWindow *mw = QWoMainWindow::instance()) {
         mw->refreshTabVisualState(this);
+        mw->updateStatusBarInfo();
     }
 }
 

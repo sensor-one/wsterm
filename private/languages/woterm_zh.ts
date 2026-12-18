@@ -5990,6 +5990,14 @@ Please input password to activate it.</source>
         <translation>将右侧标签页合并为分屏</translation>
     </message>
     <message>
+        <source>Separate</source>
+        <translation>还原标签</translation>
+    </message>
+    <message>
+        <source>Restore Merged Split Panes to Separate Tabs</source>
+        <translation>将合并的分屏还原为独立标签页</translation>
+    </message>
+    <message>
         <location filename="../../woterm/qwomainwindow.cpp" line="2485"/>
         <source>Open Playbooks</source>
         <translation>打开自动化脚本</translation>
@@ -6142,6 +6150,10 @@ Please input password to activate it.</source>
     <message>
         <source>Merge Tab</source>
         <translation>合并分屏</translation>
+    </message>
+    <message>
+        <source>Separate Tabs</source>
+        <translation>还原独立标签</translation>
     </message>
     <message>
         <source>Prev / Next Tab</source>
@@ -13242,6 +13254,14 @@ Tip: Setting Terminal Copy to Ctrl+C smartly copies when text is selected and se
         <source>Failed to create or open log file.</source>
         <translation>无法创建或打开日志文件。</translation>
     </message>
+    <message>
+        <source>Move pane to separate tab</source>
+        <translation>将当前分屏还原为独立标签页</translation>
+    </message>
+    <message>
+        <source>Restore all panes to separate tabs</source>
+        <translation>还原全部为独立标签页</translation>
+    </message>
 </context>
 <context>
     <name>QWoTermWidgetImpl</name>
@@ -13254,6 +13274,10 @@ Tip: Setting Terminal Copy to Ctrl+C smartly copies when text is selected and se
         <location filename="../../woterm/qwotermwidgetimpl.cpp" line="185"/>
         <source>Seperate the child window</source>
         <translation>分离当前窗格</translation>
+    </message>
+    <message>
+        <source>Restore to separate tabs</source>
+        <translation>还原为独立标签页</translation>
     </message>
 </context>
 <context>
