@@ -742,8 +742,14 @@ int main(int argc, char **argv)
                   == "https://example.com:8443/a%20b",
               "Restored Web tabs omit credentials, query strings and fragments");
         check(WoWebBrowserUtil::restorableUrl("data:text/plain,private").isEmpty()
-              && WoWebBrowserUtil::restorableUrl("about:blank").isEmpty(),
-              "Transient pages are not saved for startup");
+              && WoWebBrowserUtil::restorableUrl("about:blank").isEmpty()
+              && WoWebBrowserUtil::restorableUrl("http:").isEmpty()
+              && WoWebBrowserUtil::restorableUrl("https://").isEmpty()
+              && WoWebBrowserUtil::restorableUrl("https:///path").isEmpty(),
+              "Transient and hostless HTTP(S) pages are not saved for startup");
+        check(WoWebBrowserUtil::restorableUrl("file:///C:/docs/index.html?x=1#top")
+                  == "file:///C:/docs/index.html",
+              "Local file URLs remain restorable with query and fragment stripped");
         check(WoWebBrowserUtil::normalizeUrl("10.190.127.33") == "http://10.190.127.33",
               "normalizeUrl defaults plain IPv4 intranet host to http://");
         check(WoWebBrowserUtil::normalizeUrl("10.190.127.33:8006") == "https://10.190.127.33:8006",

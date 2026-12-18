@@ -636,6 +636,27 @@ bool QWoShower::openSerialSession(const QString &target)
     return true;
 }
 
+static bool implMatchesPrimaryPane(const QWoTermWidgetImpl *impl, const QWoTermWidget *pane)
+{
+    if(!impl || !pane || impl->gid() != pane->gid()) {
+        return false;
+    }
+    if(auto *pty = qobject_cast<const QWoPtyTermWidget*>(pane)) {
+        auto *ptyImpl = qobject_cast<const QWoPtyTermWidgetImpl*>(impl);
+        return ptyImpl && ptyImpl->shellCommand() == pty->shellCommand();
+    }
+    if(qobject_cast<const QWoSshTermWidget*>(pane)) {
+        return qobject_cast<const QWoSshTermWidgetImpl*>(impl) != nullptr;
+    }
+    if(qobject_cast<const QWoTelnetTermWidget*>(pane)) {
+        return qobject_cast<const QWoTelnetTermWidgetImpl*>(impl) != nullptr;
+    }
+    if(qobject_cast<const QWoRLoginTermWidget*>(pane)) {
+        return qobject_cast<const QWoRLoginTermWidgetImpl*>(impl) != nullptr;
+    }
+    return false;
+}
+
 bool QWoShower::restoreSession(QWoShowerWidget *impl)
 {
     impl->setParent(this);
@@ -643,6 +664,15 @@ bool QWoShower::restoreSession(QWoShowerWidget *impl)
     QString icon = impl->property(FLOAT_WINDOW_ICON).toString();
     createTab(impl, QIcon(icon), target);
     emit floatChanged(impl, false);
+
+    if(auto *termImpl = qobject_cast<QWoTermWidgetImpl*>(impl)) {
+        if(QWoTermWidget *primary = termImpl->termAll().value(0)) {
+            if(termImpl->property("needsPrimaryPanePromotion").toBool()
+               || !implMatchesPrimaryPane(termImpl, primary)) {
+                promoteFirstPane(termImpl);
+            }
+        }
+    }
 
     QTimer::singleShot(1000, this, SLOT(onCleanNilFloatWindow()));
     return true;
@@ -777,6 +807,11 @@ bool QWoShower::attachPaneTab(QWoTermWidget *term, int idx, QWoTermWidgetImpl *s
         return false;
     }
 
+    const QPointer<QWoShowerWidget> prevActive = (m_tab && m_tab->currentIndex() >= 0)
+        ? m_tab->tabData(m_tab->currentIndex()).value<QWoShowerWidget*>()
+        : nullptr;
+    const bool activateTab = (!source || prevActive == source);
+
     impl->setProperty("ETabLimitType", type);
     if(source) {
         impl->adoptPanesFrom(source);
@@ -784,18 +819,29 @@ bool QWoShower::attachPaneTab(QWoTermWidget *term, int idx, QWoTermWidgetImpl *s
         term->detachWidget();
         impl->setForCreated(term);
     }
-    createTab(impl, icon, target, idx);
+    createTab(impl, icon, target, idx, activateTab);
     impl->setProperty(FLOAT_WINDOW_TOOLBAR, QWoFloatWindow::ETT_Term);
     impl->setProperty(FLOAT_WINDOW_TITLE, "FOSTerm:" + target);
     impl->setProperty(FLOAT_WINDOW_ICON, floatIcon);
     emit floatChanged(impl, false);
     ++m_implCount;
     if(source) {
-        detachAndCloseWidget(source);
+        if(!activateTab && m_tab) {
+            QSignalBlocker blocker(m_tab);
+            detachAndCloseWidget(source);
+        }else{
+            detachAndCloseWidget(source);
+        }
         impl->resetTabText();
+        if(!activateTab && prevActive) {
+            setCurrentWidget(prevActive);
+        }
         if(auto *mw = QWoMainWindow::instance()) {
-            mw->syncSidebarSftpSession();
-            mw->updateStatusBarInfo();
+            mw->refreshTabVisualState(impl);
+            if(activateTab) {
+                mw->syncSidebarSftpSession();
+                mw->updateStatusBarInfo();
+            }
         }
     }
     return true;
@@ -863,20 +909,9 @@ void QWoShower::seperateToRightTabFor(QWoShowerWidget *targetImpl)
         return;
     }
 
-    // Keep the tab's primary pane in impl; if targetName no longer matches any pane, keep the first pane.
-    const QString targetName = impl->targetName();
-    int keepIdx = -1;
-    for(int i = 0; i < all.size(); ++i) {
-        if(all.at(i)->target() == targetName) {
-            keepIdx = i;
-            break;
-        }
-    }
-    if(keepIdx < 0) {
-        keepIdx = 0;
-    }
-    QPointer<QWoTermWidget> keptTerm = all.at(keepIdx);
-    all.removeAt(keepIdx);
+    // Keep the tab's primary pane (all.at(0)) in impl so the surviving tab
+    // matches its protocol/connection ownership; promote if mismatched.
+    QPointer<QWoTermWidget> keptTerm = all.takeFirst();
 
     for(int i = all.length() - 1; i >= 0; i--) {
         QWoTermWidget *term = all.at(i);
@@ -886,20 +921,26 @@ void QWoShower::seperateToRightTabFor(QWoShowerWidget *targetImpl)
     if(impl->termCount() == 0) {
         detachAndCloseWidget(impl);
     }else{
-        if(keptTerm != nullptr) {
-            keptTerm->show();
-            keptTerm->setUpdatesEnabled(true);
-            impl->setLastFocusWidget(keptTerm);
+        if(keptTerm != nullptr && !implMatchesPrimaryPane(impl, keptTerm)) {
+            promoteFirstPane(impl);
+            impl = qobject_cast<QWoTermWidgetImpl*>(m_tab->tabData(idx).value<QWoShowerWidget*>());
         }
-        for(int i = 0; i < m_tab->count(); ++i) {
-            if(m_tab->tabData(i).value<QWoShowerWidget*>() == impl) {
-                m_tab->setCurrentIndex(i);
-                setCurrentWidget(impl);
-                break;
+        if(impl != nullptr) {
+            if(keptTerm != nullptr) {
+                keptTerm->show();
+                keptTerm->setUpdatesEnabled(true);
+                impl->setLastFocusWidget(keptTerm);
             }
-        }
-        if(keptTerm != nullptr) {
-            keptTerm->setFocus();
+            for(int i = 0; i < m_tab->count(); ++i) {
+                if(m_tab->tabData(i).value<QWoShowerWidget*>() == impl) {
+                    m_tab->setCurrentIndex(i);
+                    setCurrentWidget(impl);
+                    break;
+                }
+            }
+            if(keptTerm != nullptr) {
+                keptTerm->setFocus();
+            }
         }
     }
     if(QWoMainWindow *mw = QWoMainWindow::instance()) {
@@ -1199,18 +1240,27 @@ void QWoShower::closeAllTabs()
     }
 }
 
-void QWoShower::createTab(QWoShowerWidget *impl, const QIcon&icon, const QString& tabName, int pos)
+void QWoShower::createTab(QWoShowerWidget *impl, const QIcon&icon, const QString& tabName, int pos, bool activate)
 {
     addWidget(impl);
     m_widgetTargets.insert(impl, impl->targetName());
-    int idx = m_tab->insertTab(pos, icon, tabName);
-    m_tab->setCurrentIndex(idx);
-    m_tab->setTabData(idx, QVariant::fromValue(impl));
+    int idx = -1;
+    if(!activate && m_tab) {
+        QSignalBlocker blocker(m_tab);
+        idx = m_tab->insertTab(pos, icon, tabName);
+        m_tab->setTabData(idx, QVariant::fromValue(impl));
+    }else{
+        idx = m_tab->insertTab(pos, icon, tabName);
+        m_tab->setTabData(idx, QVariant::fromValue(impl));
+        m_tab->setCurrentIndex(idx);
+    }
     if(QWoMainWindow *mw = QWoMainWindow::instance()) {
         mw->refreshTabVisualState(impl);
     }
     QObject::connect(impl, SIGNAL(destroyed(QObject*)), this, SLOT(onTabWidgetDestroy(QObject*)), Qt::UniqueConnection);
-    setCurrentWidget(impl);
+    if(activate) {
+        setCurrentWidget(impl);
+    }
     notifyActiveTargetsChanged();
     qDebug() << "tabCount" << m_tab->count() << ",implCount" << count();
 }

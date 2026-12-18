@@ -30,7 +30,8 @@ namespace WoWebBrowserUtil {
 inline QString restorableUrl(const QString &raw)
 {
     const QUrl url(raw.trimmed());
-    if(!url.isValid() || (url.scheme() != "https" && url.scheme() != "http" && !url.isLocalFile())) {
+    const bool isHttp = (url.scheme() == "https" || url.scheme() == "http");
+    if(!url.isValid() || (!isHttp && !url.isLocalFile()) || (isHttp && url.host().isEmpty())) {
         return {};
     }
     return url.toString(QUrl::RemoveUserInfo | QUrl::RemoveQuery | QUrl::RemoveFragment | QUrl::FullyEncoded);

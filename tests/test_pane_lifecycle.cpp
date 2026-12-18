@@ -1,9 +1,12 @@
 #include <QtWidgets>
+#include "qkxtermitem.h"
 #include "qwoapplication.h"
 #include "qwosetting.h"
 #include "qwoshower.h"
 #include "qwotermwidget.h"
 #include "qwotermwidgetimpl.h"
+#include "qwoptytermwidget.h"
+#include "qwoptytermwidgetimpl.h"
 #include "qwotelnettermwidget.h"
 #include "qwotelnettermwidgetimpl.h"
 
@@ -83,6 +86,126 @@ int main(int argc, char **argv)
     QWoSetting::setRestoreTabsOnStartup(false);
     VERIFY(!QWoSetting::value("startup/lastTabs").isValid());
     VERIFY(!QWoSetting::value("startup/lastActiveTabIndex").isValid());
+
+    // Regression 1: background tab primary-pane close promotes in place without stealing focus.
+    {
+        QTabBar bgBar;
+        QWoShower bgTabs(&bgBar);
+        auto bgAt = [&](int i) {
+            return qobject_cast<QWoTermWidgetImpl*>(bgBar.tabData(i).value<QWoShowerWidget*>());
+        };
+        auto bgAdd = [&](const QString &name) {
+            bgTabs.openLocalShell({}, name);
+            QCoreApplication::sendPostedEvents(bgAt(bgBar.currentIndex()), QEvent::MetaCall);
+        };
+        bgAdd("BG_A");
+        bgAdd("BG_B");
+        bgAdd("ACTIVE_C");
+        auto bgA = bgAt(0)->termAll().first();
+        auto bgB = bgAt(1)->termAll().first();
+        bgTabs.mergeFromRightTabFor(bgAt(0));
+        bgBar.setCurrentIndex(1);
+        bgTabs.setCurrentWidget(bgAt(1));
+        QWoShowerWidget *activeC = bgAt(1);
+        bgA->closeAndDelete();
+        flush();
+        VERIFY(!bgA && bgB);
+        VERIFY(bgBar.count() == 2 && bgBar.currentIndex() == 1);
+        VERIFY(bgTabs.currentWidget() == activeC && bgAt(1) == activeC);
+        VERIFY(bgAt(0)->targetName() == "BG_B" && bgAt(0)->gid() == bgB->gid());
+    }
+
+    // Regression 2: closing primary pane while floated promotes surviving pane on restore,
+    // and float context menu omits docked-only separate-pane actions.
+    {
+        QTabBar flBar;
+        QWoShower flTabs(&flBar);
+        auto flAt = [&](int i) {
+            return qobject_cast<QWoTermWidgetImpl*>(flBar.tabData(i).value<QWoShowerWidget*>());
+        };
+        flTabs.openLocalShell({}, "FLT_A");
+        QCoreApplication::sendPostedEvents(flAt(0), QEvent::MetaCall);
+        auto *impl0 = flAt(0);
+        auto flA = impl0->termAll().first();
+        auto *flRemote = new QWoTelnetTermWidget("flt-telnet", 92);
+        VERIFY(flA->attachWidget(flRemote, false));
+        QWidget floatHost;
+        flTabs.removeWidget(impl0);
+        flBar.removeTab(0);
+        impl0->setParent(&floatHost);
+        struct TermAccess : QWoTermWidget {
+            using QWoTermWidget::appendSeparatePaneActions;
+        };
+        QMenu floatMenu;
+        static_cast<TermAccess*>(flA.data())->appendSeparatePaneActions(&floatMenu, false);
+        VERIFY(floatMenu.actions().isEmpty());
+        flA->closeAndDelete();
+        flush();
+        VERIFY(!flA && flRemote);
+        VERIFY(flTabs.restoreSession(impl0));
+        flush();
+        VERIFY(flBar.count() == 1);
+        VERIFY(qobject_cast<QWoTelnetTermWidgetImpl*>(flAt(0)) != nullptr);
+        VERIFY(flAt(0)->targetName() == "flt-telnet" && flAt(0)->gid() == 92);
+        VERIFY(flRemote->implementWidget() == flAt(0));
+        const auto flSaved = QJsonDocument::fromJson(flTabs.serializeOpenTabs()).array();
+        VERIFY(flSaved.isEmpty());
+    }
+
+    // Regression 3: seperateToRightTabFor keeps primary pane & protocol even if tab was renamed
+    // to match a secondary pane of another protocol.
+    {
+        QTabBar sepBar;
+        QWoShower sepTabs(&sepBar);
+        auto sepAt = [&](int i) {
+            return qobject_cast<QWoTermWidgetImpl*>(sepBar.tabData(i).value<QWoShowerWidget*>());
+        };
+        sepTabs.openLocalShell({}, "SEP_PTY");
+        QCoreApplication::sendPostedEvents(sepAt(0), QEvent::MetaCall);
+        auto ptyPane = sepAt(0)->termAll().first();
+        auto *telPane = new QWoTelnetTermWidget("shared-name", 93);
+        VERIFY(ptyPane->attachWidget(telPane, false));
+        sepAt(0)->setTargetName("shared-name");
+        sepTabs.seperateToRightTabFor(sepAt(0));
+        flush();
+        VERIFY(sepBar.count() == 2);
+        VERIFY(qobject_cast<QWoPtyTermWidgetImpl*>(sepAt(0)) != nullptr);
+        VERIFY(qobject_cast<QWoPtyTermWidget*>(sepAt(0)->termAll().value(0)) == ptyPane);
+        VERIFY(qobject_cast<QWoTelnetTermWidgetImpl*>(sepAt(1)) != nullptr);
+        VERIFY(qobject_cast<QWoTelnetTermWidget*>(sepAt(1)->termAll().value(0)) == telPane);
+    }
+
+    // Regression 4: closing a pane while its modal multi-line paste dialog is open must not crash.
+    {
+        QWoSetting::setConfirmMultiLinePaste(true);
+        QTabBar pBar;
+        QWoShower pTabs(&pBar);
+        pTabs.openLocalShell({}, "PASTE_CLOSE");
+        auto *pImpl = qobject_cast<QWoTermWidgetImpl*>(pBar.tabData(0).value<QWoShowerWidget*>());
+        QCoreApplication::sendPostedEvents(pImpl, QEvent::MetaCall);
+        QPointer<QWoTermWidget> pPane = pImpl->termAll().first();
+        QByteArray sent;
+        QObject::connect(pPane->termItem(), &QKxTermItem::sendData,
+                         [&](const QByteArray &b) { sent.append(b); });
+        QGuiApplication::clipboard()->setText("cmd1\ncmd2");
+        QTimer::singleShot(15, [pPane]() {
+            if(pPane) {
+                pPane->closeAndDelete();
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            }
+        });
+        QTimer::singleShot(150, []() {
+            for(QWidget *w : QApplication::topLevelWidgets()) {
+                if(auto *d = qobject_cast<QDialog*>(w)) {
+                    d->reject();
+                }
+            }
+        });
+        pPane->termItem()->tryToPaste();
+        flush();
+        VERIFY(!pPane && sent.isEmpty());
+    }
+
     puts("test_pane_lifecycle: PASS");
     return 0;
 }

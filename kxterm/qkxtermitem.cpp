@@ -1165,8 +1165,12 @@ void QKxTermItem::tryToPaste()
 
     int lineDelayMs = 0;
     if(normalized.contains(QLatin1Char('\n')) && m_multiLinePasteHandler) {
+        QPointer<QKxTermItem> self(this);
         QString edited = normalized;
         if(!m_multiLinePasteHandler(normalized, edited, lineDelayMs)) {
+            return;
+        }
+        if(!self || m_readOnly) {
             return;
         }
         normalized = edited;

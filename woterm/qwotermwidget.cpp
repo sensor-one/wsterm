@@ -124,19 +124,22 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
             return true;
         }
         hideAutoCompletePopup();
-        QDialog dlg(this);
-        dlg.setWindowTitle(tr("Multi-line Paste"));
-        dlg.setMinimumSize(520, 340);
-        dlg.resize(580, 380);
+        QPointer<QWoTermWidget> self(this);
+        QWidget *dialogParent = (window() != this) ? window() : nullptr;
+        QPointer<QDialog> dlg(new QDialog(dialogParent));
+        dlg->setWindowTitle(tr("Multi-line Paste"));
+        dlg->setMinimumSize(520, 340);
+        dlg->resize(580, 380);
+        QObject::connect(this, &QObject::destroyed, dlg.data(), &QDialog::reject);
 
-        QVBoxLayout *root = new QVBoxLayout(&dlg);
+        QVBoxLayout *root = new QVBoxLayout(dlg);
         root->setContentsMargins(12, 12, 12, 12);
         root->setSpacing(8);
 
-        QLabel *lblInfo = new QLabel(&dlg);
+        QLabel *lblInfo = new QLabel(dlg);
         root->addWidget(lblInfo);
 
-        QPlainTextEdit *editor = new QPlainTextEdit(&dlg);
+        QPlainTextEdit *editor = new QPlainTextEdit(dlg);
         editor->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
         editor->setLineWrapMode(QPlainTextEdit::NoWrap);
         editor->setPlainText(rawText);
@@ -148,12 +151,12 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
             lblInfo->setText(tr("Review or edit before pasting (%1 lines, %2 chars):").arg(lines).arg(txt.size()));
         };
         refreshCounts();
-        QObject::connect(editor, &QPlainTextEdit::textChanged, &dlg, refreshCounts);
+        QObject::connect(editor, &QPlainTextEdit::textChanged, dlg.data(), refreshCounts);
 
         QHBoxLayout *delayRow = new QHBoxLayout();
         delayRow->setSpacing(8);
-        QLabel *lblDelay = new QLabel(tr("Line delay:"), &dlg);
-        QSpinBox *spinDelay = new QSpinBox(&dlg);
+        QLabel *lblDelay = new QLabel(tr("Line delay:"), dlg);
+        QSpinBox *spinDelay = new QSpinBox(dlg);
         spinDelay->setRange(0, 2000);
         spinDelay->setSingleStep(10);
         spinDelay->setSuffix(tr(" ms"));
@@ -161,7 +164,7 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
         spinDelay->setMinimumWidth(140);
         spinDelay->setValue(QWoSetting::multiLinePasteLineDelayMs());
         QLabel *lblDelayHint = new QLabel(
-            tr("A delay sends lines individually. Press Esc to stop. Bracketed paste always sends the text together."), &dlg);
+            tr("A delay sends lines individually. Press Esc to stop. Bracketed paste always sends the text together."), dlg);
         lblDelayHint->setWordWrap(true);
         delayRow->addWidget(lblDelay);
         delayRow->addWidget(spinDelay);
@@ -170,9 +173,9 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
 
         QHBoxLayout *footRow = new QHBoxLayout();
         footRow->setSpacing(8);
-        QCheckBox *chkDontAsk = new QCheckBox(tr("Do not ask again (can re-enable in System Options)"), &dlg);
-        QPushButton *btnCancel = new QPushButton(tr("Cancel"), &dlg);
-        QPushButton *btnPaste = new QPushButton(tr("Paste"), &dlg);
+        QCheckBox *chkDontAsk = new QCheckBox(tr("Do not ask again (can re-enable in System Options)"), dlg);
+        QPushButton *btnCancel = new QPushButton(tr("Cancel"), dlg);
+        QPushButton *btnPaste = new QPushButton(tr("Paste"), dlg);
         btnCancel->setAutoDefault(false);
         btnCancel->setDefault(false);
         btnPaste->setAutoDefault(true);
@@ -183,23 +186,29 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
         footRow->addWidget(btnPaste);
         root->addLayout(footRow);
 
-        QObject::connect(btnCancel, SIGNAL(clicked()), &dlg, SLOT(reject()));
-        QObject::connect(btnPaste, SIGNAL(clicked()), &dlg, SLOT(accept()));
-        QShortcut *scCtrlEnter = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Return), &dlg);
-        QObject::connect(scCtrlEnter, SIGNAL(activated()), &dlg, SLOT(accept()));
-        QShortcut *scCtrlKpEnter = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Enter), &dlg);
-        QObject::connect(scCtrlKpEnter, SIGNAL(activated()), &dlg, SLOT(accept()));
+        QObject::connect(btnCancel, SIGNAL(clicked()), dlg.data(), SLOT(reject()));
+        QObject::connect(btnPaste, SIGNAL(clicked()), dlg.data(), SLOT(accept()));
+        QShortcut *scCtrlEnter = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Return), dlg);
+        QObject::connect(scCtrlEnter, SIGNAL(activated()), dlg.data(), SLOT(accept()));
+        QShortcut *scCtrlKpEnter = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Enter), dlg);
+        QObject::connect(scCtrlKpEnter, SIGNAL(activated()), dlg.data(), SLOT(accept()));
 
         btnPaste->setFocus();
-        if(dlg.exec() != QDialog::Accepted || generation != m_connectionGeneration) {
+        const int ret = dlg->exec();
+        if(!dlg || !self || ret != QDialog::Accepted || generation != self->m_connectionGeneration) {
+            delete dlg.data();
             return false;
         }
-        QWoSetting::setMultiLinePasteLineDelayMs(spinDelay->value());
-        if(chkDontAsk->isChecked()) {
+        const int delayVal = spinDelay->value();
+        const bool dontAsk = chkDontAsk->isChecked();
+        const QString editedText = editor->toPlainText();
+        delete dlg.data();
+        QWoSetting::setMultiLinePasteLineDelayMs(delayVal);
+        if(dontAsk) {
             QWoSetting::setConfirmMultiLinePaste(false);
         }
-        outText = editor->toPlainText();
-        outLineDelayMs = spinDelay->value();
+        outText = editedText;
+        outLineDelayMs = delayVal;
         return !outText.isEmpty();
     });
 
@@ -323,6 +332,8 @@ void QWoTermWidget::closeAndDelete()
     }else if(primary) {
         if(auto *shower = qobject_cast<QWoShower*>(impl->parentWidget())) {
             shower->promoteFirstPane(impl);
+        }else{
+            impl->setProperty("needsPrimaryPanePromotion", true);
         }
     }
 }
@@ -1049,7 +1060,7 @@ void QWoTermWidget::appendSeparatePaneActions(QMenu *menu, bool persistentMenu)
         syncSeparatePaneActions();
     }else{
         QWoTermWidgetImpl *impl = findTermImpl();
-        if(impl != nullptr && impl->termCount() > 1) {
+        if(impl != nullptr && impl->termCount() > 1 && qobject_cast<QWoShower*>(impl->parentWidget()) != nullptr) {
             menu->addAction(
                 QIcon("../private/skins/black/seperate.png"),
                 tr("Move pane to separate tab"),
@@ -1067,7 +1078,8 @@ void QWoTermWidget::appendSeparatePaneActions(QMenu *menu, bool persistentMenu)
 void QWoTermWidget::syncSeparatePaneActions()
 {
     QWoTermWidgetImpl *impl = findTermImpl();
-    const bool multi = (impl != nullptr && impl->termCount() > 1);
+    const bool multi = (impl != nullptr && impl->termCount() > 1
+                        && qobject_cast<QWoShower*>(impl->parentWidget()) != nullptr);
     if(m_actSeparatePane) {
         m_actSeparatePane->setVisible(multi);
     }

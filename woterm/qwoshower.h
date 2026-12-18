@@ -129,7 +129,7 @@ protected:
 
 
 private:
-    void createTab(QWoShowerWidget *widget, const QIcon& icon, const QString& tabName, int idx = -1);
+    void createTab(QWoShowerWidget *widget, const QIcon& icon, const QString& tabName, int idx = -1, bool activate = true);
     bool tabMouseButtonPress(QMouseEvent *ev);
     bool tabMouseButtonMove(QMouseEvent *ev);
 
