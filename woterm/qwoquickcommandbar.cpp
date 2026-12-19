@@ -340,7 +340,7 @@ void QWoQuickCommandBar::refreshGroups()
     m_comboGroup->blockSignals(false);
 }
 
-QToolButton *QWoQuickCommandBar::createCommandButton(const QuickCommandItem &it, QWidget *parent)
+QToolButton *QWoQuickCommandBar::createCommandButton(const QuickCommandItem &it, QWidget *parent, int maxWidth)
 {
     QToolButton *btn = new QToolButton(parent);
     btn->setObjectName("quickCmdBtn");
@@ -359,10 +359,11 @@ QToolButton *QWoQuickCommandBar::createCommandButton(const QuickCommandItem &it,
     const int padW = it.color.isEmpty() ? 12 : 15;
     const int cfgWidth = QWoSetting::quickCommandButtonWidth();
     const bool fixedWidth = QWoSetting::quickCommandButtonFixedWidth();
-    const int btnW = resolveButtonWidth(textW, padW, cfgWidth, fixedWidth);
+    const int preferred = resolveButtonWidth(textW, padW, cfgWidth, fixedWidth);
+    const int btnW = maxWidth > 0 ? qMin(preferred, maxWidth) : preferred;
 
     QString shownText = displayText;
-    const bool elided = (cfgWidth > 0 && fixedWidth && textW + padW > btnW);
+    const bool elided = textW + padW > btnW;
     if(elided) {
         shownText = btn->fontMetrics().elidedText(displayText, Qt::ElideRight, qMax(8, btnW - padW));
     }
@@ -572,8 +573,16 @@ void QWoQuickCommandBar::onOverflowClicked()
     rowsLayout->setContentsMargins(2, 2, 2, 2);
     rowsLayout->setSpacing(4);
 
-    const int cfgW = QWoSetting::quickCommandButtonWidth();
-    const int maxRowWidth = qMax(qBound(340, width() - 40, 620), cfgW + 20);
+    const QPoint anchor = m_btnOverflow->mapToGlobal(QPoint(m_btnOverflow->width() - 1, 0));
+    QScreen *screen = QGuiApplication::screenAt(anchor);
+    if(!screen) {
+        screen = QGuiApplication::primaryScreen();
+    }
+    const QRect available = screen->availableGeometry().adjusted(4, 4, -4, -4);
+    const int scrollWidth = scroll->verticalScrollBar()->sizeHint().width();
+    // Reserve space for margins and a potential scrollbar before measuring any row.
+    const int maxRowWidth = qMin(qBound(340, width() - 40, 620),
+                                 qMax(22, available.width() - 24 - scrollWidth));
     const int hSpacing = 3;
 
     QHBoxLayout *curRow = new QHBoxLayout();
@@ -591,7 +600,7 @@ void QWoQuickCommandBar::onOverflowClicked()
             continue;
         }
         const QuickCommandItem &it = m_items.at(idx);
-        QToolButton *btn = createCommandButton(it, gridHost);
+        QToolButton *btn = createCommandButton(it, gridHost, maxRowWidth);
         const int bw = qMax(22, btn->width());
 
         if(curRowWidth > 0 && curRowWidth + hSpacing + bw > maxRowWidth) {
@@ -635,30 +644,17 @@ void QWoQuickCommandBar::onOverflowClicked()
     outer->addWidget(scroll);
 
     const int contentH = rowCount * 21 + qMax(0, rowCount - 1) * 4 + 8;
-    const bool needVScroll = (contentH > 320);
-    const int popupH = qMin(contentH, 320) + 14;
-    const int popupW = qBound(180, maxUsedWidth + 24 + (needVScroll ? 18 : 0), qMax(maxRowWidth, maxUsedWidth) + 32);
+    const int popupH = qMin(qMin(contentH, 320) + 14, available.height());
+    const bool needVScroll = contentH + 14 > popupH;
+    const int popupW = qMin(available.width(), qMax(180, maxUsedWidth + 24 + (needVScroll ? scrollWidth : 0)));
     popup->resize(popupW, popupH);
 
-    // Anchor directly above the overflow button, right-aligned and clamped to screen bounds
-    QPoint anchorTopRight = m_btnOverflow->mapToGlobal(QPoint(m_btnOverflow->width(), 0));
-    int px = anchorTopRight.x() - popupW;
-    int py = anchorTopRight.y() - popupH - 2;
-
-    if(QScreen *scr = QGuiApplication::screenAt(anchorTopRight)) {
-        const QRect avail = scr->availableGeometry();
-        if(px < avail.left() + 4) {
-            px = avail.left() + 4;
-        }
-        if(px + popupW > avail.right() - 4) {
-            px = avail.right() - 4 - popupW;
-        }
-        if(py < avail.top() + 4) {
-            py = m_btnOverflow->mapToGlobal(QPoint(0, m_btnOverflow->height())).y() + 2;
-        }
+    const int px = qBound(available.left(), anchor.x() + 1 - popupW, available.right() + 1 - popupW);
+    int py = anchor.y() - popupH - 2;
+    if(py < available.top()) {
+        py = anchor.y() + m_btnOverflow->height() + 2;
     }
-
-    popup->move(px, py);
+    popup->move(px, qBound(available.top(), py, available.bottom() + 1 - popupH));
     popup->show();
 }
 

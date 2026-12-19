@@ -386,6 +386,29 @@ int main(int argc, char **argv)
         QToolButton *fixLong = findBtn("long-1");
         VERIFY(fixShort && fixLong && fixShort->width() == 90 && fixLong->width() == 90);
         VERIFY(fixLong->toolTip().startsWith(longItem.label + "\n"));
+
+        // Popup buttons must fit the screen even when the bar keeps the full label.
+        longItem.label = QString(210, QLatin1Char('W'));
+        QWoSetting::setValue("quickCommandBar/items", QVariantList{longItem.toVariantMap()});
+        QWoSetting::setQuickCommandButtonFixedWidth(false);
+        for(int width : {0, 110}) {
+            QWoSetting::setQuickCommandButtonWidth(width);
+            QWoQuickCommandBar overflowBar;
+            overflowBar.resize(480, 28);
+            overflowBar.show();
+            app.processEvents();
+            app.processEvents();
+            VERIFY(QMetaObject::invokeMethod(&overflowBar, "onOverflowClicked", Qt::DirectConnection));
+            app.processEvents();
+            auto popup = overflowBar.findChild<QFrame*>("quickCmdOverflowPopup");
+            VERIFY(popup && popup->isVisible());
+            VERIFY(app.primaryScreen()->availableGeometry().contains(popup->geometry()));
+            auto button = popup->findChild<QToolButton*>("quickCmdBtn");
+            VERIFY(button && button->text().size() < longItem.label.size());
+            VERIFY(button->toolTip().startsWith(longItem.label + "\n"));
+            VERIFY(button->width() < popup->width());
+            popup->close();
+        }
     }
 
     puts("test_pane_lifecycle: PASS");

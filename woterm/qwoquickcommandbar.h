@@ -97,7 +97,7 @@ private:
     void saveToSettings();
     void refreshGroups();
     void rebuildButtons();
-    QToolButton *createCommandButton(const QuickCommandItem &it, QWidget *parent);
+    QToolButton *createCommandButton(const QuickCommandItem &it, QWidget *parent, int maxWidth = 0);
     void executeItemById(const QString &id, bool forceAllPanes = false);
     void showItemContextMenu(const QString &id, const QPoint &globalPos);
     void appendButtonWidthMenu(QMenu *menu);
