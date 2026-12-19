@@ -554,4 +554,19 @@ inline SftpStageFinalizeResult finalizeStagedUpload(const QByteArray &tempPath,
     return res;
 }
 
+// Filter out stale keepalive global-request denials (e.g., "Global request keepalive@openssh.com failed")
+// that libssh can leave in session->error after an idle keepalive round-trip, so SFTP operations never
+// surface a misleading keepalive message as a transfer error.
+inline QString sanitizeSshFallbackError(const QString &sshErr)
+{
+    const QString trimmed = sshErr.trimmed();
+    if(trimmed.isEmpty()) {
+        return QString();
+    }
+    if(trimmed.contains(QStringLiteral("keepalive@openssh.com"), Qt::CaseInsensitive)) {
+        return QString();
+    }
+    return trimmed;
+}
+
 } // namespace SftpUploadPolicy

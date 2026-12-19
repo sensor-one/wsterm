@@ -685,6 +685,21 @@ int main(int argc, char **argv)
             check(fs.value("/dst/d") == "DIR_ENTRY" && fs.size() == 1,
                   "P1-2: directory is rolled back to original path and temp is cleaned up");
         }
+
+        // 17. Stale keepalive error filtering: never surface libssh keepalive denial as an SFTP transfer error
+        {
+            check(SftpUploadPolicy::sanitizeSshFallbackError(
+                      QStringLiteral("Global request keepalive@openssh.com failed")).isEmpty(),
+                  "Keepalive global-request denial is filtered out of SFTP fallback error");
+            check(SftpUploadPolicy::sanitizeSshFallbackError(
+                      QStringLiteral("  Global request KEEPALIVE@OPENSSH.COM failed  ")).isEmpty(),
+                  "Keepalive denial filtering is case-insensitive and trims whitespace");
+            check(SftpUploadPolicy::sanitizeSshFallbackError(QStringLiteral("   ")).isEmpty(),
+                  "Whitespace-only SSH error returns empty string");
+            check(SftpUploadPolicy::sanitizeSshFallbackError(
+                      QStringLiteral("Socket error: disconnected")) == QStringLiteral("Socket error: disconnected"),
+                  "Genuine SSH transport errors are preserved intact");
+        }
     }
 
     std::printf("test_sftp_upload: %d passed, %d failed\n", g_pass, g_fail);

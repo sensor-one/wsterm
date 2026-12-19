@@ -594,7 +594,8 @@ private:
             qDebug() << "reasonResult" << err << code << user;
             if(dm.value("errorString").toString().isEmpty()) {
                 if(m_sftp && m_sftp->session) {
-                    QString sshErr = QString::fromUtf8(ssh_get_error(m_sftp->session));
+                    const QString sshErr = SftpUploadPolicy::sanitizeSshFallbackError(
+                        QString::fromUtf8(ssh_get_error(m_sftp->session)));
                     if(!sshErr.isEmpty()) {
                         dm.insert("errorString", sshErr);
                     }
@@ -868,11 +869,12 @@ private:
         if(tmp == nullptr) {
             return -4;
         }
-        QVariantMap dm = user;
-        dm.insert("absPath", QByteArray(tmp));
-        emit dirOpen(QByteArray(tmp), vall, dm);
+        const QByteArray absPath(tmp);
         ssh_string_free_char(tmp);
-        m_pathCurrent = tmp;
+        QVariantMap dm = user;
+        dm.insert("absPath", absPath);
+        emit dirOpen(absPath, vall, dm);
+        m_pathCurrent = absPath;
         return 0;
     }
 
@@ -966,7 +968,10 @@ private:
         int code = _runDownload(remote, local, policy, m_userData);
         if(code <= 0) {
             m_opAsync = eNone;
-            handleCommandFinish(MT_FTP_DOWNLOAD, reasonResult(code, user));
+            if(code == 0) {
+                emit progress(MT_FTP_DOWNLOAD, 100, m_userData);
+            }
+            handleCommandFinish(MT_FTP_DOWNLOAD, reasonResult(code, m_userData));
         }
         return code;
     }
@@ -1039,6 +1044,13 @@ private:
         m_total = total;
         sftp_file_set_nonblocking(rf);
         m_asyncRequest = sftp_async_read_begin(rf, MAX_BUFFER);
+        if(m_asyncRequest < 0) {
+            sftpLastError(m_userData);
+            sftp_close(rf);
+            m_rfile = nullptr;
+            m_lfile.close();
+            return -9;
+        }
         return 1;
     }
 
@@ -1054,9 +1066,15 @@ private:
         if(n <= 0){
             return n;
         }
-        m_lfile.write(buf, n);
+        if(m_lfile.write(buf.constData(), n) != n) {
+            m_userData.insert("errorString", m_lfile.errorString());
+            return -10;
+        }
         m_speedPerSecond += n;
         m_asyncRequest = sftp_async_read_begin(m_rfile, MAX_BUFFER);
+        if(m_asyncRequest < 0) {
+            return -9;
+        }
         if(m_total > 0) {
             int now = QDateTime::currentSecsSinceEpoch();
             int v = m_lfile.size() * 100 / m_total;
@@ -2013,7 +2031,8 @@ private:
             if(!isAborted()) {
                 QVariantMap errMeta;
                 errMeta.insert("sftpInitFailed", true);
-                handleError(tr("Error allocating SFTP session: %1").arg(ssh_get_error(sshSess)), errMeta);
+                const QString sshErr = SftpUploadPolicy::sanitizeSshFallbackError(QString::fromUtf8(ssh_get_error(sshSess)));
+                handleError(sshErr.isEmpty() ? tr("Error allocating SFTP session") : tr("Error allocating SFTP session: %1").arg(sshErr), errMeta);
             }
             return false;
         }
@@ -2056,7 +2075,8 @@ private:
             if(!isAborted()) {
                 QVariantMap errMeta;
                 errMeta.insert("sftpInitFailed", true);
-                handleError(tr("Error initializing SFTP session: %1").arg(ssh_get_error(sshSess)), errMeta);
+                const QString sshErr = SftpUploadPolicy::sanitizeSshFallbackError(QString::fromUtf8(ssh_get_error(sshSess)));
+                handleError(sshErr.isEmpty() ? tr("Error initializing SFTP session") : tr("Error initializing SFTP session: %1").arg(sshErr), errMeta);
             }
             sftp_free(sftp);
             return false;
@@ -2108,10 +2128,31 @@ private:
             if(n != SSH_AGAIN){
                 if(n <= 0) {
                     m_opAsync = eNone;
-                    sftp_close(m_rfile);
-                    m_rfile = nullptr;
+                    // Capture SFTP error BEFORE sftp_close() resets sftp_get_error() to SSH_FX_OK.
+                    QVariantMap finishResult = (n < 0) ? reasonResult(n, m_userData) : QVariantMap();
+                    int closeErr = SSH_NO_ERROR;
+                    if(m_rfile) {
+                        closeErr = sftp_close(m_rfile);
+                        m_rfile = nullptr;
+                    }
+                    if(n == 0 && !m_lfile.flush()) {
+                        m_userData.insert("errorString", m_lfile.errorString());
+                        n = -10;
+                        finishResult = reasonResult(n, m_userData);
+                    }
                     m_lfile.close();
-                    handleCommandFinish(MT_FTP_DOWNLOAD, reasonResult(n, m_userData));
+                    if(n == 0) {
+                        if(closeErr != SSH_NO_ERROR) {
+                            finishResult = reasonResult(-3, m_userData);
+                        }else{
+                            if(m_percent < 100) {
+                                m_percent = 100;
+                                emit progress(MT_FTP_DOWNLOAD, 100, m_userData);
+                            }
+                            finishResult = reasonResult(0, m_userData);
+                        }
+                    }
+                    handleCommandFinish(MT_FTP_DOWNLOAD, finishResult);
                 }
             }
             return true;
@@ -2142,6 +2183,10 @@ private:
             ds >> user;
             int n = _runUploading(user);
             if(n <= 0){
+                if(n < 0 && n != -999) {
+                    // Preserve SFTP write error before sftp_close() clears sftp_get_error().
+                    sftpLastError(m_userData);
+                }
                 int closeErr = SSH_NO_ERROR;
                 if(m_rfile) {
                     closeErr = sftp_close(m_rfile);
@@ -2624,6 +2669,8 @@ private:
 #endif
         push(MT_WAITUP);
         bool hasMorePending = false;
+        QElapsedTimer keepAliveTimer;
+        keepAliveTimer.start();
         while(!m_stopFlag) {
             timeval tm = hasMorePending ? timeval{0, 0} : timeval{3, 0};
             ssh_channel in[MAX_CHANNEL]={0};
@@ -2635,7 +2682,10 @@ private:
             for(QMap<ssh_channel, QPointer<QWoSshChannel>>::iterator iter = m_all.begin(); iter != m_all.end(); iter++) {                
                 in[i++] = iter.key();
             }            
-            ssh_select(in, out, fdmax+1, &rfds, &tm);
+            int selRet = ssh_select(in, out, fdmax+1, &rfds, &tm);
+            if(selRet == SSH_ERROR && !ssh_is_connected(m_session)) {
+                return -1;
+            }
             bool done = false;
             bool msgReady = false;
             if(FD_ISSET(m_msgRead, &rfds)) {
@@ -2725,8 +2775,16 @@ private:
             if(pendingChannelCount() == 0) {
                 return 0;
             }
-            if(!done) {
-                ssh_send_keepalive(m_session);
+            if(done) {
+                keepAliveTimer.restart();
+            }else if(keepAliveTimer.elapsed() >= 30000) {
+                // Use RFC 4253 SSH_MSG_IGNORE for client keepalive instead of server-side ssh_send_keepalive()
+                // (which sends keepalive@openssh.com with want_reply=1 and causes OpenSSH to reply
+                // SSH_MSG_REQUEST_FAILURE, polluting m_session->error).
+                keepAliveTimer.restart();
+                if(ssh_send_ignore(m_session, "") == SSH_ERROR && !ssh_is_connected(m_session)) {
+                    return -1;
+                }
             }
         }
         return 0;

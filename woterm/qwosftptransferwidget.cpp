@@ -617,7 +617,7 @@ void QWoSftpTransferWidget::remoteMkDir(const QString &_remote, int tid)
     dm.insert("command", "mkDir");
     dm.insert("ignoreExistingDir", true);
     m_taskDetail = dm;
-    if(m_sftp == nullptr && !reconnect()) {
+    if((m_sftp == nullptr || !m_sftp->hasRunning()) && !reconnect()) {
         onTransferStop();
         QKxMessageBox::warning(this, tr("Error"), tr("Failed to start SFTP transfer channel."), QMessageBox::Ok);
         return;
@@ -629,7 +629,7 @@ bool QWoSftpTransferWidget::uploadDir(const QString &_local, const QString &_rem
 {
     m_abortExpected = EAbortNone;
     m_lastError.clear();
-    if(m_sftp == nullptr && !reconnect()) {
+    if((m_sftp == nullptr || !m_sftp->hasRunning()) && !reconnect()) {
         onTransferStop();
         QKxMessageBox::warning(this, tr("Error"), tr("Failed to start SFTP transfer channel."), QMessageBox::Ok);
         return false;
@@ -669,7 +669,7 @@ bool QWoSftpTransferWidget::uploadFile(const QString &_local, const QString &_re
     dm.insert("uploadToken", token);
     dm.insert("command", "upload");
     m_taskDetail = dm;
-    if(m_sftp == nullptr && !reconnect()) {
+    if((m_sftp == nullptr || !m_sftp->hasRunning()) && !reconnect()) {
         onTransferStop();
         QKxMessageBox::warning(this, tr("Error"), tr("Failed to start SFTP transfer channel."), QMessageBox::Ok);
         return false;
@@ -694,7 +694,7 @@ bool QWoSftpTransferWidget::downloadDir(const QString &_remote, const QString &_
     dm.insert("basePath", remote);
     dm.insert("command", "listFile");
     m_taskDetail = dm;
-    if(m_sftp == nullptr && !reconnect()) {
+    if((m_sftp == nullptr || !m_sftp->hasRunning()) && !reconnect()) {
         onTransferStop();
         QKxMessageBox::warning(this, tr("Error"), tr("Failed to start SFTP transfer channel."), QMessageBox::Ok);
         return false;
@@ -723,7 +723,7 @@ bool QWoSftpTransferWidget::downloadFile(const QString &_remote, const QString &
     dm.insert("append", append);
     dm.insert("command", "download");
     m_taskDetail = dm;
-    if(m_sftp == nullptr && !reconnect()) {
+    if((m_sftp == nullptr || !m_sftp->hasRunning()) && !reconnect()) {
         onTransferStop();
         QKxMessageBox::warning(this, tr("Error"), tr("Failed to start SFTP transfer channel."), QMessageBox::Ok);
         return false;
