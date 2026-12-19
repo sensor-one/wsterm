@@ -13,7 +13,6 @@
 #include "qwosetting.h"
 #include "qwosshconf.h"
 #include "qwoutils.h"
-#include "qwoglobal.h"
 #include "qwotermwidgetimpl.h"
 #include "qwotelnet.h"
 #include "qwotermmask.h"
@@ -261,9 +260,7 @@ void QWoPtyTermWidget::reconnect()
     if(QFile::exists(cmdLine)) {
         cmdLine = QDir::toNativeSeparators(cmdLine);
     }
-    const QVariantMap localCfg = QWoSetting::localShell();
-    const QString termType = WoTerminalType::resolve(localCfg, QWoSetting::ttyDefault(), QString());
-    m_pty->start(sz.width(), sz.height(), cmdLine, termType);
+    m_pty->start(sz.width(), sz.height(), cmdLine);
 }
 
 QString QWoPtyTermWidget::shellPath() const

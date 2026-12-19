@@ -40,7 +40,10 @@ bool QWoPty::hasRunning()
 
 bool QWoPty::start(int cols, int rows, const QString &shellPath, const QString &termType)
 {
-    return init(cols, rows, shellPath, termType);
+    const QString resolved = termType.isEmpty()
+        ? WoTerminalType::resolve(QWoSetting::localShell(), QWoSetting::ttyDefault(), QString())
+        : termType;
+    return init(cols, rows, shellPath, resolved);
 }
 
 void QWoPty::stop()

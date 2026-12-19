@@ -515,6 +515,17 @@ int main(int argc, char **argv)
         check(!xmlRes.sessions[1].configure(SerialPort).contains("termType"),
               "CRT Serial session does not store wire $TERM termType");
 
+        HostInfo customCrt;
+        customCrt.type = Telnet;
+        SecureCRTSessionParser::Detail::applyCrtEmulation(&customCrt, " MyTerm ");
+        check(customCrt.configure(Telnet).value("termType").toString() == "MyTerm",
+              "Custom SecureCRT terminal names retain case");
+        const auto customWt = WindTermSessionParser::parseJsonBytes(
+            R"([{"session.protocol":"SSH","session.target":"10.2.2.4","terminal.term":" MyTerm "}])");
+        check(customWt.sessions.size() == 1
+                  && customWt.sessions[0].configure(SshWithSftp).value("termType").toString() == "MyTerm",
+              "Custom WindTerm terminal names retain case");
+
         const QByteArray wtJson(
             "[\n"
             "  {\"session.protocol\":\"SSH\",\"session.target\":\"10.2.2.2\",\"session.label\":\"WT-VT220\",\"terminal.term\":\"VT220\"},\n"

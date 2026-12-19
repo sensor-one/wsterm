@@ -11,6 +11,7 @@
 #include "qwoshower.h"
 #include "qwotermwidget.h"
 #include "qwotermwidgetimpl.h"
+#include "qwopty.h"
 #include "qwoptytermwidget.h"
 #include "qwoptytermwidgetimpl.h"
 #include "qwotelnettermwidget.h"
@@ -23,6 +24,20 @@ public:
     QWidget *mainWindow() override { return nullptr; }
     EAppType type() override { return eMain; }
     void init() override {}
+};
+
+// Capture the effective TERM without starting a real child process.
+class RecordingPty : public QWoPty {
+public:
+    QString term;
+    bool init(int, int, const QString &, const QString &value) override { term = value; return true; }
+    bool cleanup() override { return true; }
+    bool isRunning() override { return false; }
+    void write(const QByteArray &) override {}
+    void updateSize(int, int) override {}
+    void onReadyRead() override {}
+    void onFinished() override {}
+    void onDelayUpdateSizeOnFirstTime() override {}
 };
 
 #define VERIFY(expr) do { if(!(expr)) { \
@@ -415,10 +430,24 @@ int main(int argc, char **argv)
 
     // Terminal type ($TERM) UI roundtrip + SSH shell propagation
     {
+        QWoSetting::setTtyDefault({});
+        QWoSetting::setLocalShell({});
         QWoSessionTTYProperty dlgRemote(QWoSessionTTYProperty::ETTY_RemoteTarget);
         QComboBox *termCombo = dlgRemote.findChild<QComboBox*>("termTypeCombo");
         VERIFY(termCombo != nullptr && !termCombo->isEditable());
         VERIFY(termCombo->findData("xterm-256color") >= 0 && termCombo->findData("vt100") >= 0 && termCombo->findData("dumb") >= 0);
+
+        dlgRemote.setCustom({});
+        VERIFY(termCombo->currentData().toString().isEmpty());
+        VERIFY(QMetaObject::invokeMethod(&dlgRemote, "onButtonSaveClicked", Qt::DirectConnection));
+        VERIFY(!dlgRemote.result().contains("termType"));
+        VERIFY(WoTerminalType::resolve(dlgRemote.result(), QWoSetting::ttyDefault(), "xterm") == "xterm");
+        QWoSetting::setTtyDefault({{"termType", "vt220"}});
+        dlgRemote.setCustom({{"fontSize", 15}});
+        VERIFY(termCombo->currentData().toString().isEmpty());
+        VERIFY(QMetaObject::invokeMethod(&dlgRemote, "onButtonSaveClicked", Qt::DirectConnection));
+        VERIFY(!dlgRemote.result().contains("termType"));
+        VERIFY(WoTerminalType::resolve(dlgRemote.result(), QWoSetting::ttyDefault(), "xterm") == "vt220");
 
         QVariantMap custom;
         custom.insert("termType", "vt100");
@@ -436,15 +465,71 @@ int main(int argc, char **argv)
         VERIFY(QMetaObject::invokeMethod(&dlgRemote, "onButtonSaveClicked", Qt::DirectConnection));
         VERIFY(dlgRemote.result().value("termType").toString() == "scoansi");
 
-        // Invalid stored value falls back cleanly to xterm-256color.
+        termCombo->setCurrentIndex(0);
+        VERIFY(QMetaObject::invokeMethod(&dlgRemote, "onButtonSaveClicked", Qt::DirectConnection));
+        VERIFY(!dlgRemote.result().contains("termType"));
+
+        // Invalid settings fall through to the configured default, like the wire protocols.
         custom.insert("termType", "bad/term\n");
         dlgRemote.setCustom(custom);
-        VERIFY(termCombo->currentData().toString() == "xterm-256color");
+        VERIFY(termCombo->currentData().toString().isEmpty());
         VERIFY(QMetaObject::invokeMethod(&dlgRemote, "onButtonSaveClicked", Qt::DirectConnection));
-        VERIFY(dlgRemote.result().value("termType").toString() == "xterm-256color");
+        VERIFY(!dlgRemote.result().contains("termType"));
+
+        auto *conf = QWoSshConf::instance();
+        HostInfo host;
+        host.name = "term-overrides";
+        host.type = Telnet;
+        host.host = "192.0.2.44";
+        host.port = 23;
+        host.group = "Default";
+        host.updateConfigure(Telnet, {{"termType", "MyTerm"}, {"fontSize", 19}});
+        VERIFY(conf->modifyOrAppend(host));
+        const QString temp = conf->registerTempHost(host);
+        QWoSetting::setLocalShell({{"termType", "ansi"}, {"shellPath", "test-shell"}});
+        RecordingPty pty;
+        VERIFY(pty.start(80, 25, "test-shell") && pty.term == "ansi");
 
         QWoSessionTTYProperty dlgSerial(QWoSessionTTYProperty::ETTY_SerialPort);
+        dlgSerial.setCustom({});
         VERIFY(dlgSerial.findChild<QComboBox*>("termTypeCombo") == nullptr);
+        VERIFY(QMetaObject::invokeMethod(&dlgSerial, "onButtonSaveToAllClicked", Qt::DirectConnection));
+        VERIFY(QWoSetting::ttyDefault().value("termType").toString() == "vt220");
+        VERIFY(QWoSetting::localShell().value("termType").toString() == "ansi");
+        QWoSshConf afterSerial(QWoSetting::sshServerDbPath());
+        VERIFY(afterSerial.refresh());
+        VERIFY(afterSerial.find(host.name).configure(Telnet).value("termType").toString() == "MyTerm");
+        for(const QString &name : {host.name, temp}) {
+            const auto cfg = conf->find(name).configure(Telnet);
+            VERIFY(cfg.value("termType").toString() == "MyTerm" && !cfg.contains("fontSize"));
+        }
+
+        QWoSessionTTYProperty dlgLocal(QWoSessionTTYProperty::ETTY_LocalShell);
+        dlgLocal.setCustom(QWoSetting::localShell());
+        auto *localCombo = dlgLocal.findChild<QComboBox*>("termTypeCombo");
+        VERIFY(localCombo && localCombo->currentData().toString() == "ansi");
+        localCombo->setCurrentIndex(localCombo->findData("vt100"));
+        VERIFY(QMetaObject::invokeMethod(&dlgLocal, "onButtonSaveToAllClicked", Qt::DirectConnection));
+        VERIFY(!QWoSetting::localShell().contains("termType"));
+        VERIFY(QWoSetting::localShell().value("shellPath").toString() == "test-shell");
+        VERIFY(pty.start(80, 25, "test-shell") && pty.term == "vt100");
+        QWoSshConf afterLocal(QWoSetting::sshServerDbPath());
+        VERIFY(afterLocal.refresh() && afterLocal.exists(host.name) && !afterLocal.exists(temp));
+        VERIFY(!afterLocal.find(host.name).configure(Telnet).contains("termType"));
+        VERIFY(!conf->find(host.name).configure(Telnet).contains("termType"));
+        VERIFY(conf->isTempHost(temp) && !conf->exists(temp));
+        VERIFY(!conf->find(temp).configure(Telnet).contains("termType"));
+
+        dlgRemote.setCustom({});
+        VERIFY(QMetaObject::invokeMethod(&dlgRemote, "onButtonSaveToAllClicked", Qt::DirectConnection));
+        VERIFY(QWoSetting::ttyDefault().value("termType").toString() == "vt100");
+        QWoSessionTTYProperty defaults(QWoSessionTTYProperty::ETTY_Default);
+        auto *defaultCombo = defaults.findChild<QComboBox*>("termTypeCombo");
+        VERIFY(defaultCombo && defaultCombo->currentData().toString() == "vt100");
+        defaultCombo->setCurrentIndex(0);
+        VERIFY(QMetaObject::invokeMethod(&defaults, "onButtonSaveClicked", Qt::DirectConnection));
+        VERIFY(!QWoSetting::ttyDefault().contains("termType"));
+        VERIFY(pty.start(80, 25, "test-shell") && pty.term.isEmpty());
 
         QWoSshShell *sh = QWoSshFactory::instance()->createShell(false);
         VERIFY(sh != nullptr);

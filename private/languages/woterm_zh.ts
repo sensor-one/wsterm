@@ -6554,6 +6554,10 @@ Click to stop or open log.</source>
 <context>
     <name>QWoPowerSftp</name>
     <message>
+        <source>Download size mismatch. Expected %1 bytes, received %2.</source>
+        <translation>下载文件大小不匹配。预期 %1 字节，实际收到 %2 字节。</translation>
+    </message>
+    <message>
         <location filename="../../woterm/qwossh.cpp" line="587"/>
         <source>The file is already exist</source>
         <translation>文件已经存在</translation>
@@ -10659,6 +10663,14 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
         <location filename="../../woterm/qwosessionttyproperty.cpp" line="176"/>
         <source>Emulation &amp; Keys</source>
         <translation>终端仿真与按键</translation>
+    </message>
+    <message>
+        <source>Protocol default</source>
+        <translation>协议默认值</translation>
+    </message>
+    <message>
+        <source>Inherit global setting</source>
+        <translation>继承全局设置</translation>
     </message>
     <message>
         <location filename="../../woterm/qwosessionttyproperty.cpp" line="391"/>

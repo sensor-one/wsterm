@@ -126,6 +126,7 @@ private:
     QString selectedCodec() const;
     void ensureFontInChooser(const QString &family);
     void updateMappedKeyHint();
+    void selectTerminalType(const QVariantMap &settings);
     void setComboByData(QComboBox *combo, const QString &val);
     bool switchToModify();
 private:

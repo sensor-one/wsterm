@@ -1316,15 +1316,33 @@ bool QWoSshConf::modifyOrAppend(const HostInfo &hi)
     return true;
 }
 
-void QWoSshConf::removeProperties(EHostType type)
+void QWoSshConf::removeProperties(EHostType type, bool preserveTerminalType)
 {
-    QString shower = HostInfo::showerType(type);
-    for(auto it = m_hosts.begin(); it != m_hosts.end(); it++) {
-        HostInfo &hi = it.value();
-        QString hit = HostInfo::showerType(hi.type);
-        if(hit == shower) {
-            hi.updateConfigure(type, QVariantMap());
+    const QString shower = HostInfo::showerType(type);
+    auto clear = [&](HostInfo &hi) {
+        if(HostInfo::showerType(hi.type) != shower) {
+            return false;
+        }
+        const QVariantMap current = hi.configure(hi.type);
+        QVariantMap remaining;
+        if(preserveTerminalType && current.contains("termType")) {
+            remaining.insert("termType", current.value("termType"));
+        }
+        if(remaining == current) {
+            return false;
+        }
+        hi.updateConfigure(hi.type, remaining);
+        return true;
+    };
+    for(HostInfo &hi : m_hosts) {
+        if(clear(hi)) {
             save(hi);
+        }
+    }
+    if(type == SshWithSftp) {
+        // Temporary sessions participate in Save to All without being persisted.
+        for(HostInfo &hi : m_tempHosts) {
+            clear(hi);
         }
     }
     resetLater();

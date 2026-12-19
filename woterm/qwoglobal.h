@@ -506,7 +506,7 @@ inline QString mapExternalEmulation(const QString &raw)
        || lower == QLatin1String("tmux-256color")) {
         return lower;
     }
-    return sanitize(lower, QString());
+    return sanitize(s, QString());
 }
 
 inline QString resolve(const QVariantMap &sessionCfg,

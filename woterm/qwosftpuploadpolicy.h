@@ -554,6 +554,18 @@ inline SftpStageFinalizeResult finalizeStagedUpload(const QByteArray &tempPath,
     return res;
 }
 
+// A negative advertised size means the server omitted SSH_FILEXFER_ATTR_SIZE.
+// Reserve 100% for a successful EOF, flush and close.
+inline int downloadProgress(qint64 received, qint64 expected)
+{
+    return expected > 0 ? int(qBound(0.0, 100.0 * received / expected, 99.0)) : 0;
+}
+
+inline bool downloadSizeMatches(qint64 received, qint64 expected)
+{
+    return received >= 0 && (expected < 0 || received == expected);
+}
+
 // Filter out stale keepalive global-request denials (e.g., "Global request keepalive@openssh.com failed")
 // that libssh can leave in session->error after an idle keepalive round-trip, so SFTP operations never
 // surface a misleading keepalive message as a transfer error.

@@ -965,19 +965,47 @@ private:
         handleCommandStart(MT_FTP_DOWNLOAD, user);
         emit progress(MT_FTP_DOWNLOAD, 0, user);
         m_opAsync = eDownload;
-        int code = _runDownload(remote, local, policy, m_userData);
+        const int code = _runDownload(remote, local, policy);
         if(code <= 0) {
-            m_opAsync = eNone;
-            if(code == 0) {
-                emit progress(MT_FTP_DOWNLOAD, 100, m_userData);
-            }
-            handleCommandFinish(MT_FTP_DOWNLOAD, reasonResult(code, m_userData));
+            finishDownload(code);
         }
         return code;
     }
 
-    int _runDownload(const QByteArray& _remote, const QByteArray& local, int policy, QVariantMap& user) {
-        QByteArray remote = canonicalizePath(_remote);
+    void finishDownload(int code) {
+        m_opAsync = eNone;
+        // Snapshot the original SFTP status before close can reset it.
+        QVariantMap result;
+        if(code < 0) {
+            result = reasonResult(code, m_userData);
+        }
+        if(m_rfile) {
+            const int closeStatus = sftp_close(m_rfile);
+            m_rfile = nullptr;
+            if(code == 0 && closeStatus != SSH_NO_ERROR) {
+                code = -3;
+                result = reasonResult(code, m_userData);
+            }
+        }
+        if(code == 0 && !m_lfile.flush()) {
+            m_userData.insert("errorString", m_lfile.errorString());
+            code = -10;
+        }
+        if(code == 0 && !SftpUploadPolicy::downloadSizeMatches(m_lfile.size(), m_total)) {
+            const QString message = QCoreApplication::translate("QWoPowerSftp",
+                "Download size mismatch. Expected %1 bytes, received %2.");
+            m_userData.insert("errorString", message.arg(m_total).arg(m_lfile.size()));
+            code = -11;
+        }
+        m_lfile.close();
+        if(code == 0) {
+            emit progress(MT_FTP_DOWNLOAD, 100, m_userData);
+        }
+        handleCommandFinish(MT_FTP_DOWNLOAD, result.isEmpty() ? reasonResult(code, m_userData) : result);
+    }
+
+    int _runDownload(const QByteArray& _remote, const QByteArray& local, int policy) {
+        const QByteArray remote = canonicalizePath(_remote);
         if(remote.isEmpty()) {
             return -1;
         }
@@ -985,73 +1013,41 @@ private:
         if(attr == nullptr) {
             return -2;
         }
-        qint64 total = attr->size;
+        m_total = (attr->flags & SSH_FILEXFER_ATTR_SIZE) ? qint64(attr->size) : -1;
         sftp_attributes_free(attr);
-        sftp_file rf = sftp_open(m_sftp, remote, O_RDONLY, 0);
-        if(rf == nullptr) {
+        m_rfile = sftp_open(m_sftp, remote, O_RDONLY, 0);
+        if(!m_rfile) {
             return -4;
         }
-        QString filePath = QDir::cleanPath(QString::fromUtf8(local));
-        QString path = filePath.left(filePath.lastIndexOf('/'));
-        QDir d;
-        d.mkpath(path);
+        const QString filePath = QDir::cleanPath(QString::fromUtf8(local));
+        QDir().mkpath(QFileInfo(filePath).absolutePath());
         m_lfile.setFileName(filePath);
-        qint64 seekOffset = 0;
-        if(m_lfile.exists()) {
-            if(policy == QWoSshFtp::TP_Override){
-                m_lfile.remove();
-                if(!m_lfile.open(QFile::WriteOnly)) {
-                    QString errString = m_lfile.errorString();
-                    m_userData.insert("errorString", errString);
-                    sftp_close(rf);
-                    return -5;
-                }
-            }else{
-                if(!m_lfile.open(QFile::Append)) {
-                    QString errString = m_lfile.errorString();
-                    m_userData.insert("errorString", errString);
-                    sftp_close(rf);
-                    return -6;
-                }
-                seekOffset = m_lfile.size();
-            }
-        }else{
-            if(!m_lfile.open(QFile::WriteOnly)) {
-                QString errString = m_lfile.errorString();
-                QFile::FileError err = m_lfile.error();
-                m_userData.insert("errorString", errString);
-                qDebug() << "Local file open:" << errString << err;
-                sftp_close(rf);
-                return -7;
-            }
+        const bool resume = policy == QWoSshFtp::TP_Append;
+        if(policy == QWoSshFtp::TP_Override && m_lfile.exists() && !m_lfile.remove()) {
+            m_userData.insert("errorString", m_lfile.errorString());
+            return -5;
         }
-
-        if(m_lfile.size() == total) {
-            sftp_close(rf);
-            m_lfile.close();
+        const QIODevice::OpenMode mode = QFile::WriteOnly | (resume ? QFile::Append : QFile::NewOnly);
+        if(!m_lfile.open(mode)) {
+            m_userData.insert("errorString", m_lfile.errorString());
+            return -6;
+        }
+        const qint64 seekOffset = resume ? m_lfile.size() : 0;
+        if(m_total >= 0 && seekOffset >= m_total) {
+            // Equal sizes still require a successful close. Oversized partial files
+            // are rejected by the same final size check without appending anything.
             return 0;
         }
-        if(sftp_seek64(rf, seekOffset) < 0) {
-            sftp_close(rf);
-            m_lfile.close();
+        if(seekOffset > 0 && sftp_seek64(m_rfile, seekOffset) < 0) {
             return -8;
         }
 
-        m_rfile = rf;
         m_percent = 0;
         m_speedPerSecond = 0;
         m_tickLast = QDateTime::currentSecsSinceEpoch();
-        m_total = total;
-        sftp_file_set_nonblocking(rf);
-        m_asyncRequest = sftp_async_read_begin(rf, MAX_BUFFER);
-        if(m_asyncRequest < 0) {
-            sftpLastError(m_userData);
-            sftp_close(rf);
-            m_rfile = nullptr;
-            m_lfile.close();
-            return -9;
-        }
-        return 1;
+        sftp_file_set_nonblocking(m_rfile);
+        m_asyncRequest = sftp_async_read_begin(m_rfile, MAX_BUFFER);
+        return m_asyncRequest < 0 ? -9 : 1;
     }
 
     int _runDownloading() {
@@ -1077,7 +1073,7 @@ private:
         }
         if(m_total > 0) {
             int now = QDateTime::currentSecsSinceEpoch();
-            int v = m_lfile.size() * 100 / m_total;
+            const int v = SftpUploadPolicy::downloadProgress(m_lfile.pos(), m_total);
             if(now != m_tickLast) {
                 m_percent = v;
                 m_userData.insert("speed", m_speedPerSecond);
@@ -2125,35 +2121,8 @@ private:
     virtual bool handleRead(){
         if(m_opAsync == eDownload){
             int n = _runDownloading();
-            if(n != SSH_AGAIN){
-                if(n <= 0) {
-                    m_opAsync = eNone;
-                    // Capture SFTP error BEFORE sftp_close() resets sftp_get_error() to SSH_FX_OK.
-                    QVariantMap finishResult = (n < 0) ? reasonResult(n, m_userData) : QVariantMap();
-                    int closeErr = SSH_NO_ERROR;
-                    if(m_rfile) {
-                        closeErr = sftp_close(m_rfile);
-                        m_rfile = nullptr;
-                    }
-                    if(n == 0 && !m_lfile.flush()) {
-                        m_userData.insert("errorString", m_lfile.errorString());
-                        n = -10;
-                        finishResult = reasonResult(n, m_userData);
-                    }
-                    m_lfile.close();
-                    if(n == 0) {
-                        if(closeErr != SSH_NO_ERROR) {
-                            finishResult = reasonResult(-3, m_userData);
-                        }else{
-                            if(m_percent < 100) {
-                                m_percent = 100;
-                                emit progress(MT_FTP_DOWNLOAD, 100, m_userData);
-                            }
-                            finishResult = reasonResult(0, m_userData);
-                        }
-                    }
-                    handleCommandFinish(MT_FTP_DOWNLOAD, finishResult);
-                }
+            if(n != SSH_AGAIN && n <= 0) {
+                finishDownload(n);
             }
             return true;
         }

@@ -686,6 +686,18 @@ int main(int argc, char **argv)
                   "P1-2: directory is rolled back to original path and temp is cleaned up");
         }
 
+        // Data arrival alone cannot signal a successful flush and close.
+        check(SftpUploadPolicy::downloadProgress(25, 100) == 25
+                  && SftpUploadPolicy::downloadProgress(100, 100) == 99
+                  && SftpUploadPolicy::downloadProgress(125, 100) == 99,
+              "Download progress reserves completion until final verification");
+        check(!SftpUploadPolicy::downloadSizeMatches(19, 20)
+                  && !SftpUploadPolicy::downloadSizeMatches(21, 20)
+                  && SftpUploadPolicy::downloadSizeMatches(20, 20)
+                  && SftpUploadPolicy::downloadSizeMatches(0, 0)
+                  && SftpUploadPolicy::downloadSizeMatches(20, -1),
+              "Download completion rejects premature EOF and oversized resumes, accepts unknown size");
+
         // 17. Stale keepalive error filtering: never surface libssh keepalive denial as an SFTP transfer error
         {
             check(SftpUploadPolicy::sanitizeSshFallbackError(

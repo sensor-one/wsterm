@@ -400,11 +400,12 @@ void QWoSessionTTYProperty::initKeyboardPage()
         m_comboTermType->setObjectName(QStringLiteral("termTypeCombo"));
         m_comboTermType->setEditable(false);
         m_comboTermType->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        m_comboTermType->addItem(m_ttyType == ETTY_Default ? tr("Protocol default") : tr("Inherit global setting"),
+                                 QString());
         const QStringList presets = WoTerminalType::standardTypes();
         for(const QString &t : presets) {
             m_comboTermType->addItem(t, t);
         }
-        m_comboTermType->setCurrentIndex(qMax(0, m_comboTermType->findData(QString::fromLatin1(DEFAULT_TERMINAL_TYPE))));
         ttForm->addRow(tr("Terminal type:"), m_comboTermType);
         ttLayout->addLayout(ttForm);
 
@@ -545,6 +546,20 @@ void QWoSessionTTYProperty::onMappedKeyOptionChanged()
     updateMappedKeyHint();
 }
 
+void QWoSessionTTYProperty::selectTerminalType(const QVariantMap &settings)
+{
+    if(!m_comboTermType) {
+        return;
+    }
+    const QString type = WoTerminalType::sanitize(settings.value("termType").toString(), QString());
+    int index = type.isEmpty() ? 0 : m_comboTermType->findData(type);
+    if(index < 0) {
+        m_comboTermType->addItem(type, type);
+        index = m_comboTermType->count() - 1;
+    }
+    m_comboTermType->setCurrentIndex(index);
+}
+
 void QWoSessionTTYProperty::setComboByData(QComboBox *combo, const QString &val)
 {
     if(combo == nullptr) {
@@ -660,16 +675,8 @@ void QWoSessionTTYProperty::setCustom(const QVariantMap &_mdata)
             reloadKeytabsLater(name);
         }
     }
-    if(m_comboTermType) {
-        const QString termType = WoTerminalType::sanitize(
-            mdata.value("termType").toString(), QString::fromLatin1(DEFAULT_TERMINAL_TYPE));
-        int idx = m_comboTermType->findData(termType);
-        if(idx < 0) {
-            m_comboTermType->addItem(termType, termType);
-            idx = m_comboTermType->count() - 1;
-        }
-        m_comboTermType->setCurrentIndex(idx);
-    }
+    // The merged map contains inherited values, not necessarily session overrides.
+    selectTerminalType(_mdata);
     const QString defaultBs = (m_ttyType == ETTY_LocalShell) ? QStringLiteral("del") : QStringLiteral("bs");
     const QString defaultDel = (m_ttyType == ETTY_LocalShell) ? QStringLiteral("vt220") : QStringLiteral("del");
     setComboByData(m_comboBackspace, mdata.value("backspaceMode", defaultBs).toString());
@@ -1089,6 +1096,9 @@ void QWoSessionTTYProperty::onButtonSaveClicked()
     if(m_result.isEmpty()) {
         return;
     }
+    if(!m_bCustom && m_ttyType == ETTY_Default) {
+        QWoSetting::setTtyDefault(m_result);
+    }
     done(QDialog::Accepted);
 }
 
@@ -1098,8 +1108,23 @@ void QWoSessionTTYProperty::onButtonSaveToAllClicked()
     if(m_result.isEmpty()) {
         return;
     }
+    const bool preserveType = !m_comboTermType;
+    // Inherit on a session means keep the global value. Protocol default in the
+    // global dialog explicitly clears it. Serial dialogs never edit TERM.
+    if(m_ttyType != ETTY_Default && !m_result.contains("termType")) {
+        const QVariantMap defaults = QWoSetting::ttyDefault();
+        if(defaults.contains("termType")) {
+            m_result.insert("termType", defaults.value("termType"));
+        }
+    }
     QWoSetting::setTtyDefault(m_result);
-    QWoSshConf::instance()->removeProperties(SshWithSftp);
+    QWoSshConf::instance()->removeProperties(SshWithSftp, preserveType);
+    if(!preserveType) {
+        QVariantMap local = QWoSetting::localShell();
+        if(local.remove("termType")) {
+            QWoSetting::setLocalShell(local);
+        }
+    }
     m_result = QVariantMap();
     done(QDialog::Accepted+1);
 }
@@ -1225,11 +1250,8 @@ QVariantMap QWoSessionTTYProperty::save()
     mvar.insert("dragPaste", ui->chkDragCopyPaste->isChecked());
     mvar.insert("dragInput", ui->chkDragToInput->isChecked());
     mvar.insert("selectCopy", ui->chkSelectToCopy->isChecked());
-    if(m_comboTermType) {
-        const QString sel = m_comboTermType->currentData().toString();
-        mvar.insert("termType", WoTerminalType::sanitize(
-            sel.isEmpty() ? m_comboTermType->currentText() : sel,
-            QString::fromLatin1(DEFAULT_TERMINAL_TYPE)));
+    if(m_comboTermType && m_comboTermType->currentIndex() > 0) {
+        mvar.insert("termType", m_comboTermType->currentData().toString());
     }
     if(m_comboBackspace) {
         mvar.insert("backspaceMode", m_comboBackspace->currentData().toString());
@@ -1241,11 +1263,6 @@ QVariantMap QWoSessionTTYProperty::save()
     if(m_ttyType == ETTY_LocalShell) {
         mvar.insert("shellPath", ui->shellPath->text());
     }
-
-    if(!m_bCustom) {
-        QWoSetting::setTtyDefault(mvar);
-    }
-
 
     /*set background image*/
     QString path = ui->bkImage->text();
@@ -1325,16 +1342,7 @@ void QWoSessionTTYProperty::initDefault()
             reloadKeytabsLater(name);
         }
     }
-    if(m_comboTermType) {
-        const QString termType = WoTerminalType::sanitize(
-            mdata.value("termType").toString(), QString::fromLatin1(DEFAULT_TERMINAL_TYPE));
-        int idx = m_comboTermType->findData(termType);
-        if(idx < 0) {
-            m_comboTermType->addItem(termType, termType);
-            idx = m_comboTermType->count() - 1;
-        }
-        m_comboTermType->setCurrentIndex(idx);
-    }
+    selectTerminalType(m_ttyType == ETTY_Default ? mdata : QVariantMap());
     const QString defaultBs = (m_ttyType == ETTY_LocalShell) ? QStringLiteral("del") : QStringLiteral("bs");
     const QString defaultDel = (m_ttyType == ETTY_LocalShell) ? QStringLiteral("vt220") : QStringLiteral("del");
     setComboByData(m_comboBackspace, mdata.value("backspaceMode", defaultBs).toString());

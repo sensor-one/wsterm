@@ -56,7 +56,7 @@ public:
     bool renameAndSave(const QString& oldName, const HostInfo& hi);
     int recoverableLegacyGroupCount();
     int recoverLegacyGroupsFromPath();
-    void removeProperties(EHostType type);
+    void removeProperties(EHostType type, bool preserveTerminalType = false);
     Q_INVOKABLE bool qmlModifyOrAppend(const QVariant& v);
     HostInfo find(const QString&name) const;
     Q_INVOKABLE QVariant qmlFind(const QString& name) const;
