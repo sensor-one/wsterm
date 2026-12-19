@@ -173,7 +173,7 @@ bool QKxScriptBigScriptCommand::runTask(QWoSshChannel *channel)
     QVariantMap dm;
     QByteArray hash = QCryptographicHash::hash(m_scriptContent.toUtf8(), QCryptographicHash::Md5);
     QString hex = hash.toHex();
-    QString fileRemote = QString("~/.woterm_playbook_script_%1").arg(hex.mid(16));
+    QString fileRemote = QString("~/.fosterm_playbook_script_%1").arg(hex.mid(16));
     dm.insert("fileRemote", fileRemote);
     dm.insert("command", "fileContent");
     sftp->writeFileContent(fileRemote, m_scriptContent.toUtf8(), dm);

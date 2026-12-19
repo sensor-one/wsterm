@@ -39,6 +39,7 @@ public:
     static QString ensurePath(const QString& name);
     static QString applicationConfigPath();
     static QString applicationDataPath();
+    static bool migrateLegacyDataDir(const QString& legacyDir, const QString& targetDir);
     static QString logFilePath();
 protected:
     static QString specialFilePath(const QString& name);

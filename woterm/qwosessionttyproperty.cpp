@@ -372,9 +372,10 @@ QWoSessionTTYProperty::QWoSessionTTYProperty(ETTYType type, QWidget *parent)
     QObject::connect(ui->bkImgAlpha, SIGNAL(valueChanged(int)), this, SLOT(onBkImageAlphaValueChanged(int)));
 
     QObject::connect(ui->btnKeyHelp, &QAbstractButton::clicked, this, [=](){
-        QString url = QWoSetting::isChineseLanguageFile() ? "http://cn.woterm.com" : "http://en.woterm.com";
-        url += "/docs/manual/termopts/ttyopts/";
-        QDesktopServices::openUrl(url);
+        const QString url = QWoSetting::isChineseLanguageFile()
+            ? QStringLiteral("https://github.com/sensor-one/wsterm/blob/main/doc/README-zh_CN.md")
+            : QStringLiteral("https://github.com/sensor-one/wsterm/blob/main/README.md");
+        QDesktopServices::openUrl(QUrl(url));
     });
     initDefault();
 }

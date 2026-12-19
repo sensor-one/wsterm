@@ -118,16 +118,9 @@ void QWoLicenseActivateDialog::onActivateButtonClicked()
         return;
     }
 
-    QKxHttpClient *http = new QKxHttpClient(this);
-    QObject::connect(http, SIGNAL(result(int,QByteArray)), this, SLOT(onValidResult(int,QByteArray)));
-    QObject::connect(http, SIGNAL(finished()), http, SLOT(deleteLater()));
-    QJsonObject obj;
-    obj.insert("mid", ver->machineID());
-    obj.insert("info", ver->encryptKey(ver->machineID(), key));
-    QJsonDocument doc;
-    doc.setObject(obj);
-    QByteArray json = doc.toJson(QJsonDocument::Compact);
-    http->post("http://key.woterm.com/valid", json, "application/json; charset=utf-8");
+    Q_UNUSED(ver);
+    Q_UNUSED(key);
+    QKxMessageBox::information(this, tr("Open Source Edition"), tr("FOSTerm is 100% open-source software and does not require license activation."));
 }
 
 void QWoLicenseActivateDialog::onRedeemButtonClicked()
@@ -338,15 +331,7 @@ void QWoLicenseActivateDialog::tryToRedeemLicense(const QString &code, int tryLe
 
     QString info = ver->buildRedeemInformation(code);
 
-    QKxHttpClient *http = new QKxHttpClient(this);
-    QObject::connect(http, SIGNAL(result(int,QByteArray)), this, SLOT(onRetryToRedeemLicense(int,QByteArray)));
-    QObject::connect(http, SIGNAL(finished()), http, SLOT(deleteLater()));
-    QJsonObject obj;
-    obj.insert("mid", mid);
-    obj.insert("info", info);
-    QJsonDocument doc;
-    doc.setObject(obj);
-    QByteArray json = doc.toJson(QJsonDocument::Compact);
-    http->post("http://key.woterm.com/redeem/license", json, "application/json; charset=utf-8");
-    ui->btnRedeem->setEnabled(false);
+    Q_UNUSED(mid);
+    Q_UNUSED(info);
+    QKxMessageBox::information(this, tr("Open Source Edition"), tr("FOSTerm is 100% open-source software and does not require license redemption."));
 }

@@ -21,10 +21,10 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "CompanyName", "FOSTerm Open-Source Contributors"
-            VALUE "FileDescription", "FOSTerm - Open-Source Multi-Protocol Terminal (derived from WoTerm)"
+            VALUE "FileDescription", "FOSTerm - Open-Source Multi-Protocol Terminal & Remote Workspace"
             VALUE "FileVersion", "@BUILD_VERSION_MAJOR@, @BUILD_VERSION_MINOR@, @BUILD_VERSION_PATCH@"
             VALUE "InternalName", "FOSTerm"
-            VALUE "LegalCopyright", "Apache-2.0 Open Source; Derived from WoTerm (Copyright (C) AoYiDuo)"
+            VALUE "LegalCopyright", "Copyright (C) FOSTerm Contributors (Apache-2.0); includes code derived from WoTerm (AoYiDuo)"
             VALUE "OriginalFilename", "fosterm.exe"
             VALUE "ProductName", "FOSTerm"
             VALUE "ProductVersion", "@BUILD_VERSION_MAJOR@, @BUILD_VERSION_MINOR@, @BUILD_VERSION_PATCH@"

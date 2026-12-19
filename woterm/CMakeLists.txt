@@ -622,7 +622,7 @@ elseif(APPLE)
     set_target_properties(${PROJECT_NAME} PROPERTIES
         OUTPUT_NAME "fosterm"
         BUNDLE True
-        MACOSX_BUNDLE_INFO_STRING "FOSTerm Open-Source Terminal (derived from WoTerm)"
+        MACOSX_BUNDLE_INFO_STRING "FOSTerm - Open-Source Multi-Protocol Terminal & Remote Workspace"
         MACOSX_BUNDLE_GUI_IDENTIFIER "org.fosterm.app"
         MACOSX_BUNDLE_ICON_FILE "${ICNS_NAME}"
         MACOSX_BUNDLE_BUNDLE_VERSION ${PROGRAM_VERSION}

@@ -143,16 +143,7 @@ void QWoLicenseTrialApplyDialog::tryToGetLicense(int tryLeft)
         return;
     }
 
-    QKxHttpClient *http = new QKxHttpClient(this);
-    QObject::connect(http, SIGNAL(result(int,QByteArray)), this, SLOT(onRetryToGetLicense(int,QByteArray)));
-    QObject::connect(http, SIGNAL(finished()), http, SLOT(deleteLater()));
-    QJsonObject obj;
-    obj.insert("mid", mid);
-    obj.insert("info", info);
-    QJsonDocument doc;
-    doc.setObject(obj);
-    QByteArray json = doc.toJson(QJsonDocument::Compact);
-    http->post("http://key.woterm.com/trial", json, "application/json; charset=utf-8");
-    ui->btnRetry->setEnabled(false);
-    ui->status->setText(tr("start to check...."));
+    Q_UNUSED(mid);
+    Q_UNUSED(info);
+    ui->status->setText(tr("FOSTerm is 100% open-source software and does not require a trial license."));
 }

@@ -252,11 +252,7 @@ void QMoMainWindow::onInitLater()
 
 void QMoMainWindow::onAppStart()
 {
-    // version check.
-    QKxHttpClient *http = new QKxHttpClient(this);
-    QObject::connect(http, SIGNAL(result(int,QByteArray)), this, SLOT(onVersionCheck(int,QByteArray)));
-    QObject::connect(http, SIGNAL(finished()), http, SLOT(deleteLater()));
-    http->get("http://down.woterm.com/.mver");
+    // Independent FOSTerm releases are hosted on GitHub Releases; do not query legacy upstream servers.
 }
 
 void QMoMainWindow::onVersionCheck(int code, const QByteArray &body)

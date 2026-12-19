@@ -123,20 +123,23 @@ Set-Content -Path (Join-Path $stageDir "Start-FOSTerm.vbs") -Value $vbsContent -
 $readmeContent = @"
 FOSTerm $Version (Windows x64 Portable)
 ============================================================
-Open-Source Multi-Protocol Terminal & Remote Access Client
+Open-Source Multi-Protocol Terminal & Remote Workspace
 License : Apache License, Version 2.0 (see LICENSE.txt)
-Origin  : Derived from the open-source WoTerm project (see NOTICE)
+Origin  : Independent open-source project originally derived from WoTerm (see NOTICE)
 
 Quick Start:
   - Double-click Start-FOSTerm.vbs (or run bin\fosterm.exe directly).
   - Keep "bin" and "private" as sibling folders.
   - All Qt 5 and VC++ 2022 x64 runtime DLLs are bundled; no installer required.
 
-Upgrade:
+Upgrade & User Data:
   - Close any running FOSTerm window and extract the new archive over your existing folder.
-  - Saved sessions, passwords, and settings are stored per-user at:
-    %LOCALAPPDATA%\aoyiduo\woterm\
+  - Saved sessions, encrypted credentials, and settings are stored per-user at:
+    %LOCALAPPDATA%\FOSTerm\
     so overwriting the portable folder preserves all user data.
+  - Upgrading from FOSTerm v0.1.8 or earlier? FOSTerm automatically copies your
+    existing data from %LOCALAPPDATA%\aoyiduo\woterm\fosterm\ on first launch
+    without modifying the legacy folder.
 "@
 Set-Content -Path (Join-Path $stageDir "README.txt") -Value $readmeContent -Encoding UTF8
 

@@ -123,12 +123,12 @@ void test()
 int main_pc_tunnel(int argc, char *argv[])
 {
 #ifdef QT_DEBUG
-    QApplication::setApplicationName("wotermd");
+    QApplication::setApplicationName("fostermd");
 #else
-    QApplication::setApplicationName("woterm");
+    QApplication::setApplicationName("FOSTerm");
 #endif
-    QApplication::setOrganizationName("aoyiduo");
-    QApplication::setOrganizationDomain("aoyiduo.com");
+    QApplication::setOrganizationName("FOSTerm");
+    QApplication::setOrganizationDomain("fosterm.org");
     QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
     QApplication::setAttribute(Qt::AA_DontUseNativeMenuBar);
     QApplication::setAttribute(Qt::AA_DisableWindowContextHelpButton);
@@ -172,12 +172,12 @@ int main_pc_tunnel(int argc, char *argv[])
 int main_pc_main(int argc, char *argv[])
 {
 #ifdef QT_DEBUG
-    QApplication::setApplicationName("wotermd");
+    QApplication::setApplicationName("fostermd");
 #else
-    QApplication::setApplicationName("woterm");
+    QApplication::setApplicationName("FOSTerm");
 #endif
-    QApplication::setOrganizationName("aoyiduo");
-    QApplication::setOrganizationDomain("aoyiduo.com");
+    QApplication::setOrganizationName("FOSTerm");
+    QApplication::setOrganizationDomain("fosterm.org");
     QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
     QApplication::setAttribute(Qt::AA_DontUseNativeMenuBar);
     QApplication::setAttribute(Qt::AA_DisableWindowContextHelpButton);
@@ -240,13 +240,13 @@ int main_qml(int argc, char *argv[])
 {
     //qInstallMessageHandler(myMessageOutput);
 #if defined (Q_OS_ANDROID) || defined (Q_OS_IOS)
-    QApplication::setApplicationName("woterm");
+    QApplication::setApplicationName("FOSTerm");
 #else
     // prevent overwriting existing local configurations
-    QApplication::setApplicationName("moterm");
+    QApplication::setApplicationName("FOSTermMobile");
 #endif
-    QApplication::setOrganizationName("aoyiduo");
-    QApplication::setOrganizationDomain("aoyiduo.com");
+    QApplication::setOrganizationName("FOSTerm");
+    QApplication::setOrganizationDomain("fosterm.org");
     QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
     QApplication::setAttribute(Qt::AA_DisableWindowContextHelpButton);
 #ifdef Q_OS_WIN

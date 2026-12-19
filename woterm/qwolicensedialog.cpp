@@ -94,7 +94,7 @@ void QWoLicenseDialog::onLicenseRemoveButtonClicked()
 
 void QWoLicenseDialog::onVersionsDifferenceButtonClicked()
 {
-    QDesktopServices::openUrl(QWoSetting::isChineseLanguageFile() ? QUrl("http://cn.woterm.com/prices") : QUrl("http://en.woterm.com/prices"));
+    QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/sensor-one/wsterm")));
 }
 
 void QWoLicenseDialog::onTrialLinkActivated(const QString &link)

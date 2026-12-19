@@ -56,21 +56,14 @@ void QWoVersionUpgradeTipDialog::check(QWidget *parent, bool isAuto)
 
 void QWoVersionUpgradeTipDialog::checkVersion()
 {
-    QKxHttpClient *http = new QKxHttpClient(this);
-    QObject::connect(http, SIGNAL(result(int,QByteArray)), this, SLOT(onVersionCheck(int,QByteArray)));
-    QObject::connect(http, SIGNAL(finished()), http, SLOT(deleteLater()));
-    http->get("http://down.woterm.com/.ver");
+    // FOSTerm is an independent open-source release hosted on GitHub Releases;
+    // do not contact legacy upstream update endpoints.
+    deleteLater();
 }
 
 void QWoVersionUpgradeTipDialog::getVersionDescription()
 {
-    QString lang = QWoSetting::languageTypeAsBCP47Field();
-    QString verDesc = QString("http://down.woterm.com/.desc/latest-%1").arg(lang);
-    qDebug() << "QWoVersionUpgradeTipDialog" << verDesc;
-    QKxHttpClient *http = new QKxHttpClient(this);
-    QObject::connect(http, SIGNAL(result(int,QByteArray)), this, SLOT(onVersionDescriptionGet(int,QByteArray)));
-    QObject::connect(http, SIGNAL(finished()), http, SLOT(deleteLater()));
-    http->get(verDesc);
+    ui->desc->setPlainText(tr("Please visit FOSTerm Releases on GitHub for the latest version."));
 }
 
 void QWoVersionUpgradeTipDialog::onVersionCheck(int code, const QByteArray &body)
@@ -110,7 +103,7 @@ void QWoVersionUpgradeTipDialog::onTomorrowButtonClicked()
 
 void QWoVersionUpgradeTipDialog::onUpgradeButtonClicked()
 {
-    QDesktopServices::openUrl(QUrl("http://woterm.com"));
+    QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/sensor-one/wsterm/releases")));
     done(QDialog::Accepted);
 }
 

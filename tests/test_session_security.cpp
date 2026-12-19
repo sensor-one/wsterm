@@ -52,6 +52,64 @@ int main(int argc, char **argv)
     CHECK(!allowed.matches(QUrl("https://router:8443/"), digest));
     CHECK(!allowed.matches(QUrl("https://router/"), QByteArray(32, 'b')));
     CHECK(!allowed.matches(QUrl("https://router/"), {}));
+
+    // Independent FOSTerm data directory: one-time safe migration from legacy aoyiduo/woterm/fosterm
+    {
+        auto writeFile = [](const QString &path, const QByteArray &data) -> bool {
+            QDir().mkpath(QFileInfo(path).absolutePath());
+            QFile f(path);
+            if(!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                return false;
+            }
+            return f.write(data) == data.size();
+        };
+        auto readFile = [](const QString &path) -> QByteArray {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+
+        const QString migRoot = tmp.path() + "/mig_test";
+        const QString legacyEmpty = migRoot + "/legacy_empty";
+        const QString legacyValid = migRoot + "/aoyiduo/woterm/fosterm";
+        const QString targetFresh = migRoot + "/FOSTerm";
+        const QString targetExisting = migRoot + "/FOSTerm_existing";
+
+        CHECK(!QKxSetting::migrateLegacyDataDir(migRoot + "/nonexistent", targetFresh));
+        CHECK(QDir().mkpath(legacyEmpty));
+        CHECK(!QKxSetting::migrateLegacyDataDir(legacyEmpty, targetFresh));
+
+        CHECK(writeFile(legacyValid + "/fosterm.cfg", "theme=dige-black\n"));
+        CHECK(writeFile(legacyValid + "/server.db", "SQLITE_DEMO_DATA"));
+        CHECK(writeFile(legacyValid + "/command_history.json", "[\"ls -la\"]"));
+        CHECK(writeFile(legacyValid + "/keytab/custom.keytab", "key Return : \"\\r\""));
+        CHECK(writeFile(legacyValid + "/trace.log", "transient log"));
+        CHECK(writeFile(legacyValid + "/sftpCache/tmp.bin", "cache"));
+        CHECK(writeFile(legacyValid + "/webview2/cache.dat", "wv2"));
+
+        CHECK(QKxSetting::migrateLegacyDataDir(legacyValid, targetFresh));
+        CHECK(readFile(targetFresh + "/fosterm.cfg") == "theme=dige-black\n");
+        CHECK(readFile(targetFresh + "/server.db") == "SQLITE_DEMO_DATA");
+        CHECK(readFile(targetFresh + "/command_history.json") == "[\"ls -la\"]");
+        CHECK(readFile(targetFresh + "/keytab/custom.keytab") == "key Return : \"\\r\"");
+        CHECK(QFile::exists(targetFresh + "/.migrated_from_legacy"));
+        CHECK(!QFile::exists(targetFresh + "/trace.log"));
+        CHECK(!QFile::exists(targetFresh + "/sftpCache/tmp.bin"));
+        CHECK(!QFile::exists(targetFresh + "/webview2/cache.dat"));
+        // Legacy directory remains untouched as a rollback backup.
+        CHECK(readFile(legacyValid + "/server.db") == "SQLITE_DEMO_DATA");
+
+        // Idempotent: second run does not overwrite updated target files.
+        CHECK(writeFile(targetFresh + "/fosterm.cfg", "theme=new-custom\n"));
+        CHECK(!QKxSetting::migrateLegacyDataDir(legacyValid, targetFresh));
+        CHECK(readFile(targetFresh + "/fosterm.cfg") == "theme=new-custom\n");
+
+        // Already-initialized independent directory without marker is never overwritten.
+        CHECK(writeFile(targetExisting + "/fosterm.cfg", "theme=existing\n"));
+        CHECK(!QKxSetting::migrateLegacyDataDir(legacyValid, targetExisting));
+        CHECK(readFile(targetExisting + "/fosterm.cfg") == "theme=existing\n");
+        CHECK(!QFile::exists(targetExisting + "/server.db"));
+    }
+
     std::puts("test_session_security: PASS");
     return 0;
 }

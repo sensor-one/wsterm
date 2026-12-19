@@ -164,7 +164,7 @@ jobs:
             ## FOSTerm ${{ github.ref_name }} — Windows x64 Portable
 
             - **全新使用**：下载下方 `FOSTerm-${{ github.ref_name }}-win64-portable.zip` 解压至任意目录，双击 `Start-FOSTerm.vbs` 或 `bin/fosterm.exe` 即可运行（免安装，内置 Qt 5 与 VC++ 运行库）。
-            - **覆盖升级**：先关闭正在运行的 FOSTerm，将新版压缩包解压覆盖原目录即可；会话列表、密码与配置保存在 `%LOCALAPPDATA%\aoyiduo\woterm\`，不会丢失。
+            - **覆盖升级**：先关闭正在运行的 FOSTerm，将新版压缩包解压覆盖原目录即可；会话列表、加密凭据与配置独立保存在 `%LOCALAPPDATA%\FOSTerm\`（从 v0.1.8 及更早版本升级时，首次启动会自动从 `%LOCALAPPDATA%\aoyiduo\woterm\fosterm\` 无损复制迁移），不会丢失。
             - **文件校验**：请核对附件 `SHA256SUMS.txt`。
 
             ---

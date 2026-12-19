@@ -5,7 +5,7 @@
 <h1 align="center">FOSTerm</h1>
 
 <p align="center">
-  <strong>Open-Source Multi-Protocol Remote Access &amp; Local/WSL Terminal Client</strong>
+  <strong>Independent Open-Source Multi-Protocol Terminal &amp; Remote Workspace</strong>
 </p>
 
 <p align="center">
@@ -19,35 +19,32 @@
 
 ## Overview
 
-**FOSTerm** is an open-source, lightweight, multi-protocol terminal and remote access client derived from the open-source **WoTerm** project. It brings together remote protocols (**SSH1/SSH2, SFTP, Telnet, RLogin, RDP, VNC, Serial Port**) and native local shells (**PowerShell, PowerShell 7, CMD, Git Bash, and local WSL distributions**) in a single fast, clean desktop workspace.
+**FOSTerm** is an independent, 100% open-source, lightweight desktop workspace for operations engineers, network engineers, and developers. It brings together remote terminal & desktop protocols (**SSH1/SSH2, SFTP, Telnet, RLogin, native Windows RDP, VNC, Serial Port**), **built-in WebView2 browser tabs**, and native local shells (**PowerShell, PowerShell 7, CMD, Git Bash, and local WSL distributions**) in a single fast workspace.
 
-FOSTerm builds on WoTerm's high-performance terminal engine (`kxterm`) while introducing modern workflow enhancements inspired by **WindTerm** and **SecureCRT**, removing commercial license nags, and keeping the software 100% open-source under the **Apache License 2.0**.
+Powered by **libvterm v0.3.3** with modern TUI / AI Agent protocol support and workflows inspired by **WindTerm** and **SecureCRT**, FOSTerm is completely free of commercial licensing limits or telemetry and is distributed under the **Apache License 2.0**.
 
 ---
 
 ## Key Features
 
-### Multi-Protocol & Native Local / WSL Support
-- **Remote Protocols**: SSH1 / SSH2, SFTP (embedded assistant & standalone tab), Telnet, RLogin, RDP, VNC, and Serial Port.
-- **Native Multi-Shell & WSL (Windows)**: Automatically discovers **Windows PowerShell**, **PowerShell 7 (`pwsh`)**, **CMD**, **Git Bash**, and all locally installed **WSL distributions** (`wsl.exe -l -q`) via ConPTY, allowing independent tabs, split panes, and tab duplication for each environment.
-- **Quick URI Bar**: Connect immediately using URIs or shortcuts such as `ssh://root@192.168.1.10:22`, `user@host:port`, `powershell`, `pwsh`, `cmd`, `gitbash`, `wsl`, or `wsl://Ubuntu-24.04`.
+### Modern Terminal Engine (`libvterm v0.3.3`)
+- **Full Modern TUI & AI Agent Compatibility**: Full UTF-8, TrueColor, Kitty keyboard protocol, OSC 7 working-directory reporting, OSC 99 desktop notifications, synchronized reflow across window resizes, and pixel-locked grid font rendering across 100%–150% DPI scaling.
+- **Terminal Output Syntax Highlighting**: Automatically highlights timestamps, IPv4/IPv6/MAC addresses, URLs, file paths, and log levels (`ERROR`/`WARN`/`OK`) without interfering with ANSI colors or full-screen TUI apps.
+- **Smart Command Auto-Completion**: Learns shell history (filtering sensitive tokens/passwords) and displays a cursor-following suggestion popup.
+- **Safe Paste & Multi-Line Control**: Bracketed paste (`?2004h`), Shift+Insert / Ctrl+V / right-click paste modes, and an editable multi-line paste confirmation dialog with optional per-line delay (`ms`) for routers/switches.
 
-### Session Management & Quick Connect (WindTerm-Aligned)
-- **Dedicated Session Manager Tab (`Alt+S`)** & collapsible left Session Manager panel with Tree/List views, groups, favorites, recent history, protocol filter, and instant keyword search.
-- **Quick Connect (`Alt+Q`)**: Embedded collapsible panel and modal dialog supporting protocol tabs, smart URI parsing, history recall, SSH key / jump host selection, and optional one-click saving to the session database.
+### Multi-Protocol, Embedded Web & Native RDP
+- **Remote Protocols**: SSH1/SSH2, SFTP (on-demand right sidebar + standalone SFTP tab + SSH current-path auto-sync + atomic staged uploads), Telnet, RLogin, **Windows native embedded MsRdpClient RDP**, VNC, and Serial Port.
+- **Built-in WebView2 Browser Tabs**: Open intranet dashboards, switches, and Proxmox/ESXi consoles directly inside tabs with per-origin self-signed certificate exceptions and download tracking.
+- **Native Multi-Shell & WSL (Windows)**: Auto-discovers **Windows PowerShell**, **PowerShell 7 (`pwsh`)**, **CMD**, **Git Bash**, and all installed **WSL distributions** (`wsl.exe -l -q`).
+- **Quick URI Bar**: Connect immediately using `ssh://user@host:port`, `https://192.168.1.1:8443`, `powershell`, `pwsh`, `cmd`, `gitbash`, `wsl`, or `wsl://Ubuntu-24.04`.
 
-### Productivity & Terminal UX (SecureCRT-Aligned)
-- **Bottom Quick Command Bar**: Custom command buttons with group filtering, accent colors, broadcast to all split panes, escape sequence parsing (`\r`, `\n`, `\t`, `\x03`), and **per-line timed delays** (`@delay 1.5` or `@delay(2) cmd`) with concurrent multi-tab execution and live status indicator.
-- **Session Options (`Alt+O`)**: Category-tree dialog with per-session & global **Backspace / Delete key mapping** (`ASCII DEL 0x7F`, `Ctrl+H 0x08`, `VT220 \x1b[3~`) and quick presets (`Linux / XTerm`, `Cisco / Legacy`, `Follow Keytab`).
-- **Instant Copy & Paste**: Copy-on-select on mouse release, `Ctrl+V` / `Ctrl+Shift+V` clipboard paste, and direct right-click context menu.
-- **Real-Time Session Logging (From Now)**: Start logging clean ANSI-stripped UTF-8 terminal output from the exact moment enabled, with a live red status-bar indicator and one-click log file/folder access.
-- **Select All & Copy All Session Content**: `Edit -> Select All (Ctrl+Shift+A)` and `Copy All Session Content` to copy the entire scrollback buffer cleanly.
-- **Tab & Split Workflow**: `Ctrl+Tab` / `Ctrl+Shift+Tab` tab switching, `Alt+1..9` / `Ctrl+1..9` jump, `Ctrl+Shift+D` duplicate tab, `Ctrl+Shift+W` / `Ctrl+F4` close tab, vertical/horizontal split panes, merge-to-right, and floating windows.
-- **Bilingual UI**: Full **English** and **Simplified Chinese (`简体中文`)** support with one-click switching under `Tool -> Language` (`工具 -> 语言`) or `Tool -> System options`.
-- **Multiple Skins & Terminal Themes**: Built-in `black`, `blue`, `gold`, and `light` skins plus dozens of terminal color schemes.
-
-### High-Performance Terminal Engine
-FOSTerm inherits WoTerm's high-speed `kxterm` parsing engine, capable of rendering and searching millions of lines with low memory footprint. See [Performance Details](doc/Performance-en.md).
+### Productivity, Migration & Security
+- **One-Click Session & Button Bar Migration**: Import saved sessions from **WindTerm**, **SecureCRT** (custom SSH2 ports, Serial sessions, nested groups), and **XShell**, plus import **SecureCRT Button Bar (`.ini`)** commands with `\p` pause and escape extensions.
+- **Flexible Quick Command Bar & Command Input Window**: Custom command groups, delayed command sequences (`@delay 1.5`), overflow popup, **customizable button width** (auto / minimum / uniform fixed width), and a multi-target broadcast command input dock (line-by-line, timed, Hex, per-terminal encoding).
+- **Tab & Split Workspace**: Unlimited tabs, merge & restore split panes (single pane or all panes back to tabs), tab hover switching, background output activity highlight, configurable tab double-click action, automatic startup tab restore, Dige Black / dark / light skins, and switchable app icons.
+- **DPAPI Credential Encryption & Independent Storage**: Saved credentials are encrypted via Windows DPAPI; user data is stored independently at `%LOCALAPPDATA%\FOSTerm\` (with automatic one-time migration from earlier `%LOCALAPPDATA%\aoyiduo\woterm\fosterm\` installs).
+- **Bilingual UI**: Full **English** and **Simplified Chinese (`简体中文`)** interface.
 
 ---
 

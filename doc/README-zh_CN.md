@@ -5,7 +5,7 @@
 <h1 align="center">FOSTerm</h1>
 
 <p align="center">
-  <strong>开源、轻量、多协议远程连接与本地 / WSL 终端客户端</strong>
+  <strong>独立开源、轻量级多协议远程终端与一体化运维工作台</strong>
 </p>
 
 <p align="center">
@@ -19,35 +19,32 @@
 
 ## 项目简介
 
-**FOSTerm** 是一款开源、轻量级的多协议远程连接与本地终端客户端，**基于开源项目 WoTerm 进行衍生改造与功能增强**。它在一个简洁高效的桌面界面中集成了主流远程协议（**SSH1/SSH2、SFTP、Telnet、RLogin、RDP、VNC、串口**）以及 Windows 原生多终端环境（**PowerShell、PowerShell 7、CMD、Git Bash 与本机 WSL 发行版**）。
+**FOSTerm** 是一款独立开源、轻量级的多协议远程连接与一体化运维工作台，面向运维工程师、网络工程师与开发者设计。在一个简洁高效的桌面界面中集成了主流远程协议（**SSH1/SSH2、SFTP、Telnet、RLogin、Windows 原生内嵌 RDP、VNC、串口**）、**内置 WebView2 浏览器标签页**以及 Windows 原生多终端环境（**PowerShell、PowerShell 7、CMD、Git Bash 与本机 WSL 发行版**）。
 
-在继承 WoTerm 高性能终端引擎（`kxterm`）的基础上，FOSTerm 参考 **WindTerm** 与 **SecureCRT** 的高频使用习惯重构并新增了大量实用特性，同时彻底去除商业授权弹窗与推广项，坚持 **Apache License 2.0** 开源发布。
+FOSTerm 基于 **libvterm v0.3.3** 终端内核，全面兼容现代 TUI / AI Agent 应用，融合 **WindTerm** 与 **SecureCRT** 的高频操作体验，完全无商业授权弹窗或联网追踪，遵循 **Apache License 2.0** 开源发布（历史代码来源于开源项目 WoTerm，详见 [NOTICE](../NOTICE)）。
 
 ---
 
 ## 核心功能特性
 
-### 多协议远程连接与本地 / WSL 原生支持
-- **全面远程协议**：SSH1 / SSH2、SFTP（支持终端内嵌 SFTP 助手及独立 SFTP 标签页）、Telnet、RLogin、RDP、VNC、串口（支持十六进制收发与文件发送）。
-- **原生多 Shell 与 WSL（Windows）**：基于 ConPTY 自动发现本机 **PowerShell**、**PowerShell 7 (`pwsh`)**、**CMD**、**Git Bash** 及所有已安装的 **WSL 发行版**（`wsl.exe -l -q`），支持为每个环境独立新建标签页、分屏与复制标签页。
-- **快捷地址栏直连**：支持直接输入 `ssh://root@192.168.1.10:22`、`user@host:port`、`powershell`、`pwsh`、`cmd`、`gitbash`、`wsl`、`wsl://Ubuntu-24.04` 回车即连。
+### 现代终端仿真内核（`libvterm v0.3.3`）
+- **全面兼容现代 TUI 与 AI Agent**：完整支持 UTF-8、真彩色、Kitty 键盘协议、OSC 7 路径上报、OSC 99 桌面通知、窗口缩放同步重排，以及 100%–150% 多 DPI 下像素级网格字体对齐渲染。
+- **终端输出语法高亮**：自动高亮普通终端输出中的时间戳、IPv4/IPv6/MAC 地址、URL、文件路径与日志级别（`ERROR`/`WARN`/`OK`），不干扰远端 ANSI 配色与全屏 TUI 程序。
+- **终端命令智能自动补全**：自动学习常用命令（内置敏感口令/Token 过滤），输入时在光标处弹出候选补全。
+- **安全粘贴与多行控制**：支持括号粘贴（`?2004h`）、Shift+Insert / Ctrl+V / 右键直接粘贴模式，以及可编辑多行粘贴确认框与逐行延迟发送（适配思科/华为等网络设备）。
 
-### 会话管理与快速连接（对齐 WindTerm）
-- **独立会话管理标签页（`Alt+S`）** 与可折叠左侧会话面板：支持树形/列表视图切换、分组管理、收藏夹、最近会话、协议筛选及实时关键字过滤。
-- **快速连接（`Alt+Q`）**：支持嵌入式侧栏与弹窗模式，具备 URI 智能解析、历史记录回填、密钥与跳板机选择，以及一键保存会话到数据库。
+### 多协议远程、内置 Web 与原生 RDP
+- **全协议支持**：SSH1/SSH2、SFTP（按需连接右侧 SFTP 面板 + 独立 SFTP 标签 + SSH 当前路径自动同步 + 安全暂存原子上传）、Telnet、RLogin、**Windows 原生内嵌 MsRdpClient RDP**、VNC 与串口。
+- **内置 WebView2 浏览器标签页**：直接在标签页内打开内网管理后台、交换机 Web、Proxmox/ESXi 控制台，支持按源站自签证书例外与下载自动跟踪。
+- **原生多 Shell 与 WSL（Windows）**：基于 ConPTY 自动发现本机 **PowerShell**、**PowerShell 7 (`pwsh`)**、**CMD**、**Git Bash** 及全部 **WSL 发行版**（`wsl.exe -l -q`）。
+- **快捷地址栏直连**：支持直接输入 `ssh://root@192.168.1.10:22`、`https://192.168.1.1:8443`、`powershell`、`pwsh`、`cmd`、`gitbash`、`wsl`、`wsl://Ubuntu-24.04`。
 
-### 高效终端体验（对齐 SecureCRT）
-- **底部快捷命令栏**：支持自定义命令按钮、分组筛选、按钮强调色、向当前标签页所有分屏窗格广播发送、转义符解析（`\r`、`\n`、`\t`、`\x03`），以及**按行自定义延迟发送**（如 `@delay 1.5` 或 `@delay(2) 命令`），支持多标签页并发延迟执行与状态栏实时取消。
-- **会话选项（`Alt+O`）**：左侧树形分类设置面板，支持按会话或全局自定义 **退格键（Backspace）与删除键（Delete）** 发送序列（`ASCII DEL 0x7F`、`Ctrl+H 0x08`、`VT220 \x1b[3~`），内置 `Linux / XTerm`、`思科 / 传统设备`、`跟随键位方案` 快捷预设，保存后即时生效。
-- **便捷复制粘贴与右键菜单**：鼠标选中文本松开即自动复制，按 `Ctrl+V` / `Ctrl+Shift+V` 粘贴剪贴板内容，鼠标右键直接弹出终端右键菜单。
-- **实时记录会话日志（从此刻开始）**：一键从当前时刻起将去除 ANSI 控制符的纯净 UTF-8 输出实时写入日志文件，状态栏红色高亮提示，支持点击停止或直接打开日志与目录。
-- **全选与复制全部会话内容**：通过 `编辑 -> 全选 (Ctrl+Shift+A)` 或 `复制全部会话内容` 一键复制完整回滚缓冲区内容。
-- **标签页与分屏效率**：支持 `Ctrl+Tab` / `Ctrl+Shift+Tab` 左右切标签、`Alt+1..9` / `Ctrl+1..9` 快速跳转、`Ctrl+Shift+D` 复制标签、`Ctrl+Shift+W` / `Ctrl+F4` 关闭标签，以及垂直/水平分屏、合并右侧标签页、浮出独立窗口。
-- **中英文自由切换**：内置完整校对的**简体中文**与 **English** 双语界面，可在 **`工具 -> 语言`** 或 **`工具 -> 系统选项`** 中一键切换。
-- **多皮肤与终端配色**：内置 `black`、`blue`、`gold`、`light` 四套皮肤及数十种终端配色方案。
-
-### 高性能终端引擎
-继承自 WoTerm 的高性能 `kxterm` 终端解析引擎，数秒内可流畅解析并搜索百万级日志行且保持极低内存占用。详见 [性能测试说明](Performance-zh_CN.md)。
+### 运维效率、一键迁移与凭据安全
+- **会话与快捷按钮一键迁移**：支持从 **WindTerm**、**SecureCRT**（自定义 SSH2 端口、串口会话、多级分组）与 **XShell** 导入会话，支持导入 **SecureCRT 快捷按钮栏（`.ini`）** 并完整解析 `\p` 延时与转义语法。
+- **快捷命令栏与命令输入窗口**：支持分组筛选、延时命令序列（`@delay 1.5`）、溢出展开面板、**自定义按钮宽度**（自动 / 最小宽度 / 固定统一宽度），以及多目标广播命令输入窗口（逐行、定时、Hex、按终端独立编码）。
+- **标签页与分屏工作流**：无标签数限制，支持合并右侧标签页、将单分屏或全部分屏还原为独立标签页、标签悬停切换、后台输出活跃提醒、双击行为自定义、启动自动恢复标签、Dige Black 等现代暗色皮肤与多套可切换应用图标。
+- **DPAPI 凭据加密与独立数据目录**：保存的凭据通过 Windows DPAPI 加密；用户数据独立保存在 `%LOCALAPPDATA%\FOSTerm\`（从旧版 FOSTerm 升级时首次启动自动从 `%LOCALAPPDATA%\aoyiduo\woterm\fosterm\` 无损复制迁移，不影响原目录）。
+- **完整中英文双语界面**：内置简体中文与 English 界面，一键切换。
 
 ---
 

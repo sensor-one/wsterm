@@ -2613,12 +2613,20 @@
     </message>
     <message>
         <location filename="../../woterm/qwoaboutdialog.cpp" line="37"/>
-        <source>FOSTerm — Open-Source Multi-Protocol Terminal
-License: Apache License 2.0 (Open Source)
-Origin: Derived from the open-source WoTerm project</source>
-        <translation>FOSTerm — 开源多协议终端工具
-开源协议：Apache License 2.0（开源软件）
-项目来源：基于开源项目 WoTerm 衍生开发</translation>
+        <source>FOSTerm — Open-Source Multi-Protocol Terminal &amp; Remote Workspace
+License: Apache License 2.0 (100% Open Source)
+Origin: Originally derived from WoTerm (see NOTICE)</source>
+        <translation>FOSTerm — 开源多协议终端与远程运维工作台
+开源协议：Apache License 2.0（100% 开源）
+项目来源：历史代码衍生自开源项目 WoTerm（详见 NOTICE）</translation>
+    </message>
+    <message>
+        <source>Project homepage:</source>
+        <translation>项目主页：</translation>
+    </message>
+    <message>
+        <source>Releases</source>
+        <translation>版本发布</translation>
     </message>
 </context>
 <context>

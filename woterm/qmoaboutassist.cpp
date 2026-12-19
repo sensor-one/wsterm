@@ -94,11 +94,7 @@ void QMoAboutAssist::stopUpgrade()
 
 void QMoAboutAssist::checkLatestVersion()
 {
-    QKxHttpClient *http = new QKxHttpClient(this);
-    m_http = http;
-    QObject::connect(http, SIGNAL(result(int,QByteArray)), this, SLOT(onVersionCheck(int,QByteArray)));
-    QObject::connect(http, SIGNAL(finished()), http, SLOT(deleteLater()));
-    http->get("http://down.woterm.com/.mver");
+    // Independent FOSTerm releases are published on GitHub Releases; skip legacy upstream endpoints.
 }
 
 void QMoAboutAssist::onVersionCheck(int code, const QByteArray &body)
@@ -116,32 +112,8 @@ void QMoAboutAssist::onVersionCheck(int code, const QByteArray &body)
 
 void QMoAboutAssist::onFileNameGet(int code, const QByteArray &body)
 {
-    static const QString platform = "-android-";
-    static const QString pathDown = "http://down.woterm.com/android/";
-
-    QByteArrayList lines = body.split('\n');
-    for(auto it = lines.begin(); it != lines.end(); it++) {
-        QString line = *it;
-        line = line.simplified();
-        if(line.toLower().contains(platform)) {
-            QString file = pathDown + "/" + line;
-            QString msg = tr("ready to download file:") + line;
-            emit upgradeMessageArrived(msg);
-            downloadFile(file);
-            return;
-        }
-    }
-
-#ifdef QT_DEBUG
-    {
-        QString msg = "ready to download file:woterm-android-test.apk";
-        emit upgradeMessageArrived(msg);
-        QString file = "http://down.aoyiduo.com/other/woterm-android-test.apk";
-        downloadFile(file);
-        return;
-    }
-#endif
-
+    Q_UNUSED(code);
+    Q_UNUSED(body);
     QString msg = tr("No suitable upgrade version found.");
     emit upgradeMessageArrived(msg);
 }
@@ -161,14 +133,8 @@ void QMoAboutAssist::onDownloadFinished(int code, const QByteArray &body)
 
 void QMoAboutAssist::findTargetFileName()
 {
-    QKxHttpClient *http = new QKxHttpClient(this);
-    m_http = http;
-    QObject::connect(http, SIGNAL(result(int,QByteArray)), this, SLOT(onFileNameGet(int,QByteArray)));
-    QObject::connect(http, SIGNAL(finished()), http, SLOT(deleteLater()));
-    QObject::connect(http, SIGNAL(finished()), this, SIGNAL(finished()));
-    QObject::connect(http, SIGNAL(downloadProgress(qint64,qint64)), this, SIGNAL(downloadProgress(qint64,qint64)));
-    http->get("http://down.woterm.com/.softver");
-    emit upgradeMessageArrived(tr("try to find target filename."));
+    emit upgradeMessageArrived(tr("Please check FOSTerm Releases on GitHub for updates."));
+    emit finished();
 }
 
 void QMoAboutAssist::downloadFile(const QString &file)
