@@ -299,7 +299,8 @@ public:
         if (ssh_channel_open_session(m_channel) != SSH_OK) {
             return false;
         }
-        if(ssh_channel_request_pty_size(m_channel, "xterm-256color", m_colsLast, m_rowsLast) != SSH_OK) {
+        const QByteArray term = m_termType.isEmpty() ? QByteArray(DEFAULT_TERMINAL_TYPE) : m_termType;
+        if(ssh_channel_request_pty_size(m_channel, term.constData(), m_colsLast, m_rowsLast) != SSH_OK) {
             return false;
         }
         if(!m_cmd){
@@ -3272,7 +3273,7 @@ bool QWoSshChannel::start(const HostInfo &hi, int gid)
         QObject::connect(m_conn, SIGNAL(connectionStart()), this, SIGNAL(connectionStart()));
         QObject::connect(m_conn, SIGNAL(connectionFinished(bool)), this, SIGNAL(connectionFinished(bool)));
     }
-    init();
+    initFromHostInfo(hi);
     m_conn->append(this);
     return true;
 }
@@ -3392,9 +3393,39 @@ void QWoSshShell::onInternalDataArrived(const QByteArray &buf)
     emit dataArrived(buf);
 }
 
+void QWoSshShell::setTerminalType(const QString &termType)
+{
+    m_termType = WoTerminalType::sanitize(termType, QString::fromLatin1(DEFAULT_TERMINAL_TYPE)).toLatin1();
+}
+
+QByteArray QWoSshShell::terminalType() const
+{
+    return m_termType.isEmpty() ? QByteArray(DEFAULT_TERMINAL_TYPE) : m_termType;
+}
+
 void QWoSshShell::init()
 {
+    if(m_termType.isEmpty()) {
+        QVariantMap sessionCfg;
+        if(!m_host.isEmpty()) {
+            const HostInfo hi = QWoSshConf::instance()->find(m_host);
+            if(hi.isValid()) {
+                sessionCfg = hi.configure(hi.type);
+            }
+        }
+        const QString resolved = WoTerminalType::resolve(
+            sessionCfg, QWoSetting::ttyDefault(), QString::fromLatin1(DEFAULT_TERMINAL_TYPE));
+        m_termType = resolved.toLatin1();
+    }
+}
 
+void QWoSshShell::initFromHostInfo(const HostInfo &hi)
+{
+    if(m_termType.isEmpty()) {
+        const QString resolved = WoTerminalType::resolve(
+            hi.configure(hi.type), QWoSetting::ttyDefault(), QString::fromLatin1(DEFAULT_TERMINAL_TYPE));
+        m_termType = resolved.toLatin1();
+    }
 }
 
 QWoSshFtp::QWoSshFtp(QObject *parent)

@@ -474,6 +474,61 @@ int main(int argc, char **argv)
               "CRT XML Serial session parameters + nested group");
     }
 
+    // 8. Terminal type ($TERM) mapping in SecureCRT (.ini & .xml) and WindTerm imports
+    {
+        QTemporaryDir crtTmp;
+        check(crtTmp.isValid(), "CRT termType QTemporaryDir created");
+        check(writeUtf8File(crtTmp.path() + "/Switch-VT100.ini",
+            "S:\"Protocol Name\"=SSH2\r\n"
+            "S:\"Hostname\"=10.1.1.1\r\n"
+            "S:\"Username\"=netadmin\r\n"
+            "D:\"[SSH2] Port\"=00000016\r\n"
+            "S:\"Emulation\"=VT100\r\n"), "write CRT Emulation=VT100 ini");
+        const SecureCRTSessionParser::ParseResult iniRes =
+            SecureCRTSessionParser::parseSessionsDirectory(crtTmp.path());
+        check(iniRes.sessions.size() == 1
+                  && iniRes.sessions[0].configure(SshWithSftp).value("termType").toString() == "vt100",
+              "CRT INI Emulation=VT100 maps to termType=vt100");
+
+        const QByteArray crtXmlTerm(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            "<VanDyke version=\"3.0\">\n"
+            "  <key name=\"Sessions\">\n"
+            "    <key name=\"Legacy-Telnet\">\n"
+            "      <string name=\"Protocol Name\">Telnet</string>\n"
+            "      <string name=\"Hostname\">10.1.1.2</string>\n"
+            "      <string name=\"Emulation\">Dumb</string>\n"
+            "    </key>\n"
+            "    <key name=\"Console-COM9\">\n"
+            "      <string name=\"Protocol Name\">Serial</string>\n"
+            "      <string name=\"Com Port\">COM9</string>\n"
+            "      <string name=\"Emulation\">VT100</string>\n"
+            "    </key>\n"
+            "  </key>\n"
+            "</VanDyke>\n"
+        );
+        const SecureCRTSessionParser::ParseResult xmlRes =
+            SecureCRTSessionParser::parseXmlBytes(crtXmlTerm);
+        check(xmlRes.sessions.size() == 2
+                  && xmlRes.sessions[0].configure(Telnet).value("termType").toString() == "dumb",
+              "CRT XML Emulation=Dumb maps to Telnet termType=dumb");
+        check(!xmlRes.sessions[1].configure(SerialPort).contains("termType"),
+              "CRT Serial session does not store wire $TERM termType");
+
+        const QByteArray wtJson(
+            "[\n"
+            "  {\"session.protocol\":\"SSH\",\"session.target\":\"10.2.2.2\",\"session.label\":\"WT-VT220\",\"terminal.term\":\"VT220\"},\n"
+            "  {\"session.protocol\":\"Telnet\",\"session.target\":\"10.2.2.3\",\"session.label\":\"WT-Default\",\"terminal.term\":\"Default\"}\n"
+            "]\n"
+        );
+        const WindTermSessionParser::ParseResult wtRes = WindTermSessionParser::parseJsonBytes(wtJson);
+        check(wtRes.sessions.size() == 2
+                  && wtRes.sessions[0].configure(SshWithSftp).value("termType").toString() == "vt220",
+              "WindTerm terminal.term=VT220 maps to termType=vt220");
+        check(!wtRes.sessions[1].configure(Telnet).contains("termType"),
+              "WindTerm terminal.term=Default leaves termType unset for default fallback");
+    }
+
     std::printf("test_windterm_import: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

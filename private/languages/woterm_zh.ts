@@ -10655,6 +10655,26 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
         <source>Failed to backup the font file.</source>
         <translation>无法备份字体文件。</translation>
     </message>
+    <message>
+        <location filename="../../woterm/qwosessionttyproperty.cpp" line="176"/>
+        <source>Emulation &amp; Keys</source>
+        <translation>终端仿真与按键</translation>
+    </message>
+    <message>
+        <location filename="../../woterm/qwosessionttyproperty.cpp" line="391"/>
+        <source>Terminal Type ($TERM)</source>
+        <translation>终端类型 ($TERM)</translation>
+    </message>
+    <message>
+        <location filename="../../woterm/qwosessionttyproperty.cpp" line="408"/>
+        <source>Terminal type:</source>
+        <translation>终端类型：</translation>
+    </message>
+    <message>
+        <location filename="../../woterm/qwosessionttyproperty.cpp" line="412"/>
+        <source>Sent as $TERM during SSH, Telnet, RLogin, or Local Shell negotiation (reconnect required for active sessions). Use &apos;xterm-256color&apos; for modern servers/TUI apps, &apos;vt100&apos;/&apos;xterm&apos; for legacy devices, or &apos;dumb&apos; for plain output without ANSI control codes.</source>
+        <translation>在 SSH、Telnet、RLogin 或本地终端协商时作为 $TERM 发送（已连接会话需重连后生效）。现代服务器/TUI 推荐使用 xterm-256color，老旧设备可使用 vt100/xterm，需要纯文本无 ANSI 控制码输出时可使用 dumb。</translation>
+    </message>
 </context>
 <context>
     <name>QWoSessionToolConfigureDialog</name>

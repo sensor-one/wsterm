@@ -4,6 +4,8 @@
 #include "qwoapplication.h"
 #include "qwoquickcommandbar.h"
 #include "qwosetting.h"
+#include "qwosessionttyproperty.h"
+#include "qwossh.h"
 #include "qwosshconf.h"
 #include "qwosshtermwidget.h"
 #include "qwoshower.h"
@@ -409,6 +411,49 @@ int main(int argc, char **argv)
             VERIFY(button->width() < popup->width());
             popup->close();
         }
+    }
+
+    // Terminal type ($TERM) UI roundtrip + SSH shell propagation
+    {
+        QWoSessionTTYProperty dlgRemote(QWoSessionTTYProperty::ETTY_RemoteTarget);
+        QComboBox *termCombo = dlgRemote.findChild<QComboBox*>("termTypeCombo");
+        VERIFY(termCombo != nullptr && !termCombo->isEditable());
+        VERIFY(termCombo->findData("xterm-256color") >= 0 && termCombo->findData("vt100") >= 0 && termCombo->findData("dumb") >= 0);
+
+        QVariantMap custom;
+        custom.insert("termType", "vt100");
+        dlgRemote.setCustom(custom);
+        VERIFY(termCombo->currentData().toString() == "vt100");
+
+        termCombo->setCurrentIndex(termCombo->findData("dumb"));
+        VERIFY(QMetaObject::invokeMethod(&dlgRemote, "onButtonSaveClicked", Qt::DirectConnection));
+        VERIFY(dlgRemote.result().value("termType").toString() == "dumb");
+
+        // Imported non-preset termType is dynamically appended and preserved in pure dropdown mode.
+        custom.insert("termType", "scoansi");
+        dlgRemote.setCustom(custom);
+        VERIFY(termCombo->currentData().toString() == "scoansi");
+        VERIFY(QMetaObject::invokeMethod(&dlgRemote, "onButtonSaveClicked", Qt::DirectConnection));
+        VERIFY(dlgRemote.result().value("termType").toString() == "scoansi");
+
+        // Invalid stored value falls back cleanly to xterm-256color.
+        custom.insert("termType", "bad/term\n");
+        dlgRemote.setCustom(custom);
+        VERIFY(termCombo->currentData().toString() == "xterm-256color");
+        VERIFY(QMetaObject::invokeMethod(&dlgRemote, "onButtonSaveClicked", Qt::DirectConnection));
+        VERIFY(dlgRemote.result().value("termType").toString() == "xterm-256color");
+
+        QWoSessionTTYProperty dlgSerial(QWoSessionTTYProperty::ETTY_SerialPort);
+        VERIFY(dlgSerial.findChild<QComboBox*>("termTypeCombo") == nullptr);
+
+        QWoSshShell *sh = QWoSshFactory::instance()->createShell(false);
+        VERIFY(sh != nullptr);
+        VERIFY(sh->terminalType() == QByteArray("xterm-256color"));
+        sh->setTerminalType("vt220");
+        VERIFY(sh->terminalType() == QByteArray("vt220"));
+        sh->setTerminalType("bad;term");
+        VERIFY(sh->terminalType() == QByteArray("xterm-256color"));
+        delete sh;
     }
 
     puts("test_pane_lifecycle: PASS");

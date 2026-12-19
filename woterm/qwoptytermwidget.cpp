@@ -261,7 +261,9 @@ void QWoPtyTermWidget::reconnect()
     if(QFile::exists(cmdLine)) {
         cmdLine = QDir::toNativeSeparators(cmdLine);
     }
-    m_pty->start(sz.width(), sz.height(), cmdLine);
+    const QVariantMap localCfg = QWoSetting::localShell();
+    const QString termType = WoTerminalType::resolve(localCfg, QWoSetting::ttyDefault(), QString());
+    m_pty->start(sz.width(), sz.height(), cmdLine, termType);
 }
 
 QString QWoPtyTermWidget::shellPath() const

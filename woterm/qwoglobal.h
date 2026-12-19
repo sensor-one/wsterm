@@ -440,6 +440,96 @@ Q_DECLARE_METATYPE(FileInfo)
 Q_DECLARE_METATYPE(TunnelInfo)
 
 #define DEFAULT_HISTORY_LINE_LENGTH  (1000)
+#define DEFAULT_TERMINAL_TYPE        ("xterm-256color")
+
+namespace WoTerminalType {
+
+inline QStringList standardTypes()
+{
+    return QStringList()
+        << QStringLiteral("xterm-256color")
+        << QStringLiteral("xterm")
+        << QStringLiteral("vt100")
+        << QStringLiteral("vt102")
+        << QStringLiteral("vt220")
+        << QStringLiteral("ansi")
+        << QStringLiteral("linux")
+        << QStringLiteral("screen-256color")
+        << QStringLiteral("tmux-256color")
+        << QStringLiteral("dumb");
+}
+
+inline QString sanitize(const QString &raw, const QString &fallback = QStringLiteral("xterm-256color"))
+{
+    if(raw.contains(QLatin1Char('\r')) || raw.contains(QLatin1Char('\n'))) {
+        return fallback;
+    }
+    const QString s = raw.trimmed();
+    if(s.isEmpty() || s.size() > 64) {
+        return fallback;
+    }
+    for(int i = 0; i < s.size(); ++i) {
+        const ushort ch = s.at(i).unicode();
+        const bool ok = (ch >= 'A' && ch <= 'Z')
+            || (ch >= 'a' && ch <= 'z')
+            || (ch >= '0' && ch <= '9')
+            || ch == '-' || ch == '_' || ch == '.' || ch == '+';
+        if(!ok) {
+            return fallback;
+        }
+    }
+    return s;
+}
+
+inline QString mapExternalEmulation(const QString &raw)
+{
+    const QString s = raw.trimmed();
+    if(s.isEmpty()) {
+        return QString();
+    }
+    const QString lower = s.toLower();
+    if(lower == QLatin1String("default") || lower == QLatin1String("auto")) {
+        return QString();
+    }
+    if(lower == QLatin1String("xterm-256color") || lower == QLatin1String("xterm-256")) {
+        return QStringLiteral("xterm-256color");
+    }
+    if(lower == QLatin1String("xterm") || lower == QLatin1String("xterm-color")) {
+        return lower;
+    }
+    if(lower == QLatin1String("vt100") || lower == QLatin1String("vt102")
+       || lower == QLatin1String("vt220") || lower == QLatin1String("ansi")
+       || lower == QLatin1String("linux") || lower == QLatin1String("dumb")
+       || lower == QLatin1String("scoansi") || lower == QLatin1String("wyse50")
+       || lower == QLatin1String("wyse60") || lower == QLatin1String("screen")
+       || lower == QLatin1String("screen-256color") || lower == QLatin1String("tmux")
+       || lower == QLatin1String("tmux-256color")) {
+        return lower;
+    }
+    return sanitize(lower, QString());
+}
+
+inline QString resolve(const QVariantMap &sessionCfg,
+                       const QVariantMap &globalCfg,
+                       const QString &fallback = QStringLiteral("xterm-256color"))
+{
+    const QString perSession = sanitize(sessionCfg.value(QStringLiteral("termType")).toString(), QString());
+    if(!perSession.isEmpty()) {
+        return perSession;
+    }
+    const QString perGlobal = sanitize(globalCfg.value(QStringLiteral("termType")).toString(), QString());
+    if(!perGlobal.isEmpty()) {
+        return perGlobal;
+    }
+    return fallback;
+}
+
+inline bool isDumb(const QString &termType)
+{
+    return termType.trimmed().compare(QLatin1String("dumb"), Qt::CaseInsensitive) == 0;
+}
+
+} // namespace WoTerminalType
 
 
 #define PERFORMANCE_EXECUTE(x) \

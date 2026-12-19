@@ -14,6 +14,7 @@
 #include "qwocommanddispatch.h"
 #include "qwocommandhistory.h"
 #include "qwocredentialvault.h"
+#include "qwoglobal.h"
 #include "qwowebbrowserwidget.h"
 
 static int g_pass = 0;
@@ -773,6 +774,53 @@ int main(int argc, char **argv)
         check(clearTerm.currentCursorLineParts(&before, &after)
                   && before == "after_clear" && after.isEmpty(),
               "cleanAll resets libvterm cursor to top-left so subsequent output starts fresh at row 0");
+    }
+
+    // Terminal type ($TERM) helper: presets, sanitization, external mapping, resolution hierarchy
+    {
+        const QStringList presets = WoTerminalType::standardTypes();
+        check(presets.contains("xterm-256color") && presets.contains("xterm")
+                  && presets.contains("vt100") && presets.contains("vt220")
+                  && presets.contains("ansi") && presets.contains("dumb"),
+              "WoTerminalType::standardTypes includes standard emulation presets");
+
+        check(WoTerminalType::sanitize("  vt100  ") == "vt100",
+              "WoTerminalType::sanitize trims valid TERM names");
+        check(WoTerminalType::sanitize("xterm+256color") == "xterm+256color",
+              "WoTerminalType::sanitize allows alnum, dot, dash, underscore, plus");
+        check(WoTerminalType::sanitize("") == "xterm-256color",
+              "WoTerminalType::sanitize falls back on empty input");
+        check(WoTerminalType::sanitize("xterm;rm -rf /") == "xterm-256color"
+                  && WoTerminalType::sanitize("vt100/bad") == "xterm-256color"
+                  && WoTerminalType::sanitize("dumb\r\n") == "xterm-256color"
+                  && WoTerminalType::sanitize(QString(65, QLatin1Char('a'))) == "xterm-256color",
+              "WoTerminalType::sanitize rejects shell metacharacters, slashes, newlines, and >64 chars");
+
+        check(WoTerminalType::mapExternalEmulation("Xterm") == "xterm"
+                  && WoTerminalType::mapExternalEmulation("VT100") == "vt100"
+                  && WoTerminalType::mapExternalEmulation("VT220") == "vt220"
+                  && WoTerminalType::mapExternalEmulation("ANSI") == "ansi"
+                  && WoTerminalType::mapExternalEmulation("Linux") == "linux"
+                  && WoTerminalType::mapExternalEmulation("Dumb") == "dumb"
+                  && WoTerminalType::mapExternalEmulation("Xterm-256") == "xterm-256color"
+                  && WoTerminalType::mapExternalEmulation("Default").isEmpty()
+                  && WoTerminalType::mapExternalEmulation("bad/term").isEmpty(),
+              "WoTerminalType::mapExternalEmulation normalizes CRT/WindTerm emulation names");
+
+        QVariantMap sessCfg, globCfg;
+        check(WoTerminalType::resolve(sessCfg, globCfg, "xterm") == "xterm",
+              "WoTerminalType::resolve uses protocol fallback when neither session nor global sets termType");
+        globCfg.insert("termType", "vt100");
+        check(WoTerminalType::resolve(sessCfg, globCfg, "xterm") == "vt100",
+              "WoTerminalType::resolve uses global default when session omits termType");
+        sessCfg.insert("termType", "dumb");
+        check(WoTerminalType::resolve(sessCfg, globCfg, "xterm") == "dumb",
+              "WoTerminalType::resolve prefers per-session termType over global default");
+        sessCfg.insert("termType", "invalid/value");
+        check(WoTerminalType::resolve(sessCfg, globCfg, "xterm") == "vt100",
+              "WoTerminalType::resolve ignores invalid per-session value and falls back to global");
+        check(WoTerminalType::isDumb("DUMB") && !WoTerminalType::isDumb("xterm"),
+              "WoTerminalType::isDumb matches case-insensitively");
     }
 
     std::printf("test_audit_fixes: %d passed, %d failed\n", g_pass, g_fail);

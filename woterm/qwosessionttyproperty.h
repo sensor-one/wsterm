@@ -136,6 +136,7 @@ private:
     QPointer<QTabBar> m_tabBar;
     QPointer<QTreeWidget> m_catTree;
     QPointer<QWidget> m_keyboardPage;
+    QPointer<QComboBox> m_comboTermType;
     QPointer<QComboBox> m_comboBackspace;
     QPointer<QComboBox> m_comboDelete;
     QPointer<QLabel> m_lblMappedKeyHint;

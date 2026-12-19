@@ -10,6 +10,7 @@
 *******************************************************************************************/
 
 #include "qwopty.h"
+#include "qwoglobal.h"
 #include "qwosetting.h"
 #include "qwoutils.h"
 
@@ -37,9 +38,9 @@ bool QWoPty::hasRunning()
     return isRunning();
 }
 
-bool QWoPty::start(int cols, int rows, const QString &shellPath)
+bool QWoPty::start(int cols, int rows, const QString &shellPath, const QString &termType)
 {
-    return init(cols, rows, shellPath);
+    return init(cols, rows, shellPath, termType);
 }
 
 void QWoPty::stop()
@@ -61,7 +62,7 @@ public:
         cleanup();
     }
 
-    bool init(int cols, int rows, const QString& _shellPath) {
+    bool init(int cols, int rows, const QString& _shellPath, const QString& termType) {
         m_cols = cols;
         m_rows = rows;
         if(m_pty) {
@@ -99,6 +100,10 @@ public:
         QString workPath = QDir::homePath();
         workPath = QDir::toNativeSeparators(workPath);
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        const QString sanitizedTerm = WoTerminalType::sanitize(termType, QString());
+        if(!sanitizedTerm.isEmpty()) {
+            env.insert(QStringLiteral("TERM"), sanitizedTerm);
+        }
         QStringList lsenv = env.toStringList();
         if(!m_pty->startProcess(shellPath, workPath, lsenv, qint16(cols), qint16(rows))
                 || !m_pty->lastError().isEmpty()) {

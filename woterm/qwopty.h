@@ -25,7 +25,7 @@ public:
     explicit QWoPty(QObject *parent = nullptr);
     virtual ~QWoPty();
     bool hasRunning();
-    bool start(int cols,int rows, const QString& shellPath);
+    bool start(int cols, int rows, const QString& shellPath, const QString& termType = QString());
     void stop();
     virtual void write(const QByteArray& buf) = 0;
     virtual void updateSize(int cols, int rows) = 0;
@@ -40,7 +40,7 @@ private slots:
     // Because the immediate update may have no effect, the update will be delayed for 500 milliseconds
     virtual void onDelayUpdateSizeOnFirstTime() = 0;
 private:
-    virtual bool init(int cols, int rows, const QString& shell) = 0;
+    virtual bool init(int cols, int rows, const QString& shell, const QString& termType) = 0;
     virtual bool cleanup() = 0;
     virtual bool isRunning() = 0;
 };

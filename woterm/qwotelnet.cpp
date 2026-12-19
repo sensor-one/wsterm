@@ -14,6 +14,7 @@
 
 #include "qwoutils.h"
 #include "qwosshconf.h"
+#include "qwosetting.h"
 
 #include <QMutexLocker>
 #include <QDebug>
@@ -348,8 +349,8 @@ private:
         case TELNET_EV_TTYPE:
             /* respond with our terminal type, if requested */
             if (ev->ttype.cmd == TELNET_TTYPE_SEND) {
-                telnet_ttype_is(m_telnet, "xterm");
-                //telnet_ttype_is(m_telnet, "vt102");
+                const QByteArray ttype = m_ti.termType.isEmpty() ? QByteArray("xterm") : m_ti.termType;
+                telnet_ttype_is(m_telnet, ttype.constData());
             }
             break;
             /* respond to particular subnegotiations */
@@ -557,7 +558,9 @@ bool QWoTelnet::init(const QString &host)
     }
     m_listenSocket = int(server);
     m_listenPort = port;
-    QTelnetClient::TargetInfo ti(hi);
+    const QString termType = WoTerminalType::resolve(
+        hi.configure(hi.type), QWoSetting::ttyDefault(), QStringLiteral("xterm"));
+    QTelnetClient::TargetInfo ti(hi, termType);
     m_pty = new QTelnetPtyClient(ti, this);
     if(!m_pty->init(m_listenSocket, m_listenPort)){
         return false;

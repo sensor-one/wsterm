@@ -135,6 +135,23 @@ inline void applyCrtEncoding(HostInfo *hi, const QString &rawEnc)
     hi->updateConfigure(hi->type, cfg);
 }
 
+inline void applyCrtEmulation(HostInfo *hi, const QString &rawEmulation)
+{
+    if(!hi) {
+        return;
+    }
+    if(hi->type != SshWithSftp && hi->type != Telnet && hi->type != RLogin) {
+        return;
+    }
+    const QString mapped = WoTerminalType::mapExternalEmulation(rawEmulation);
+    if(mapped.isEmpty()) {
+        return;
+    }
+    QVariantMap cfg = hi->configure(hi->type);
+    cfg.insert(QStringLiteral("termType"), mapped);
+    hi->updateConfigure(hi->type, cfg);
+}
+
 inline bool isMetadataOrDefaultName(const QString &name)
 {
     return name.compare(QStringLiteral("Default"), Qt::CaseInsensitive) == 0
@@ -317,6 +334,7 @@ inline BuildStatus buildHostInfo(const RawSessionFields &fields,
     }
 
     applyCrtEncoding(&hi, fields.firstString(QStringList() << QStringLiteral("Character Encoding")));
+    applyCrtEmulation(&hi, fields.firstString(QStringList() << QStringLiteral("Emulation")));
 
     if(outHost) {
         *outHost = hi;

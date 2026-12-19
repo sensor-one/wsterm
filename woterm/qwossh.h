@@ -159,6 +159,7 @@ protected:
     virtual bool handleRequest(struct MsgRequest& msg) = 0;
     virtual void* channel() = 0;
     virtual void init() = 0;
+    virtual void initFromHostInfo(const HostInfo &hi) { Q_UNUSED(hi); init(); }
 protected:    
     friend class QSshMultClient;
     friend class QWoSSHConnection;
@@ -181,6 +182,8 @@ public:
     void updateSize(int cols, int rows);
     void sendBreak(int length=10);
     void sendSignal(const QByteArray& sig);
+    void setTerminalType(const QString& termType);
+    QByteArray terminalType() const;
 signals:
     void dataArrived(const QByteArray& buf);
 protected:
@@ -192,6 +195,8 @@ private slots:
     void onInternalDataArrived(const QByteArray& buf);
 protected:
     void init();
+    void initFromHostInfo(const HostInfo &hi) override;
+    QByteArray m_termType;
 private:
     QAtomicInt m_cacheCount;
 };

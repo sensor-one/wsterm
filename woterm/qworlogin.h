@@ -29,12 +29,14 @@ public:
         ushort port;
         QByteArray user;
         QByteArray password;
-        TargetInfo(const HostInfo& hi) {
+        QByteArray termType;
+        TargetInfo(const HostInfo& hi, const QString& resolvedTerm = QStringLiteral("xterm")) {
             name = hi.name.toUtf8();
             host = hi.host.toUtf8();
             port = ushort(hi.port);
             user = hi.user.toUtf8();
             password = hi.password.toUtf8();
+            termType = WoTerminalType::sanitize(resolvedTerm, QStringLiteral("xterm")).toLatin1();
         }
     };
 public:

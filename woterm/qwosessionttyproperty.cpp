@@ -173,7 +173,7 @@ QWoSessionTTYProperty::QWoSessionTTYProperty(ETTYType type, QWidget *parent)
         return it;
     };
     QTreeWidgetItem *itemAppear = addCat(tr("Appearance"), 0);
-    addCat(tr("Mapped Keys"), 1);
+    addCat(tr("Emulation & Keys"), 1);
     addCat(tr("Keytab / Shortcuts"), 2);
     addCat(tr("Advanced"), 3);
     addCat(tr("Background"), 4);
@@ -386,6 +386,37 @@ void QWoSessionTTYProperty::initKeyboardPage()
     QVBoxLayout *pageLayout = new QVBoxLayout(m_keyboardPage);
     pageLayout->setContentsMargins(0, 0, 0, 0);
     pageLayout->setSpacing(12);
+
+    if(m_ttyType != ETTY_SerialPort) {
+        QGroupBox *grpTermType = new QGroupBox(tr("Terminal Type ($TERM)"), m_keyboardPage);
+        QVBoxLayout *ttLayout = new QVBoxLayout(grpTermType);
+        ttLayout->setSpacing(6);
+
+        QFormLayout *ttForm = new QFormLayout();
+        ttForm->setSpacing(10);
+        ttForm->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+
+        m_comboTermType = new QComboBox(grpTermType);
+        m_comboTermType->setObjectName(QStringLiteral("termTypeCombo"));
+        m_comboTermType->setEditable(false);
+        m_comboTermType->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        const QStringList presets = WoTerminalType::standardTypes();
+        for(const QString &t : presets) {
+            m_comboTermType->addItem(t, t);
+        }
+        m_comboTermType->setCurrentIndex(qMax(0, m_comboTermType->findData(QString::fromLatin1(DEFAULT_TERMINAL_TYPE))));
+        ttForm->addRow(tr("Terminal type:"), m_comboTermType);
+        ttLayout->addLayout(ttForm);
+
+        QLabel *lblTermTypeHint = new QLabel(
+            tr("Sent as $TERM during SSH, Telnet, RLogin, or Local Shell negotiation (reconnect required for active sessions). "
+               "Use 'xterm-256color' for modern servers/TUI apps, 'vt100'/'xterm' for legacy devices, or 'dumb' for plain output without ANSI control codes."),
+            grpTermType);
+        lblTermTypeHint->setWordWrap(true);
+        ttLayout->addWidget(lblTermTypeHint);
+
+        pageLayout->addWidget(grpTermType);
+    }
 
     QGroupBox *grpMapped = new QGroupBox(tr("Mapped Keys — Backspace && Delete (SecureCRT-style)"), m_keyboardPage);
     QVBoxLayout *grpLayout = new QVBoxLayout(grpMapped);
@@ -628,6 +659,16 @@ void QWoSessionTTYProperty::setCustom(const QVariantMap &_mdata)
         if(!m_keysModel->load(name)) {
             reloadKeytabsLater(name);
         }
+    }
+    if(m_comboTermType) {
+        const QString termType = WoTerminalType::sanitize(
+            mdata.value("termType").toString(), QString::fromLatin1(DEFAULT_TERMINAL_TYPE));
+        int idx = m_comboTermType->findData(termType);
+        if(idx < 0) {
+            m_comboTermType->addItem(termType, termType);
+            idx = m_comboTermType->count() - 1;
+        }
+        m_comboTermType->setCurrentIndex(idx);
     }
     const QString defaultBs = (m_ttyType == ETTY_LocalShell) ? QStringLiteral("del") : QStringLiteral("bs");
     const QString defaultDel = (m_ttyType == ETTY_LocalShell) ? QStringLiteral("vt220") : QStringLiteral("del");
@@ -1184,6 +1225,12 @@ QVariantMap QWoSessionTTYProperty::save()
     mvar.insert("dragPaste", ui->chkDragCopyPaste->isChecked());
     mvar.insert("dragInput", ui->chkDragToInput->isChecked());
     mvar.insert("selectCopy", ui->chkSelectToCopy->isChecked());
+    if(m_comboTermType) {
+        const QString sel = m_comboTermType->currentData().toString();
+        mvar.insert("termType", WoTerminalType::sanitize(
+            sel.isEmpty() ? m_comboTermType->currentText() : sel,
+            QString::fromLatin1(DEFAULT_TERMINAL_TYPE)));
+    }
     if(m_comboBackspace) {
         mvar.insert("backspaceMode", m_comboBackspace->currentData().toString());
     }
@@ -1277,6 +1324,16 @@ void QWoSessionTTYProperty::initDefault()
         if(!m_keysModel->load(name)) {
             reloadKeytabsLater(name);
         }
+    }
+    if(m_comboTermType) {
+        const QString termType = WoTerminalType::sanitize(
+            mdata.value("termType").toString(), QString::fromLatin1(DEFAULT_TERMINAL_TYPE));
+        int idx = m_comboTermType->findData(termType);
+        if(idx < 0) {
+            m_comboTermType->addItem(termType, termType);
+            idx = m_comboTermType->count() - 1;
+        }
+        m_comboTermType->setCurrentIndex(idx);
     }
     const QString defaultBs = (m_ttyType == ETTY_LocalShell) ? QStringLiteral("del") : QStringLiteral("bs");
     const QString defaultDel = (m_ttyType == ETTY_LocalShell) ? QStringLiteral("vt220") : QStringLiteral("del");

@@ -13,6 +13,7 @@
 
 #include "qwoutils.h"
 #include "qwosshconf.h"
+#include "qwosetting.h"
 
 #include <QMutexLocker>
 #include <QDebug>
@@ -370,8 +371,9 @@ private:
         buf.append(localusername, sizeof(localusername));
         buf.append(m_ti.user);
         buf.append(char(0));
-        char tty[] = "xterm/38400";
-        buf.append(tty, sizeof(tty));
+        const QByteArray ttype = m_ti.termType.isEmpty() ? QByteArray("xterm") : m_ti.termType;
+        const QByteArray tty = ttype + "/38400";
+        buf.append(tty.constData(), tty.size() + 1);
         QWoUtils::xSend(m_fd, buf.data(), buf.length());
     }
 
@@ -620,7 +622,9 @@ bool QWoRLogin::init(const QString &host)
     }
     m_listenSocket = int(server);
     m_listenPort = port;
-    QRLoginClient::TargetInfo ti(hi);
+    const QString termType = WoTerminalType::resolve(
+        hi.configure(hi.type), QWoSetting::ttyDefault(), QStringLiteral("xterm"));
+    QRLoginClient::TargetInfo ti(hi, termType);
     m_pty = new QRLoginPtyClient(ti, this);
     if(!m_pty->init(m_listenSocket, m_listenPort)){
         return false;

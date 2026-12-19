@@ -614,6 +614,22 @@ inline ParseResult parseSessionArray(const QJsonArray &arr)
             HostInfo::updateConfigure(hi.props, hi.type, prop);
         }
 
+        if(hi.type == SshWithSftp || hi.type == Telnet || hi.type == RLogin) {
+            const QString rawTerm = Detail::firstString(obj, QStringList()
+                << QStringLiteral("terminal.term")
+                << QStringLiteral("session.term")
+                << QStringLiteral("ssh.term")
+                << QStringLiteral("term")
+                << QStringLiteral("terminalType")
+                << QStringLiteral("emulation"));
+            const QString mappedTerm = WoTerminalType::mapExternalEmulation(rawTerm);
+            if(!mappedTerm.isEmpty()) {
+                QVariantMap prop = HostInfo::configure(hi.props, hi.type);
+                prop.insert(QStringLiteral("termType"), mappedTerm);
+                HostInfo::updateConfigure(hi.props, hi.type, prop);
+            }
+        }
+
         PendingItem item;
         item.info = hi;
         item.uuid = Detail::firstString(obj, QStringList()
