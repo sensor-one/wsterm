@@ -2,8 +2,6 @@
 import QtQuick.Layouts 1.12
 import QtQuick.Controls 2.5
 import QtQuick.Controls.Material 2.12
-import QtQuick.Controls.Styles 1.4
-import QtQuick.Dialogs 1.2
 import MoAbout 1.0
 
 Popup {
@@ -20,39 +18,8 @@ Popup {
     parent: Overlay.overlay
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent | Popup.CloseOnPressOutside
 
-    onVisibleChanged: {
-        if(visible) {
-            upgradeArea.visible = false
-            about.checkLatestVersion()
-        }
-    }
-    onClosed: {
-        about.stopUpgrade()
-    }
-
     MoAbout {
         id: about
-        onDownloadProgress: {
-            console.log("download progress", bytesReceived, bytesTotal)
-            upgradeBar.from = 0
-            upgradeBar.to = bytesTotal
-            upgradeBar.value = bytesReceived
-        }
-
-        onUpgradeMessageArrived: {
-            upgradeMsg.text = msg
-        }
-
-        onFinished: {
-            console.log("finish.")
-        }
-
-        onInstallArrived: {
-            //var ret = gSystem.installAPK("/storage/emulated/0/myall/woterm.apk");
-            //var ret = gSystem.installAPK("/storage/emulated/0/Download/baidu/searchbox/downloads/woterm-android-armv7-v9.26.4-202303191629.apk");
-            var ret = gSystem.installAPK(path)
-            upgradeMsg.text = "result:"+ret
-        }
     }
 
     background: Rectangle {
@@ -93,47 +60,8 @@ Popup {
                     padding: 5
                     wrapMode: Label.WrapAnywhere
                     verticalAlignment: Label.AlignVCenter
-                    Component.onCompleted: {
-                        text = about.currentVersion
-                    }
+                    text: about.currentVersion
                 }
-            }
-            RowLayout{
-                Layout.fillWidth: true
-                Label {
-                    text: qsTr("Latest version:")
-                }
-                Label{
-                    Layout.fillWidth: true
-                    padding: 5
-                    text: about.latestVersion
-                    wrapMode: Label.WrapAnywhere
-                    verticalAlignment: Label.AlignVCenter
-                }
-            }
-
-            ColumnLayout {
-                id: upgradeArea
-                Layout.fillWidth: true
-                visible: false
-                Label {
-                    Layout.fillWidth: true
-                    id: upgradeMsg
-                    elide: Label.ElideMiddle
-                }
-                ProgressBar {
-                    Layout.fillWidth: true
-                    id: upgradeBar
-                }
-            }
-
-            Label{
-                Layout.fillWidth: true
-                visible: upgradeArea.visible
-                padding: 5
-                wrapMode: Label.WrapAnywhere
-                color: "red"
-                text: qsTr("If the installation process cannot be popped up normally, please open the website through a browser, download and install it manually.")
             }
 
             RowLayout {
@@ -142,12 +70,8 @@ Popup {
                     Layout.fillWidth: true
                 }
                 Button {
-                    text: qsTr("Upgrade version")
-                    enabled: about.latestVersion !== about.currentVersion || quick.debugVersion
-                    onClicked: {
-                        about.upgradeVersion()
-                        upgradeArea.visible = true
-                    }
+                    text: qsTr("GitHub Releases")
+                    onClicked: Qt.openUrlExternally("https://github.com/sensor-one/wsterm/releases")
                 }
                 Button {
                     text: qsTr("Close")

@@ -12,37 +12,27 @@
 <context>
     <name>MoAboutView</name>
     <message>
-        <location filename="../../woterm/qml/MoAboutView.qml" line="69"/>
+        <location filename="../../woterm/qml/MoAboutView.qml" line="36"/>
         <source>About...</source>
         <translation>关于...</translation>
     </message>
     <message>
-        <location filename="../../woterm/qml/MoAboutView.qml" line="83"/>
+        <location filename="../../woterm/qml/MoAboutView.qml" line="50"/>
         <source>Thank you for your use!</source>
         <translation>感谢你的使用！</translation>
     </message>
     <message>
-        <location filename="../../woterm/qml/MoAboutView.qml" line="89"/>
+        <location filename="../../woterm/qml/MoAboutView.qml" line="56"/>
         <source>Current version:</source>
         <translation>当前版本：</translation>
     </message>
     <message>
-        <location filename="../../woterm/qml/MoAboutView.qml" line="104"/>
-        <source>Latest version:</source>
-        <translation>最新版本：</translation>
+        <location filename="../../woterm/qml/MoAboutView.qml" line="73"/>
+        <source>GitHub Releases</source>
+        <translation>GitHub 发布页</translation>
     </message>
     <message>
-        <location filename="../../woterm/qml/MoAboutView.qml" line="136"/>
-        <source>If the installation process cannot be popped up normally, please open the website through a browser, download and install it manually.</source>
-        <translation>如果无法正常弹出安装过程，请通过浏览器打开网站，手动下载并安装。</translation>
-    </message>
-    <message>
-        <location filename="../../woterm/qml/MoAboutView.qml" line="145"/>
-        <source>Upgrade version</source>
-        <translation>升级版本</translation>
-    </message>
-    <message>
-        <location filename="../../woterm/qml/MoAboutView.qml" line="153"/>
+        <location filename="../../woterm/qml/MoAboutView.qml" line="77"/>
         <source>Close</source>
         <translation>关闭</translation>
     </message>
@@ -1673,39 +1663,6 @@
         <location filename="../../kxterm/qkxtermitem.cpp" line="969"/>
         <source>There are no conditions for executing commands in the current state.</source>
         <translation>在当前状态下不存在执行命令的条件。</translation>
-    </message>
-</context>
-<context>
-    <name>QMoAboutAssist</name>
-    <message>
-        <location filename="../../woterm/qmoaboutassist.cpp" line="128"/>
-        <source>ready to download file:</source>
-        <translation>准备下载文件：</translation>
-    </message>
-    <message>
-        <location filename="../../woterm/qmoaboutassist.cpp" line="145"/>
-        <source>No suitable upgrade version found.</source>
-        <translation>没有找到合适的升级版本。</translation>
-    </message>
-    <message>
-        <location filename="../../woterm/qmoaboutassist.cpp" line="155"/>
-        <source>Ready to install...</source>
-        <translation>准备安装...</translation>
-    </message>
-    <message>
-        <location filename="../../woterm/qmoaboutassist.cpp" line="158"/>
-        <source>Failed to upgrade version, try it again later.</source>
-        <translation>版本升级失败，请稍后重试。</translation>
-    </message>
-    <message>
-        <location filename="../../woterm/qmoaboutassist.cpp" line="171"/>
-        <source>try to find target filename.</source>
-        <translation>正在查找目标文件。</translation>
-    </message>
-    <message>
-        <location filename="../../woterm/qmoaboutassist.cpp" line="186"/>
-        <source>download filename: %1</source>
-        <translation>下载文件：%1</translation>
     </message>
 </context>
 <context>
