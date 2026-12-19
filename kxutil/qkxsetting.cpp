@@ -13,6 +13,9 @@
 
 #include <QSettings>
 #include <QDir>
+#include <QLockFile>
+#include <QTemporaryDir>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QTranslator>
 #include <QTcpServer>
@@ -240,150 +243,192 @@ QString QKxSetting::logFilePath()
     return specialFilePath("log");
 }
 
-static bool copyLegacyDirectoryContents(const QString &srcRoot, const QString &dstRoot, int depth, int &copiedFiles)
+namespace {
+const QString migrationMarker = QStringLiteral(".migrated_from_legacy");
+const QStringList profileFiles = {QStringLiteral("server.db"), QStringLiteral("fosterm.cfg"),
+                                  QStringLiteral("fostermd.cfg")};
+
+bool hasProfile(const QDir &dir)
 {
-    QDir srcDir(srcRoot);
-    if(!srcDir.exists()) {
+    for(const QString &name : profileFiles) {
+        if(dir.exists(name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool copyLegacyDirectoryContents(const QDir &src, const QDir &dst, bool topLevel)
+{
+    if(!src.isReadable() || !QDir().mkpath(dst.absolutePath())) {
         return false;
     }
-    if(!QDir().mkpath(dstRoot)) {
-        return false;
-    }
-    const QFileInfoList entries = srcDir.entryInfoList(
-        QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot,
-        QDir::DirsFirst | QDir::Name);
+    const auto entries = src.entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot);
     for(const QFileInfo &fi : entries) {
+        const QString name = fi.fileName();
         if(fi.isSymLink()) {
             continue;
         }
-        const QString name = fi.fileName();
-        if(depth == 0) {
+        if(topLevel) {
             const QString lower = name.toLower();
             if(lower == QLatin1String("trace.log")
                || lower == QLatin1String("tunnel.log")
                || lower == QLatin1String("sftpcache")
                || lower == QLatin1String("sftpview")
                || lower == QLatin1String("webview2")
-               || lower == QLatin1String(".migrated_from_legacy")) {
+               || lower == migrationMarker) {
                 continue;
             }
         }
-        const QString srcPath = fi.absoluteFilePath();
-        const QString dstPath = QDir::cleanPath(dstRoot + QLatin1Char('/') + name);
+        const QString target = dst.filePath(name);
         if(fi.isDir()) {
-            copyLegacyDirectoryContents(srcPath, dstPath, depth + 1, copiedFiles);
-        }else if(fi.isFile()) {
-            if(!QFile::exists(dstPath)) {
-                if(QFile::copy(srcPath, dstPath)) {
-#ifdef Q_OS_UNIX
-                    if(name.endsWith(QLatin1String(".cfg"), Qt::CaseInsensitive)
-                       || name.endsWith(QLatin1String(".db"), Qt::CaseInsensitive)) {
-                        QFile::setPermissions(dstPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-                    }
-#endif
-                    ++copiedFiles;
-                }
+            if(!copyLegacyDirectoryContents(QDir(fi.absoluteFilePath()), QDir(target), false)) {
+                return false;
             }
+        }else if(fi.isFile()) {
+            if(!QFile::copy(fi.absoluteFilePath(), target) || QFileInfo(target).size() != fi.size()) {
+                qWarning() << "Failed to migrate" << fi.absoluteFilePath();
+                return false;
+            }
+#ifdef Q_OS_UNIX
+            if((name.endsWith(QLatin1String(".cfg"), Qt::CaseInsensitive)
+                || name.endsWith(QLatin1String(".db"), Qt::CaseInsensitive))
+                && !QFile::setPermissions(target, QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
+                return false;
+            }
+#endif
         }
     }
     return true;
 }
 
+enum class Migration { NotNeeded, Completed, Failed };
+
+Migration migrateProfile(const QDir &src, const QDir &dst)
+{
+    if(src == dst || !src.exists() || hasProfile(dst) || dst.exists(migrationMarker)) {
+        return Migration::NotNeeded;
+    }
+    if(!src.isReadable()) {
+        return Migration::Failed;
+    }
+    if(!hasProfile(src)) {
+        return Migration::NotNeeded;
+    }
+    const QString target = dst.absolutePath();
+    // Staging within the source tree would recursively copy the staging directory itself.
+    const QString relative = src.relativeFilePath(target);
+    if(QDir::isRelativePath(relative) && !relative.startsWith(QLatin1String("../"))) {
+        return Migration::Failed;
+    }
+    if(!QDir().mkpath(QFileInfo(target).absolutePath())) {
+        return Migration::Failed;
+    }
+    // Keep the lock and staging directory beside the target so publication is a single rename.
+    QLockFile lock(target + QStringLiteral(".migration.lock"));
+    lock.setStaleLockTime(0); // A large migration may legitimately take more than 30 seconds.
+    if(!lock.tryLock(10000)) {
+        return Migration::Failed;
+    }
+    if(hasProfile(dst) || dst.exists(migrationMarker)) {
+        return Migration::NotNeeded;
+    }
+    const auto entries = QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot;
+    if(QFileInfo(target).isSymLink() || (dst.exists() && !dst.isEmpty(entries))) {
+        qWarning() << "Refusing to replace an existing data directory" << target;
+        return Migration::Failed;
+    }
+    QTemporaryDir stage(target + QStringLiteral(".migrate-XXXXXX"));
+    if(!stage.isValid() || !copyLegacyDirectoryContents(src, QDir(stage.path()), true)) {
+        return Migration::Failed;
+    }
+    // A missing, linked or unreadable profile file must not yield an incomplete profile.
+    for(const QString &name : profileFiles) {
+        if(src.exists(name) && !QFileInfo(stage.filePath(name)).isFile()) {
+            return Migration::Failed;
+        }
+    }
+    QSaveFile marker(stage.filePath(migrationMarker));
+    const QByteArray record = src.absolutePath().toUtf8() + '\n'
+        + QDateTime::currentDateTimeUtc().toString(Qt::ISODate).toUtf8() + '\n';
+    if(!marker.open(QIODevice::WriteOnly) || marker.write(record) != record.size() || !marker.commit()) {
+        return Migration::Failed;
+    }
+    // rmdir only accepts an empty directory. Never replace unrelated files in an existing target.
+    QDir parent;
+    if((dst.exists() && !parent.rmdir(target)) || !parent.rename(stage.path(), target)) {
+        return Migration::Failed;
+    }
+    stage.setAutoRemove(false);
+    return Migration::Completed;
+}
+}
+
 bool QKxSetting::migrateLegacyDataDir(const QString &legacyDir, const QString &targetDir)
 {
-    const QString srcClean = QDir::cleanPath(legacyDir);
-    const QString dstClean = QDir::cleanPath(targetDir);
-    if(srcClean.isEmpty() || dstClean.isEmpty() || QDir(srcClean) == QDir(dstClean)) {
-        return false;
+    return !legacyDir.isEmpty() && !targetDir.isEmpty()
+        && migrateProfile(QDir(legacyDir), QDir(targetDir)) == Migration::Completed;
+}
+
+static QString prepareDataPath()
+{
+    const QByteArray overridePath = qgetenv(APPLICATION_DATA_PATH);
+    if(!overridePath.isEmpty()) {
+        const QString path = QDir::cleanPath(QString::fromUtf8(overridePath));
+        return QDir().mkpath(path) ? path : QString();
     }
-    QDir src(srcClean);
-    if(!src.exists()) {
-        return false;
+#if defined(Q_OS_WIN) || defined(Q_OS_MAC)
+    QString base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+#else
+    QString base = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+#endif
+    if(base.isEmpty()) {
+        base = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
     }
-    // Only migrate when the legacy FOSTerm directory actually contains user data.
-    if(!src.exists(QStringLiteral("server.db"))
-       && !src.exists(QStringLiteral("fosterm.cfg"))
-       && !src.exists(QStringLiteral("fostermd.cfg"))) {
-        return false;
+    if(base.isEmpty()) {
+        return QString();
     }
-    QDir dst(dstClean);
-    // Never overwrite an already-initialized or previously migrated target directory.
-    if(dst.exists(QStringLiteral("server.db"))
-       || dst.exists(QStringLiteral("fosterm.cfg"))
-       || dst.exists(QStringLiteral("fostermd.cfg"))
-       || dst.exists(QStringLiteral(".migrated_from_legacy"))) {
-        return false;
+    const bool mobilePreview = QCoreApplication::applicationName() == QLatin1String("FOSTermMobile");
+    QString dirName = mobilePreview ? QStringLiteral("FOSTermMobile") : QStringLiteral("FOSTerm");
+    QString legacyApp = mobilePreview ? QStringLiteral("moterm") : QStringLiteral("woterm");
+    QString legacyFolder = QStringLiteral("fosterm");
+#ifdef QT_DEBUG
+    dirName += QLatin1Char('d');
+    if(!mobilePreview) {
+        legacyApp += QLatin1Char('d');
     }
-    int copiedFiles = 0;
-    if(!copyLegacyDirectoryContents(srcClean, dstClean, 0, copiedFiles)) {
-        return false;
+    legacyFolder += QLatin1Char('d');
+#endif
+    const QString target = QDir(base).filePath(dirName);
+    QStringList roots{base};
+#ifdef Q_OS_MAC
+    const QString config = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    if(!config.isEmpty() && config != base) {
+        roots << config;
     }
-    if(copiedFiles > 0) {
-        QFile marker(QDir::cleanPath(dstClean + QStringLiteral("/.migrated_from_legacy")));
-        if(marker.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
-            marker.write(srcClean.toUtf8());
-            marker.write("\n");
-            marker.write(QDateTime::currentDateTimeUtc().toString(Qt::ISODate).toUtf8());
-            marker.write("\n");
-            marker.close();
+#endif
+    for(const QString &root : roots) {
+        const QString legacy = QDir(root).filePath(QStringLiteral("aoyiduo/%1/%2").arg(legacyApp, legacyFolder));
+        const Migration result = migrateProfile(QDir(legacy), QDir(target));
+        if(result == Migration::Failed) {
+            qCritical() << "Cannot migrate profile from" << legacy << "to" << target;
+            return QString();
         }
-        return true;
+        if(result == Migration::Completed) {
+            qInfo() << "FOSTerm migrated legacy user data from" << legacy << "to" << target;
+            break;
+        }
     }
-    return false;
+    if(!QDir().mkpath(target)) {
+        return QString();
+    }
+    qputenv(APPLICATION_DATA_PATH, target.toUtf8());
+    return target;
 }
 
 QString QKxSetting::applicationDataPath()
 {
-    static QString userDataPath;
-
-    if(userDataPath.isEmpty()){
-        QByteArray wap = qgetenv(APPLICATION_DATA_PATH);
-        if(wap.isEmpty()){
-#if defined(Q_OS_WIN) || defined(Q_OS_MAC)
-            QString base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
-#else
-            QString base = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-#endif
-            if(base.isEmpty()) {
-                base = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
-            }
-            if(!base.isEmpty()) {
-#ifdef QT_DEBUG
-                const QString dirName = QStringLiteral("FOSTermd");
-                const QString legacyRel = QStringLiteral("aoyiduo/wotermd/fostermd");
-#else
-                const QString dirName = QStringLiteral("FOSTerm");
-                const QString legacyRel = QStringLiteral("aoyiduo/woterm/fosterm");
-#endif
-                userDataPath = QDir::cleanPath(base + QLatin1Char('/') + dirName);
-                QStringList legacyCandidates;
-                legacyCandidates << QDir::cleanPath(base + QLatin1Char('/') + legacyRel);
-#ifdef Q_OS_MAC
-                const QString cfgBase = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-                if(!cfgBase.isEmpty()) {
-                    legacyCandidates << QDir::cleanPath(cfgBase + QLatin1Char('/') + legacyRel);
-                }
-#endif
-                for(const QString &legacyPath : legacyCandidates) {
-                    if(migrateLegacyDataDir(legacyPath, userDataPath)) {
-                        qInfo() << "FOSTerm migrated legacy user data from" << legacyPath << "to" << userDataPath;
-                        break;
-                    }
-                }
-            }
-        }else{
-            userDataPath = QDir::cleanPath(QString::fromUtf8(wap));
-        }
-        QFileInfo fi(userDataPath);
-        if(!fi.exists() || !fi.isDir()) {
-            QDir dir;
-            dir.rmpath(userDataPath);
-            dir.mkpath(userDataPath);
-        }
-        qputenv(APPLICATION_DATA_PATH, userDataPath.toUtf8());
-
-        qDebug() << "userDataPath:" << userDataPath;
-    }
+    static const QString userDataPath = prepareDataPath();
     return userDataPath;
 }
 

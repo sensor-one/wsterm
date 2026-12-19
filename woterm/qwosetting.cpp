@@ -14,6 +14,8 @@
 #include "qkxmessagebox.h"
 
 #include <QSettings>
+#include <QMessageBox>
+#include <cstdlib>
 #include <QApplication>
 #include <QDir>
 #include <QStandardPaths>
@@ -31,6 +33,22 @@ QWoSetting::QWoSetting(QObject *parent)
     : QKxSetting(parent)
 {
 
+}
+
+void QWoSetting::requireDataDirectory()
+{
+    // Run before any settings, logging or database initialization, including the tunnel daemon.
+    if(applicationDataPath().isEmpty()) {
+        // The configured translator cannot be loaded until the profile is ready.
+        const QString message = QLocale::system().language() == QLocale::Chinese
+            ? QStringLiteral("无法创建或迁移数据目录，原始数据已保留。请关闭其他 FOSTerm 实例，"
+                             "检查目录权限、已有文件和磁盘剩余空间，再重新启动以重试。")
+            : QStringLiteral("Could not prepare or migrate your data directory. Your original data was preserved. "
+                             "Close other FOSTerm instances, check directory permissions, existing files and free "
+                             "disk space, then restart to retry.");
+        QMessageBox::critical(nullptr, QStringLiteral("FOSTerm"), message);
+        std::exit(EXIT_FAILURE);
+    }
 }
 
 QString QWoSetting::ftpTaskPath()

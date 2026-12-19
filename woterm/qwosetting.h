@@ -24,6 +24,7 @@ class QWoSetting : public QKxSetting
     Q_OBJECT
 public:
     explicit QWoSetting(QObject *parent = nullptr);
+    static void requireDataDirectory();
     static QString ftpTaskPath();
     static QString identityFilePath();
     static QString historyFilePath();

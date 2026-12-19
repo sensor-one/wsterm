@@ -48,6 +48,7 @@
 QWoApplication::QWoApplication(int &argc, char **argv)
     : QApplication(argc, argv)
 {
+    QWoSetting::requireDataDirectory();
     QKxVer::installQSettingCipher();
     setWindowIcon(QWoSetting::appWindowIcon());
     QString path = applicationDirPath();

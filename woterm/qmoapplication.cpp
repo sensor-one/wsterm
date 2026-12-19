@@ -42,6 +42,7 @@
 QMoApplication::QMoApplication(int &argc, char **argv)
     : QApplication(argc, argv)
 {
+    QWoSetting::requireDataDirectory();
     setWindowIcon(QIcon(":/woterm/resource/images/woterm.png"));
     m_timeStart = QDateTime::currentSecsSinceEpoch();
 

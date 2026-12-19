@@ -2,6 +2,12 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <cstdio>
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 #include "qkxsetting.h"
 #include "qwocredentialstore.h"
@@ -78,6 +84,27 @@ int main(int argc, char **argv)
         CHECK(QDir().mkpath(legacyEmpty));
         CHECK(!QKxSetting::migrateLegacyDataDir(legacyEmpty, targetFresh));
 
+        // A lone session database is a valid legacy profile.
+        const QString dbOnly = migRoot + "/db_only";
+        const QString dbTarget = migRoot + "/db_target";
+        CHECK(writeFile(dbOnly + "/server.db", "ONLY_DB"));
+        CHECK(QDir().mkpath(dbTarget));
+        CHECK(QKxSetting::migrateLegacyDataDir(dbOnly, dbTarget));
+        CHECK(readFile(dbTarget + "/server.db") == "ONLY_DB");
+
+        const QString occupied = migRoot + "/occupied";
+        CHECK(writeFile(occupied + "/custom.txt", "keep"));
+        CHECK(!QKxSetting::migrateLegacyDataDir(dbOnly, occupied));
+        CHECK(readFile(occupied + "/custom.txt") == "keep");
+        CHECK(!QFile::exists(occupied + "/server.db"));
+        CHECK(!QKxSetting::migrateLegacyDataDir(dbOnly, dbOnly + "/nested"));
+        CHECK(!QFile::exists(dbOnly + "/nested"));
+
+        const QString marked = migRoot + "/marked";
+        CHECK(writeFile(marked + "/.migrated_from_legacy", "done"));
+        CHECK(!QKxSetting::migrateLegacyDataDir(dbOnly, marked));
+        CHECK(!QFile::exists(marked + "/server.db"));
+
         CHECK(writeFile(legacyValid + "/fosterm.cfg", "theme=dige-black\n"));
         CHECK(writeFile(legacyValid + "/server.db", "SQLITE_DEMO_DATA"));
         CHECK(writeFile(legacyValid + "/command_history.json", "[\"ls -la\"]"));
@@ -86,6 +113,23 @@ int main(int argc, char **argv)
         CHECK(writeFile(legacyValid + "/sftpCache/tmp.bin", "cache"));
         CHECK(writeFile(legacyValid + "/webview2/cache.dat", "wv2"));
 
+#ifdef Q_OS_WIN
+        // Refuse to publish even a partial profile if a nested file or the DB is locked.
+        for(const QString &name : {QStringLiteral("keytab/custom.keytab"), QStringLiteral("server.db")}) {
+            const QString path = QDir::toNativeSeparators(legacyValid + "/" + name);
+            HANDLE locked = CreateFileW(reinterpret_cast<LPCWSTR>(path.utf16()), GENERIC_READ, 0,
+                                        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            CHECK(locked != INVALID_HANDLE_VALUE);
+            const bool migrated = QKxSetting::migrateLegacyDataDir(legacyValid, targetFresh);
+            CloseHandle(locked);
+            CHECK(!migrated);
+            CHECK(!QFile::exists(targetFresh));
+            CHECK(!QFile::exists(targetFresh + ".migration.lock"));
+            CHECK(QDir(migRoot).entryList({"FOSTerm.migrate-*"}, QDir::Dirs | QDir::Hidden).isEmpty());
+            CHECK(readFile(legacyValid + "/server.db") == "SQLITE_DEMO_DATA");
+        }
+#endif
+        // A fresh attempt after the locks have been released must succeed.
         CHECK(QKxSetting::migrateLegacyDataDir(legacyValid, targetFresh));
         CHECK(readFile(targetFresh + "/fosterm.cfg") == "theme=dige-black\n");
         CHECK(readFile(targetFresh + "/server.db") == "SQLITE_DEMO_DATA");
