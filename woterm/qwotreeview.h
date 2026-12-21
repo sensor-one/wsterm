@@ -14,6 +14,8 @@
 
 #include "qwoglobal.h"
 
+#include <QPoint>
+#include <QString>
 #include <QTreeView>
 
 class QWoTreeView : public QTreeView
@@ -21,9 +23,11 @@ class QWoTreeView : public QTreeView
     Q_OBJECT
 public:
     explicit QWoTreeView(QWidget *parent=nullptr);
+    void setGroupDragReorderEnabled(bool on);
 signals:
     void itemChanged(const QModelIndex& idx);
     void returnKeyPressed();
+    void groupOrderChangeRequested(const QString& sourceGroup, const QString& targetGroup, bool insertAfter);
 private:
     virtual void drawRow(QPainter *painter,
                          const QStyleOptionViewItem &options,
@@ -34,8 +38,18 @@ private:
 protected:
     virtual void keyPressEvent(QKeyEvent *e);
     virtual void mousePressEvent(QMouseEvent *e);
+    virtual void mouseMoveEvent(QMouseEvent *e);
     virtual void mouseReleaseEvent(QMouseEvent *e);
+    virtual void paintEvent(QPaintEvent *e);
     virtual void currentChanged(const QModelIndex &current, const QModelIndex &previous);
+private:
+    bool m_groupDragEnabled = false;
+    bool m_draggingGroup = false;
+    QPoint m_dragStartPos;
+    QString m_dragGroupName;
+    QString m_dropTargetGroup;
+    bool m_dropInsertAfter = false;
+    int m_dropIndicatorY = -1;
 };
 
 #endif // QWoTreeView_H

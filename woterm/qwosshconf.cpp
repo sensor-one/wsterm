@@ -1016,6 +1016,109 @@ bool QWoSshConf::updateGroup(const QString &name, int order)
     return false;
 }
 
+bool QWoSshConf::reorderGroups(const QStringList &orderedNames)
+{
+    if(orderedNames.isEmpty()) {
+        return false;
+    }
+    QStringList finalOrder;
+    for(const QString &name : orderedNames) {
+        if(!name.isEmpty() && !finalOrder.contains(name)) {
+            finalOrder.append(name);
+        }
+    }
+    for(const GroupInfo &gi : m_groups) {
+        if(!gi.name.isEmpty() && !finalOrder.contains(gi.name)) {
+            finalOrder.append(gi.name);
+        }
+    }
+    try {
+        SQLite::Database db(m_dbFile.toUtf8(), SQLite::OPEN_READWRITE | SQLite::OPEN_CREATE);
+        if(!db.tableExists("groups")) {
+            if(!createGroupsTable(db)) {
+                return false;
+            }
+        }
+        SQLite::Transaction txn(db);
+        SQLite::Statement update(db, "UPDATE groups SET orderNum=@orderNum WHERE name=@name");
+        SQLite::Statement insert(db, "INSERT INTO groups (name,orderNum,ct) VALUES (@name,@orderNum,@ct)");
+        const std::string nowStr = QDateTime::currentDateTime().toString("yyyy/dd/MM hh:mm:ss").toStdString();
+        for(int i = 0; i < finalOrder.size(); ++i) {
+            const std::string gName = finalOrder.at(i).toStdString();
+            update.reset();
+            update.bind("@name", gName);
+            update.bind("@orderNum", i);
+            if(update.exec() == 0) {
+                insert.reset();
+                insert.bind("@name", gName);
+                insert.bind("@orderNum", i);
+                insert.bind("@ct", nowStr);
+                insert.exec();
+            }
+        }
+        txn.commit();
+        m_groups.clear();
+        for(int i = 0; i < finalOrder.size(); ++i) {
+            GroupInfo gi;
+            gi.name = finalOrder.at(i);
+            gi.order = i;
+            m_groups.append(gi);
+        }
+        resetLater();
+        return true;
+    } catch(std::exception &e) {
+        qDebug() << "QWoSshConf::reorderGroups" << e.what();
+    }
+    return false;
+}
+
+bool QWoSshConf::moveGroupRelative(const QString &sourceGroup, const QString &targetGroup, bool insertAfter)
+{
+    if(sourceGroup.isEmpty() || targetGroup.isEmpty() || sourceGroup == targetGroup) {
+        return false;
+    }
+    QStringList names = groupNameList();
+    const int srcIdx = names.indexOf(sourceGroup);
+    if(srcIdx < 0 || !names.contains(targetGroup)) {
+        return false;
+    }
+    names.removeAt(srcIdx);
+    int dstIdx = names.indexOf(targetGroup);
+    if(dstIdx < 0) {
+        return false;
+    }
+    if(insertAfter) {
+        dstIdx += 1;
+    }
+    names.insert(dstIdx, sourceGroup);
+    return reorderGroups(names);
+}
+
+bool QWoSshConf::moveGroupStep(const QString &groupName, int delta)
+{
+    if(groupName.isEmpty() || delta == 0) {
+        return false;
+    }
+    QStringList names = groupNameList();
+    const int idx = names.indexOf(groupName);
+    if(idx < 0 || names.size() < 2) {
+        return false;
+    }
+    int targetIdx = idx;
+    if(delta <= -1000000) {
+        targetIdx = 0;
+    }else if(delta >= 1000000) {
+        targetIdx = names.size() - 1;
+    }else{
+        targetIdx = qBound(0, idx + delta, names.size() - 1);
+    }
+    if(targetIdx == idx) {
+        return false;
+    }
+    names.move(idx, targetIdx);
+    return reorderGroups(names);
+}
+
 bool QWoSshConf::removeGroup(const QString &name)
 {
     if(_removeGroup(name)) {

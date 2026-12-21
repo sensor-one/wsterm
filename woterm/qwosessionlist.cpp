@@ -205,6 +205,13 @@ void QWoSessionList::buildUi()
             m_model = m_treeModel;
         }
         m_tree->setModel(m_proxyModel);
+        m_tree->setGroupDragReorderEnabled(true);
+        QObject::connect(m_tree, &QWoTreeView::groupOrderChangeRequested, this,
+                         [this](const QString &src, const QString &dst, bool after) {
+            if(QWoSshConf::instance()->moveGroupRelative(src, dst, after)) {
+                m_treeModel->refreshList();
+            }
+        });
 
         QObject::connect(m_input, SIGNAL(returnPressed()), this, SLOT(onEditReturnPressed()));
         QObject::connect(m_input, SIGNAL(textChanged(QString)), this, SLOT(onEditTextChanged(QString)));
@@ -1105,8 +1112,40 @@ bool QWoSessionList::handleListViewContextMenu(QContextMenuEvent *ev)
         QModelIndex idx = idxs.at(0);
         QVariant groupVar = idx.data(ROLE_GROUP);
         if(groupVar.isValid()) {
+            const GroupInfo gi = groupVar.value<GroupInfo>();
+            const QString gName = gi.name;
+            const QStringList allGroups = QWoSshConf::instance()->groupNameList();
+            const int gIdx = allGroups.indexOf(gName);
+            const bool canMoveUp = (gIdx > 0);
+            const bool canMoveDown = (gIdx >= 0 && gIdx + 1 < allGroups.size());
+
             menu.addAction(QIcon("../private/skins/black/add2.png"), tr("New Session in Group"), this, SLOT(onListViewItemAdd()));
             menu.addAction(QIcon("../private/skins/black/mkdir.png"), tr("New Group"), this, SLOT(onListViewItemAddGroup()));
+            menu.addSeparator();
+            QAction *actUp = menu.addAction(tr("Move Group Up"), this, [this, gName]() {
+                if(QWoSshConf::instance()->moveGroupStep(gName, -1)) {
+                    m_treeModel->refreshList();
+                }
+            });
+            actUp->setEnabled(canMoveUp);
+            QAction *actDown = menu.addAction(tr("Move Group Down"), this, [this, gName]() {
+                if(QWoSshConf::instance()->moveGroupStep(gName, 1)) {
+                    m_treeModel->refreshList();
+                }
+            });
+            actDown->setEnabled(canMoveDown);
+            QAction *actTop = menu.addAction(tr("Move Group to Top"), this, [this, gName]() {
+                if(QWoSshConf::instance()->moveGroupStep(gName, -1000000)) {
+                    m_treeModel->refreshList();
+                }
+            });
+            actTop->setEnabled(canMoveUp);
+            QAction *actBottom = menu.addAction(tr("Move Group to Bottom"), this, [this, gName]() {
+                if(QWoSshConf::instance()->moveGroupStep(gName, 1000000)) {
+                    m_treeModel->refreshList();
+                }
+            });
+            actBottom->setEnabled(canMoveDown);
             menu.addSeparator();
             menu.addAction(QIcon("../private/skins/black/edit.png"), tr("Rename / Edit Group"), this, SLOT(onListViewItemModify()));
             menu.addAction(QIcon("../private/skins/black/delete.png"), tr("Delete Group"), this, SLOT(onListViewItemDelete()));

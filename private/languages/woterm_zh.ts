@@ -8861,6 +8861,22 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
         <translation>重命名 / 编辑分组</translation>
     </message>
     <message>
+        <source>Move Group Up</source>
+        <translation>上移分组</translation>
+    </message>
+    <message>
+        <source>Move Group Down</source>
+        <translation>下移分组</translation>
+    </message>
+    <message>
+        <source>Move Group to Top</source>
+        <translation>置顶分组</translation>
+    </message>
+    <message>
+        <source>Move Group to Bottom</source>
+        <translation>移至底部</translation>
+    </message>
+    <message>
         <location filename="../../woterm/qwosessionlist.cpp" line="1101"/>
         <source>Delete Group</source>
         <translation>删除分组</translation>
@@ -9413,6 +9429,22 @@ Note: Quick commands are stored in plain settings; avoid saving sensitive passwo
         <location filename="../../woterm/qwosessionmanagertab.cpp" line="1307"/>
         <source>Rename / Edit Group</source>
         <translation>重命名 / 编辑分组</translation>
+    </message>
+    <message>
+        <source>Move Group Up</source>
+        <translation>上移分组</translation>
+    </message>
+    <message>
+        <source>Move Group Down</source>
+        <translation>下移分组</translation>
+    </message>
+    <message>
+        <source>Move Group to Top</source>
+        <translation>置顶分组</translation>
+    </message>
+    <message>
+        <source>Move Group to Bottom</source>
+        <translation>移至底部</translation>
     </message>
     <message>
         <location filename="../../woterm/qwosessionmanagertab.cpp" line="1308"/>

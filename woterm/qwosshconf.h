@@ -36,6 +36,9 @@ public:
 
     bool renameGroup(const QString& nameNew, const QString& nameOld);
     bool updateGroup(const QString& name, int order = 0);
+    bool reorderGroups(const QStringList& orderedNames);
+    bool moveGroupRelative(const QString& sourceGroup, const QString& targetGroup, bool insertAfter);
+    bool moveGroupStep(const QString& groupName, int delta);
     bool removeGroup(const QString& name);
 
 

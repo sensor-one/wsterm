@@ -258,10 +258,23 @@ void QWoSessionManagerTab::buildUi()
         m_tree->setIconSize(QSize(16, 16));
         m_tree->setUniformRowHeights(true);
         m_tree->header()->setStretchLastSection(true);
+        m_tree->header()->setSectionResizeMode(QHeaderView::Interactive);
         m_tree->setAlternatingRowColors(false);
+        m_tree->setGroupDragReorderEnabled(true);
         m_tree->installEventFilter(this);
-        resizeTreeColumns();
+        resizeTreeColumns(true);
 
+        QObject::connect(m_tree->header(), &QHeaderView::sectionResized, this, [this](int, int, int) {
+            if(!m_resizingTreeColumns) {
+                m_userResizedTreeColumns = true;
+            }
+        });
+        QObject::connect(m_tree, &QWoTreeView::groupOrderChangeRequested, this,
+                         [this](const QString &src, const QString &dst, bool after) {
+            if(QWoSshConf::instance()->moveGroupRelative(src, dst, after)) {
+                onRefreshAll();
+            }
+        });
         QObject::connect(m_tree, SIGNAL(doubleClicked(QModelIndex)), this, SLOT(onTreeDoubleClicked(QModelIndex)));
         QObject::connect(m_tree, SIGNAL(returnKeyPressed()), this, SLOT(onConnectSelected()));
         QObject::connect(m_tree, SIGNAL(itemChanged(QModelIndex)), this, SLOT(onTreeSelectionChanged()));
@@ -273,6 +286,7 @@ void QWoSessionManagerTab::buildUi()
             if(idx.data(ROLE_GROUP).isValid() && m_editSearch->text().isEmpty()) {
                 saveSessionsExpandState();
             }
+            resizeTreeColumns(false);
         });
         QObject::connect((QWoTreeView*)m_tree, &QTreeView::collapsed, this, [=](const QModelIndex& idx) {
             if(idx.data(ROLE_GROUP).isValid() && m_editSearch->text().isEmpty()) {
@@ -813,7 +827,7 @@ void QWoSessionManagerTab::onSwitchTreeListMode()
         m_model = m_listModel;
         QWoSetting::setListModel("manageTab", true);
     }
-    resizeTreeColumns();
+    resizeTreeColumns(false);
 }
 
 void QWoSessionManagerTab::onExpandAll()
@@ -1165,6 +1179,7 @@ void QWoSessionManagerTab::rebuildRecentList()
         item->setData(0, Qt::UserRole + 1, QStringLiteral("quick"));
         item->setData(0, Qt::UserRole + 2, entry);
     }
+    resizeRecentColumns();
 }
 
 void QWoSessionManagerTab::updateStatusLabel()
@@ -1191,14 +1206,50 @@ void QWoSessionManagerTab::syncFavoritesToProxy()
     m_proxyModel->setFavoriteSet(favSet);
 }
 
-void QWoSessionManagerTab::resizeTreeColumns()
+void QWoSessionManagerTab::resizeTreeColumns(bool force)
 {
-    if(m_tree == nullptr) {
+    if(m_tree == nullptr || m_tree->model() == nullptr) {
         return;
     }
-    m_tree->setColumnWidth(0, 210);
-    m_tree->setColumnWidth(1, 180);
-    m_tree->setColumnWidth(2, 100);
+    if(!force && m_userResizedTreeColumns) {
+        return;
+    }
+    m_resizingTreeColumns = true;
+    const int vpW = (m_tree->viewport() && m_tree->viewport()->width() > 200)
+        ? m_tree->viewport()->width()
+        : qMax(640, m_tree->width());
+    const int colCount = m_tree->model()->columnCount();
+    if(colCount > 0) {
+        m_tree->resizeColumnToContents(0);
+        const int maxCol0 = qMax(300, int(vpW * 0.44));
+        m_tree->setColumnWidth(0, qBound(160, m_tree->columnWidth(0) + 24, maxCol0));
+    }
+    if(colCount > 1) {
+        m_tree->resizeColumnToContents(1);
+        const int maxCol1 = qMax(260, int(vpW * 0.36));
+        m_tree->setColumnWidth(1, qBound(140, m_tree->columnWidth(1) + 20, maxCol1));
+    }
+    if(colCount > 2) {
+        m_tree->resizeColumnToContents(2);
+        m_tree->setColumnWidth(2, qBound(72, m_tree->columnWidth(2) + 18, 130));
+    }
+    m_resizingTreeColumns = false;
+}
+
+void QWoSessionManagerTab::resizeRecentColumns()
+{
+    if(m_recentTree == nullptr) {
+        return;
+    }
+    const int vpW = (m_recentTree->viewport() && m_recentTree->viewport()->width() > 200)
+        ? m_recentTree->viewport()->width()
+        : qMax(640, m_recentTree->width());
+    m_recentTree->resizeColumnToContents(0);
+    m_recentTree->setColumnWidth(0, qBound(160, m_recentTree->columnWidth(0) + 24, qMax(280, int(vpW * 0.40))));
+    m_recentTree->resizeColumnToContents(1);
+    m_recentTree->setColumnWidth(1, qBound(72, m_recentTree->columnWidth(1) + 18, 130));
+    m_recentTree->resizeColumnToContents(2);
+    m_recentTree->setColumnWidth(2, qBound(160, m_recentTree->columnWidth(2) + 20, qMax(260, int(vpW * 0.36))));
 }
 
 void QWoSessionManagerTab::restoreSessionsExpandState()
@@ -1227,6 +1278,7 @@ void QWoSessionManagerTab::restoreSessionsExpandState()
                 m_tree->collapse(idx);
             }
         }
+        resizeTreeColumns(false);
     });
 }
 
@@ -1317,8 +1369,40 @@ bool QWoSessionManagerTab::handleTreeContextMenu(QContextMenuEvent *ev)
         QModelIndex idx = rows.first();
         QVariant groupVar = idx.data(ROLE_GROUP);
         if(groupVar.isValid()) {
+            const GroupInfo gi = groupVar.value<GroupInfo>();
+            const QString gName = gi.name;
+            const QStringList allGroups = QWoSshConf::instance()->groupNameList();
+            const int gIdx = allGroups.indexOf(gName);
+            const bool canMoveUp = (gIdx > 0);
+            const bool canMoveDown = (gIdx >= 0 && gIdx + 1 < allGroups.size());
+
             menu.addAction(QIcon("../private/skins/black/add2.png"), tr("New Session in Group"), this, SLOT(onNewSession()));
             menu.addAction(QIcon("../private/skins/black/mkdir.png"), tr("New Group"), this, SLOT(onNewGroup()));
+            menu.addSeparator();
+            QAction *actUp = menu.addAction(tr("Move Group Up"), this, [this, gName]() {
+                if(QWoSshConf::instance()->moveGroupStep(gName, -1)) {
+                    onRefreshAll();
+                }
+            });
+            actUp->setEnabled(canMoveUp);
+            QAction *actDown = menu.addAction(tr("Move Group Down"), this, [this, gName]() {
+                if(QWoSshConf::instance()->moveGroupStep(gName, 1)) {
+                    onRefreshAll();
+                }
+            });
+            actDown->setEnabled(canMoveDown);
+            QAction *actTop = menu.addAction(tr("Move Group to Top"), this, [this, gName]() {
+                if(QWoSshConf::instance()->moveGroupStep(gName, -1000000)) {
+                    onRefreshAll();
+                }
+            });
+            actTop->setEnabled(canMoveUp);
+            QAction *actBottom = menu.addAction(tr("Move Group to Bottom"), this, [this, gName]() {
+                if(QWoSshConf::instance()->moveGroupStep(gName, 1000000)) {
+                    onRefreshAll();
+                }
+            });
+            actBottom->setEnabled(canMoveDown);
             menu.addSeparator();
             menu.addAction(QIcon("../private/skins/black/edit.png"), tr("Rename / Edit Group"), this, SLOT(onEditSelected()));
             menu.addAction(QIcon("../private/skins/black/delete.png"), tr("Delete Group"), this, SLOT(onDeleteSelected()));

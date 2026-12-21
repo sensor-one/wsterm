@@ -10,13 +10,21 @@
 *******************************************************************************************/
 
 #include "qwotreeview.h"
+#include <QApplication>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QPaintEvent>
 #include <QtDebug>
 
 QWoTreeView::QWoTreeView(QWidget *parent)
     :QTreeView (parent)
 {
 
+}
+
+void QWoTreeView::setGroupDragReorderEnabled(bool on)
+{
+    m_groupDragEnabled = on;
 }
 
 void QWoTreeView::drawRow(QPainter *painter, const QStyleOptionViewItem &options, const QModelIndex &index) const
@@ -69,6 +77,17 @@ void QWoTreeView::mousePressEvent(QMouseEvent *e)
                 model->select(idx, QItemSelectionModel::SelectCurrent|QItemSelectionModel::Rows);
             }
         }
+        m_draggingGroup = false;
+        m_dragGroupName.clear();
+        m_dropTargetGroup.clear();
+        m_dropIndicatorY = -1;
+        if(m_groupDragEnabled && e->modifiers() == Qt::NoModifier && idx.isValid()) {
+            const QVariant gv = idx.data(ROLE_GROUP);
+            if(gv.isValid()) {
+                m_dragGroupName = gv.value<GroupInfo>().name;
+                m_dragStartPos = e->pos();
+            }
+        }
     }else{
         QModelIndex idx = indexAt(e->pos());
         if(!idx.isValid()) {
@@ -87,9 +106,96 @@ void QWoTreeView::mousePressEvent(QMouseEvent *e)
     }
 }
 
+void QWoTreeView::mouseMoveEvent(QMouseEvent *e)
+{
+    if(m_groupDragEnabled && !m_dragGroupName.isEmpty() && (e->buttons() & Qt::LeftButton)) {
+        if(!m_draggingGroup) {
+            if((e->pos() - m_dragStartPos).manhattanLength() < QApplication::startDragDistance()) {
+                QTreeView::mouseMoveEvent(e);
+                return;
+            }
+            m_draggingGroup = true;
+            viewport()->setCursor(Qt::ClosedHandCursor);
+        }
+        QModelIndex hit = indexAt(e->pos());
+        m_dropTargetGroup.clear();
+        m_dropIndicatorY = -1;
+        m_dropInsertAfter = false;
+        if(hit.isValid()) {
+            QModelIndex groupIdx = hit;
+            bool hitChild = false;
+            while(groupIdx.parent().isValid()) {
+                groupIdx = groupIdx.parent();
+                hitChild = true;
+            }
+            const QVariant gv = groupIdx.data(ROLE_GROUP);
+            if(gv.isValid()) {
+                m_dropTargetGroup = gv.value<GroupInfo>().name;
+                const QRect rect = visualRect(hit);
+                if(hitChild) {
+                    m_dropInsertAfter = true;
+                    // Draw indicator at the bottom of the last visible child of this group
+                    QModelIndex lastIdx = groupIdx;
+                    if(isExpanded(groupIdx) && model() && model()->rowCount(groupIdx) > 0) {
+                        lastIdx = model()->index(model()->rowCount(groupIdx) - 1, 0, groupIdx);
+                    }
+                    m_dropIndicatorY = visualRect(lastIdx).bottom() + 1;
+                }else{
+                    m_dropInsertAfter = (e->pos().y() > rect.center().y());
+                    if(m_dropInsertAfter) {
+                        QModelIndex lastIdx = groupIdx;
+                        if(isExpanded(groupIdx) && model() && model()->rowCount(groupIdx) > 0) {
+                            lastIdx = model()->index(model()->rowCount(groupIdx) - 1, 0, groupIdx);
+                        }
+                        m_dropIndicatorY = visualRect(lastIdx).bottom() + 1;
+                    }else{
+                        m_dropIndicatorY = rect.top();
+                    }
+                }
+            }
+        }
+        viewport()->update();
+        e->accept();
+        return;
+    }
+    QTreeView::mouseMoveEvent(e);
+}
+
 void QWoTreeView::mouseReleaseEvent(QMouseEvent *e)
 {
+    if(m_draggingGroup) {
+        const QString src = m_dragGroupName;
+        const QString dst = m_dropTargetGroup;
+        const bool after = m_dropInsertAfter;
+        m_draggingGroup = false;
+        m_dragGroupName.clear();
+        m_dropTargetGroup.clear();
+        m_dropIndicatorY = -1;
+        viewport()->unsetCursor();
+        viewport()->update();
+        if(!src.isEmpty() && !dst.isEmpty() && src != dst) {
+            emit groupOrderChangeRequested(src, dst, after);
+        }
+        e->accept();
+        return;
+    }
+    m_dragGroupName.clear();
     QTreeView::mouseReleaseEvent(e);
+}
+
+void QWoTreeView::paintEvent(QPaintEvent *e)
+{
+    QTreeView::paintEvent(e);
+    if(m_draggingGroup && m_dropIndicatorY >= 0 && viewport()) {
+        QPainter p(viewport());
+        p.setRenderHint(QPainter::Antialiasing, true);
+        const int y = qBound(1, m_dropIndicatorY, viewport()->height() - 2);
+        QPen pen(QColor(QStringLiteral("#f59e0b")), 2);
+        p.setPen(pen);
+        p.drawLine(8, y, viewport()->width() - 8, y);
+        p.setBrush(QColor(QStringLiteral("#f59e0b")));
+        p.drawEllipse(QPoint(8, y), 3, 3);
+    }
 }
 
 void QWoTreeView::currentChanged(const QModelIndex &current, const QModelIndex &previous)

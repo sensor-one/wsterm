@@ -109,7 +109,8 @@ private:
     void rebuildRecentList();
     void updateStatusLabel();
     void syncFavoritesToProxy();
-    void resizeTreeColumns();
+    void resizeTreeColumns(bool force = false);
+    void resizeRecentColumns();
     Q_INVOKABLE void restoreSessionsExpandState();
     Q_INVOKABLE void saveSessionsExpandState();
     Q_INVOKABLE void scrollToSession(const QString& sessionName);
@@ -152,4 +153,6 @@ private:
 
     int m_viewMode; // 0 = All, 1 = Favorites, 2 = Recent
     QSet<QString> m_activeTargets;
+    bool m_userResizedTreeColumns = false;
+    bool m_resizingTreeColumns = false;
 };
