@@ -41,7 +41,7 @@
 #endif
 #define DEFAULT_TEXT_CODEC      ("UTF-8")
 #define DEFAULT_FONT_SIZE       (12)
-#define DEFAULT_COLOR_SCHEMA    ("Ubuntu")
+#define DEFAULT_COLOR_SCHEMA    ("Dige Black")
 
 #define INVALID_POINT_VALUE     (-0x7FFFFF)
 

@@ -60,7 +60,7 @@ QWoTheme::QWoTheme(QObject *parent)
     QApplication::setStyle("fusion");
     QQuickStyle::setStyle("fusion");    
     reload();
-    m_skinUniqueName = QWoSetting::value("skin/current", "black").toString();
+    m_skinUniqueName = QWoSetting::value("skin/current", "dige-black").toString();
     if(!loadSkinByUniqueName(m_skinUniqueName)) {
         loadSkinByUniqueName(m_skins.firstKey());
     }
