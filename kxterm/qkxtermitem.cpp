@@ -43,6 +43,7 @@
 #include <QDateTime>
 #include <QTextCodec>
 #include <QFile>
+#include <QStyle>
 
 #define REPAINT_TIMEOUT1 (20)
 #define REPAINT_TIMEOUT2 (40)
@@ -77,6 +78,10 @@ QKxTermItem::QKxTermItem(QWidget* parent)
     , m_columns(80)
     , m_spaceLine(0)
     , m_lineWidth(0)
+    , m_lastDpiX(-1)
+    , m_lastDpiY(-1)
+    , m_lastDpr(0.0)
+    , m_dpiRefreshPending(false)
     , m_scrollValue(-1)
     , m_scrollMaxValue(-1)
     , m_autoScrollToEnd(true)    
@@ -1956,6 +1961,13 @@ void QKxTermItem::paint(QPainter *p)
 
 void QKxTermItem::paintEvent(QPaintEvent *ev)
 {
+    if(logicalDpiX() != m_lastDpiX || logicalDpiY() != m_lastDpiY || !qFuzzyCompare(devicePixelRatioF(), m_lastDpr)) {
+        updateFontInfo();
+        if(!m_dpiRefreshPending) {
+            m_dpiRefreshPending = true;
+            QMetaObject::invokeMethod(this, "refreshDisplayMetrics", Qt::QueuedConnection, Q_ARG(bool, true));
+        }
+    }
     QPainter p(this);
     p.setClipRegion(ev->region());
     p.fillRect(rect(), m_backgroundColor);
@@ -1986,6 +1998,9 @@ void QKxTermItem::focusOutEvent(QFocusEvent *ev)
 
 void QKxTermItem::resizeEvent(QResizeEvent *ev)
 {
+    if(logicalDpiX() != m_lastDpiX || logicalDpiY() != m_lastDpiY || !qFuzzyCompare(devicePixelRatioF(), m_lastDpr)) {
+        updateFontInfo();
+    }
     updateTermSize();
     //qDebug() << objectName() << "geometryChanged" << newGeometry << oldGeometry;
     m_flagPaints |= PF_FullScreen;
@@ -2560,6 +2575,21 @@ bool QKxTermItem::event(QEvent *e)
             return true;
         }
         break;
+    case QEvent::ScreenChangeInternal: {
+        const bool handled = QWidget::event(e);
+        refreshDisplayMetrics(true);
+        if(!m_dpiRefreshPending) {
+            m_dpiRefreshPending = true;
+            QMetaObject::invokeMethod(this, "refreshDisplayMetrics", Qt::QueuedConnection, Q_ARG(bool, true));
+        }
+        return handled;
+    }
+    case QEvent::Show:
+    case QEvent::StyleChange: {
+        const bool handled = QWidget::event(e);
+        refreshDisplayMetrics(false);
+        return handled;
+    }
     default:
         break;
     }
@@ -2747,9 +2777,38 @@ void QKxTermItem::updateFontInfo()
     m_fontWidth = w;
     m_fontHeight = h;
     m_lineWidth = n; // the width of the underline and strikeout lines, adjusted for the point size of the font.
+    m_lastDpiX = logicalDpiX();
+    m_lastDpiY = logicalDpiY();
+    m_lastDpr = devicePixelRatioF();
     m_glyphWidthCache.clear();
     m_cursorRect = QRect();
     m_cursorRectLast = QRect();
+}
+
+void QKxTermItem::refreshDisplayMetrics(bool force)
+{
+    m_dpiRefreshPending = false;
+    const int dpiX = logicalDpiX();
+    const int dpiY = logicalDpiY();
+    const qreal dpr = devicePixelRatioF();
+    const bool dpiChanged = (dpiX != m_lastDpiX || dpiY != m_lastDpiY || !qFuzzyCompare(dpr, m_lastDpr));
+    if(!force && !dpiChanged) {
+        return;
+    }
+    updateFontInfo();
+    if(m_vte) {
+        m_vte->setFont(m_font);
+    }
+    updateTermSize();
+    if(m_title) {
+        if(QStyle *st = m_title->style()) {
+            st->unpolish(m_title);
+            st->polish(m_title);
+        }
+        m_title->updateGeometry();
+        resetTitlePosition(false);
+    }
+    updateView(PF_FullScreen);
 }
 
 void QKxTermItem::updateTermSize()

@@ -98,6 +98,9 @@
 #include <QSslSocket>
 #include <QSpacerItem>
 #include <QWindow>
+#include <QScreen>
+#include <QStyle>
+#include <QLayout>
 #include <QActionGroup>
 #include <QScrollArea>
 #include <QSet>
@@ -210,12 +213,65 @@ class QWoMainTabBar : public QTabBar
 public:
     explicit QWoMainTabBar(QWidget *parent = nullptr)
         : QTabBar(parent)
+        , m_lastDpiX(-1)
+        , m_lastDpiY(-1)
+        , m_lastDpr(0.0)
+        , m_dpiRefreshPending(false)
     {
     }
 
+    void refreshLayoutForDpi()
+    {
+        m_dpiRefreshPending = false;
+        m_lastDpiX = logicalDpiX();
+        m_lastDpiY = logicalDpiY();
+        m_lastDpr = devicePixelRatioF();
+        if(QStyle *st = style()) {
+            st->unpolish(this);
+            st->polish(this);
+        }
+        QEvent styleEv(QEvent::StyleChange);
+        QTabBar::changeEvent(&styleEv);
+        QEvent fontEv(QEvent::FontChange);
+        QTabBar::changeEvent(&fontEv);
+        updateGeometry();
+        if(QWidget *p = parentWidget()) {
+            if(QLayout *lay = p->layout()) {
+                lay->invalidate();
+                lay->activate();
+            }
+            p->updateGeometry();
+        }
+        update();
+    }
+
 protected:
+    bool event(QEvent *ev) override
+    {
+        if(ev != nullptr && ev->type() == QEvent::ScreenChangeInternal) {
+            const bool handled = QTabBar::event(ev);
+            refreshLayoutForDpi();
+            if(!m_dpiRefreshPending) {
+                m_dpiRefreshPending = true;
+                QTimer::singleShot(0, this, [this]() {
+                    refreshLayoutForDpi();
+                });
+            }
+            return handled;
+        }
+        return QTabBar::event(ev);
+    }
+
     void paintEvent(QPaintEvent *ev) override
     {
+        if(logicalDpiX() != m_lastDpiX || logicalDpiY() != m_lastDpiY || !qFuzzyCompare(devicePixelRatioF(), m_lastDpr)) {
+            if(!m_dpiRefreshPending) {
+                m_dpiRefreshPending = true;
+                QTimer::singleShot(0, this, [this]() {
+                    refreshLayoutForDpi();
+                });
+            }
+        }
         bool hasCustomColor = false;
         const int n = count();
         for(int i = 0; i < n; ++i) {
@@ -370,6 +426,12 @@ protected:
             drawOneTab(sel);
         }
     }
+
+private:
+    int m_lastDpiX;
+    int m_lastDpiY;
+    qreal m_lastDpr;
+    bool m_dpiRefreshPending;
 };
 
 struct StatusQuickButtonDef {
@@ -527,6 +589,12 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     m_tab->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
     m_tab->setFocusPolicy(Qt::NoFocus);
     m_tab->setMouseTracking(true);
+
+    m_displayRefreshTimer = new QTimer(this);
+    m_displayRefreshTimer->setSingleShot(true);
+    QObject::connect(m_displayRefreshTimer, &QTimer::timeout, this, [this]() {
+        onDisplayMetricsChanged();
+    });
 
     m_tabHoverSwitchDelayMs = QWoSetting::tabHoverSwitchDelayMs();
     m_tabActivityHighlightEnabled = QWoSetting::tabOutputActivityHighlight();
@@ -798,6 +866,86 @@ void QWoMainWindow::showEvent(QShowEvent *event)
     QMainWindow::showEvent(event);
     applyThemeWindowSurface();
     applyWindowsAppIcon();
+    bindScreenChangeSignals();
+}
+
+void QWoMainWindow::bindScreenChangeSignals()
+{
+    QWindow *win = windowHandle();
+    if(win != nullptr && win != m_connectedWindow) {
+        if(m_connectedWindow != nullptr) {
+            QObject::disconnect(m_connectedWindow, nullptr, this, nullptr);
+        }
+        m_connectedWindow = win;
+        QObject::connect(win, &QWindow::screenChanged, this, [this](QScreen *) {
+            bindScreenChangeSignals();
+            scheduleDisplayRefresh(30);
+        });
+    }
+    QScreen *scr = (win != nullptr) ? win->screen() : QGuiApplication::primaryScreen();
+    if(scr != nullptr && scr != m_connectedScreen) {
+        if(m_connectedScreen != nullptr) {
+            QObject::disconnect(m_connectedScreen, nullptr, this, nullptr);
+        }
+        m_connectedScreen = scr;
+        QObject::connect(scr, &QScreen::logicalDotsPerInchChanged, this, [this](qreal) {
+            scheduleDisplayRefresh(30);
+        });
+        QObject::connect(scr, &QScreen::physicalDotsPerInchChanged, this, [this](qreal) {
+            scheduleDisplayRefresh(30);
+        });
+        QObject::connect(scr, &QScreen::geometryChanged, this, [this](const QRect &) {
+            scheduleDisplayRefresh(30);
+        });
+        QObject::connect(scr, &QScreen::availableGeometryChanged, this, [this](const QRect &) {
+            scheduleDisplayRefresh(30);
+        });
+    }
+}
+
+void QWoMainWindow::scheduleDisplayRefresh(int delayMs)
+{
+    if(m_displayRefreshTimer == nullptr) {
+        return;
+    }
+    m_displayRefreshTimer->start(qMax(0, delayMs));
+}
+
+void QWoMainWindow::onDisplayMetricsChanged()
+{
+    if(auto *mainTab = dynamic_cast<QWoMainTabBar*>(m_tab.data())) {
+        mainTab->refreshLayoutForDpi();
+    }
+    const QList<QTabBar*> allTabBars = findChildren<QTabBar*>();
+    for(QTabBar *tb : allTabBars) {
+        if(tb == nullptr || tb == m_tab.data()) {
+            continue;
+        }
+        if(QStyle *st = tb->style()) {
+            st->unpolish(tb);
+            st->polish(tb);
+        }
+        QEvent styleEv(QEvent::StyleChange);
+        QCoreApplication::sendEvent(tb, &styleEv);
+        QEvent fontEv(QEvent::FontChange);
+        QCoreApplication::sendEvent(tb, &fontEv);
+        tb->updateGeometry();
+        tb->update();
+    }
+    if(m_quickCmdBar != nullptr) {
+        m_quickCmdBar->reload();
+    }
+    const QList<QPointer<QWoTermWidget>> terms = QWoTermWidget::termsAll();
+    for(const QPointer<QWoTermWidget> &tw : terms) {
+        if(tw != nullptr && tw->termItem() != nullptr) {
+            tw->termItem()->refreshDisplayMetrics(true);
+        }
+    }
+    if(QLayout *lay = layout()) {
+        lay->invalidate();
+        lay->activate();
+    }
+    applyThemeWindowSurface();
 }
 
 void QWoMainWindow::applyWindowsAppIcon(bool force)
@@ -996,11 +1144,28 @@ void QWoMainWindow::changeEvent(QEvent *event)
     }
 }
 
+bool QWoMainWindow::event(QEvent *event)
+{
+    if(event != nullptr && event->type() == QEvent::ScreenChangeInternal) {
+        const bool handled = QMainWindow::event(event);
+        bindScreenChangeSignals();
+        scheduleDisplayRefresh(0);
+        return handled;
+    }
+    return QMainWindow::event(event);
+}
+
 #ifdef Q_OS_WIN
+#ifndef WM_DPICHANGED
+#define WM_DPICHANGED 0x02E0
+#endif
 bool QWoMainWindow::nativeEvent(const QByteArray &eventType, void *message, long *result)
 {
     if(eventType == "windows_generic_MSG" && message != nullptr) {
         MSG *msg = static_cast<MSG*>(message);
+        if(msg->message == WM_DPICHANGED || msg->message == WM_DISPLAYCHANGE) {
+            scheduleDisplayRefresh(50);
+        }
         if(msg->message == WM_ERASEBKGND) {
             HDC hdc = reinterpret_cast<HDC>(msg->wParam);
             if(hdc != nullptr) {

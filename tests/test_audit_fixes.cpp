@@ -823,6 +823,34 @@ int main(int argc, char **argv)
               "WoTerminalType::isDumb matches case-insensitively");
     }
 
+    // Screen / DPI change automatically refreshes QKxTermItem font metrics, PTY size, and title geometry
+    {
+        QKxTermItem dpiTerm;
+        dpiTerm.resize(800, 400);
+        dpiTerm.show();
+        QCoreApplication::processEvents();
+        dpiTerm.setTermName(QStringLiteral("prod-host-01"));
+        dpiTerm.showTermName(true);
+
+        int sizeChangedCount = 0;
+        int lastRows = 0;
+        int lastCols = 0;
+        QObject::connect(&dpiTerm, &QKxTermItem::termSizeChanged, [&](int rows, int cols) {
+            ++sizeChangedCount;
+            lastRows = rows;
+            lastCols = cols;
+        });
+
+        QEvent screenEv(QEvent::ScreenChangeInternal);
+        QCoreApplication::sendEvent(&dpiTerm, &screenEv);
+        QCoreApplication::processEvents();
+
+        check(sizeChangedCount >= 1 && lastRows >= 2 && lastCols >= 10,
+              "ScreenChangeInternal refreshes font metrics and emits termSizeChanged automatically");
+        check(dpiTerm.cellWidth() > 0 && dpiTerm.cellHeight() > 0,
+              "QKxTermItem cell dimensions remain valid after ScreenChangeInternal");
+    }
+
     std::printf("test_audit_fixes: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

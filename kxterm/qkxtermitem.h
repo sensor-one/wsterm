@@ -294,6 +294,7 @@ public:
     Q_INVOKABLE void directSendData(const QByteArray& data);
     Q_INVOKABLE void updateTermSize();
     Q_INVOKABLE void updateTermSize(int rows, int cols);
+    Q_INVOKABLE void refreshDisplayMetrics(bool force = false);
     Q_INVOKABLE void updateScrollPosition(qreal position);
     Q_INVOKABLE bool loadKeyTranslator(const QString &path);
     Q_INVOKABLE bool loadColorSchema(const QString &path);
@@ -386,6 +387,10 @@ private:
     int m_fontHeight;
     int m_lineWidth;
     bool m_asciiUniform[4];
+    int m_lastDpiX;
+    int m_lastDpiY;
+    qreal m_lastDpr;
+    bool m_dpiRefreshPending;
     int m_scrollValue;
     int m_scrollMaxValue;
     bool m_autoScrollToEnd;

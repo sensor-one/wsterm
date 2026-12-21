@@ -25,6 +25,8 @@
 class QMenuBar;
 class QMenu;
 class QAction;
+class QScreen;
+class QWindow;
 class QVBoxLayout;
 class QTabBar;
 class QToolBar;
@@ -80,6 +82,7 @@ protected:
     void closeEvent(QCloseEvent *event) override;
     void showEvent(QShowEvent *event) override;
     void changeEvent(QEvent *event) override;
+    bool event(QEvent *event) override;
 #ifdef Q_OS_WIN
     bool nativeEvent(const QByteArray &eventType, void *message, long *result) override;
 #endif
@@ -369,6 +372,12 @@ private:
     quint64 m_quickSeqToken;
     QMap<quint64, QuickSeqTask> m_activeQuickSeqs;
     void refreshQuickSeqStatusUi();
+    void bindScreenChangeSignals();
+    void scheduleDisplayRefresh(int delayMs = 0);
+    void onDisplayMetricsChanged();
+    QPointer<QScreen> m_connectedScreen;
+    QPointer<QWindow> m_connectedWindow;
+    QPointer<QTimer> m_displayRefreshTimer;
 #ifdef Q_OS_WIN
     void *m_winBgBrush;
     QColor m_winBgBrushColor;
