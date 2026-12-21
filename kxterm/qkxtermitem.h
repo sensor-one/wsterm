@@ -338,7 +338,10 @@ protected:
 private:
     void updateView(PaintFlag flag = PF_Normal);
     void updateScrollValue(int v);
-    void updateFontInfo();    
+    void updateFontInfo();
+    bool displayMetricsChanged() const;
+    void scheduleDisplayRefresh();
+    void applyTermSize(bool forceNotify);
     void updateImage();
     void drawLine(QPainter *p, int r, const TermLine& line);
     void drawCursor(QPainter *p, const QRect& rt, const QColor& bg, const QColor& fg,  bool &inverse);
@@ -391,6 +394,7 @@ private:
     int m_lastDpiY;
     qreal m_lastDpr;
     bool m_dpiRefreshPending;
+    bool m_termSizeDeferred;
     int m_scrollValue;
     int m_scrollMaxValue;
     bool m_autoScrollToEnd;

@@ -346,7 +346,6 @@ QToolButton *QWoQuickCommandBar::createCommandButton(const QuickCommandItem &it,
     btn->setObjectName("quickCmdBtn");
     btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
     btn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-    const QString displayText = it.label.isEmpty() ? it.command.left(16) : it.label;
     btn->setProperty("quickCmdId", it.id);
     btn->setFixedHeight(21);
     btn->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -354,6 +353,13 @@ QToolButton *QWoQuickCommandBar::createCommandButton(const QuickCommandItem &it,
     if(!it.color.isEmpty()) {
         btn->setStyleSheet(QString("QToolButton#quickCmdBtn { border-left: 3px solid %1; }").arg(it.color));
     }
+    updateButtonMetrics(btn, it, maxWidth);
+    return btn;
+}
+
+void QWoQuickCommandBar::updateButtonMetrics(QToolButton *btn, const QuickCommandItem &it, int maxWidth)
+{
+    const QString displayText = it.label.isEmpty() ? it.command.left(16) : it.label;
     btn->ensurePolished();
     const int textW = btn->fontMetrics().horizontalAdvance(displayText);
     const int padW = it.color.isEmpty() ? 12 : 15;
@@ -388,7 +394,21 @@ QToolButton *QWoQuickCommandBar::createCommandButton(const QuickCommandItem &it,
         tip += tr("  [All Panes]");
     }
     btn->setToolTip(tip);
-    return btn;
+}
+
+void QWoQuickCommandBar::refreshDisplayMetrics()
+{
+    // Reuse the current buttons so scrolling and focus survive a screen change.
+    int index = 0;
+    for(const QuickCommandItem &it : qAsConst(m_items)) {
+        if(m_currentGroup != QStringLiteral("All") && it.group != m_currentGroup) {
+            continue;
+        }
+        if(QToolButton *btn = m_cmdButtons.value(index++)) {
+            updateButtonMetrics(btn, it, 0);
+        }
+    }
+    QTimer::singleShot(0, this, &QWoQuickCommandBar::updateOverflowButton);
 }
 
 void QWoQuickCommandBar::executeItemById(const QString &id, bool forceAllPanes)

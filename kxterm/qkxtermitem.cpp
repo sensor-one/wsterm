@@ -82,6 +82,7 @@ QKxTermItem::QKxTermItem(QWidget* parent)
     , m_lastDpiY(-1)
     , m_lastDpr(0.0)
     , m_dpiRefreshPending(false)
+    , m_termSizeDeferred(false)
     , m_scrollValue(-1)
     , m_scrollMaxValue(-1)
     , m_autoScrollToEnd(true)    
@@ -1961,12 +1962,8 @@ void QKxTermItem::paint(QPainter *p)
 
 void QKxTermItem::paintEvent(QPaintEvent *ev)
 {
-    if(logicalDpiX() != m_lastDpiX || logicalDpiY() != m_lastDpiY || !qFuzzyCompare(devicePixelRatioF(), m_lastDpr)) {
-        updateFontInfo();
-        if(!m_dpiRefreshPending) {
-            m_dpiRefreshPending = true;
-            QMetaObject::invokeMethod(this, "refreshDisplayMetrics", Qt::QueuedConnection, Q_ARG(bool, true));
-        }
+    if(displayMetricsChanged()) {
+        scheduleDisplayRefresh();
     }
     QPainter p(this);
     p.setClipRegion(ev->region());
@@ -1998,11 +1995,11 @@ void QKxTermItem::focusOutEvent(QFocusEvent *ev)
 
 void QKxTermItem::resizeEvent(QResizeEvent *ev)
 {
-    if(logicalDpiX() != m_lastDpiX || logicalDpiY() != m_lastDpiY || !qFuzzyCompare(devicePixelRatioF(), m_lastDpr)) {
-        updateFontInfo();
+    if(displayMetricsChanged()) {
+        refreshDisplayMetrics();
+    }else{
+        applyTermSize(false);
     }
-    updateTermSize();
-    //qDebug() << objectName() << "geometryChanged" << newGeometry << oldGeometry;
     m_flagPaints |= PF_FullScreen;
     resetTitlePosition(false);
 }
@@ -2577,11 +2574,7 @@ bool QKxTermItem::event(QEvent *e)
         break;
     case QEvent::ScreenChangeInternal: {
         const bool handled = QWidget::event(e);
-        refreshDisplayMetrics(true);
-        if(!m_dpiRefreshPending) {
-            m_dpiRefreshPending = true;
-            QMetaObject::invokeMethod(this, "refreshDisplayMetrics", Qt::QueuedConnection, Q_ARG(bool, true));
-        }
+        scheduleDisplayRefresh();
         return handled;
     }
     case QEvent::Show:
@@ -2785,21 +2778,38 @@ void QKxTermItem::updateFontInfo()
     m_cursorRectLast = QRect();
 }
 
+bool QKxTermItem::displayMetricsChanged() const
+{
+    return logicalDpiX() != m_lastDpiX || logicalDpiY() != m_lastDpiY
+        || !qFuzzyCompare(devicePixelRatioF(), m_lastDpr);
+}
+
+void QKxTermItem::scheduleDisplayRefresh()
+{
+    if(m_dpiRefreshPending) {
+        return;
+    }
+    m_dpiRefreshPending = true;
+    QTimer::singleShot(0, this, [this]() {
+        m_dpiRefreshPending = false;
+        refreshDisplayMetrics(true);
+    });
+}
+
 void QKxTermItem::refreshDisplayMetrics(bool force)
 {
-    m_dpiRefreshPending = false;
-    const int dpiX = logicalDpiX();
-    const int dpiY = logicalDpiY();
-    const qreal dpr = devicePixelRatioF();
-    const bool dpiChanged = (dpiX != m_lastDpiX || dpiY != m_lastDpiY || !qFuzzyCompare(dpr, m_lastDpr));
-    if(!force && !dpiChanged) {
+    if(!force && !displayMetricsChanged()) {
+        // A hidden pane can already have the new font metrics but still use its old grid.
+        if(m_termSizeDeferred && isVisible()) {
+            applyTermSize(false);
+        }
         return;
     }
     updateFontInfo();
     if(m_vte) {
         m_vte->setFont(m_font);
     }
-    updateTermSize();
+    applyTermSize(false);
     if(m_title) {
         if(QStyle *st = m_title->style()) {
             st->unpolish(m_title);
@@ -2813,16 +2823,25 @@ void QKxTermItem::refreshDisplayMetrics(bool force)
 
 void QKxTermItem::updateTermSize()
 {
-    int lineHeight = int(m_fontHeight + m_spaceLine + m_lineWidth);
-    int charWidth = int(m_fontWidth);
-    if(lineHeight <= 0 || charWidth <= 0 || width() <= 0 || height() <= 0) {
+    // Explicit resyncs (e.g. after a terminal screen switch) must still reach the PTY.
+    applyTermSize(true);
+}
+
+void QKxTermItem::applyTermSize(bool forceNotify)
+{
+    const int lineHeight = cellHeight();
+    const int charWidth = cellWidth();
+    if(lineHeight <= 0 || charWidth <= 0 || width() <= 0 || height() <= 0
+       || (!isVisible() && (width() < charWidth * 30 || height() < lineHeight * 6))) {
+        m_termSizeDeferred = true;
         return;
     }
-    if(!isVisible() && (width() < charWidth * 30 || height() < lineHeight * 6)) {
+    m_termSizeDeferred = false;
+    const int newRows = qMax(2, height() / lineHeight);
+    const int newCols = qMax(10, width() / charWidth);
+    if(!forceNotify && newRows == m_rows && newCols == m_columns) {
         return;
     }
-    int newRows = qMax(2, int(height()) / lineHeight);
-    int newCols = qMax(10, int(width()) / charWidth);
     int oldHistory = m_view->historyLineCount();
     bool wasAtBottom = m_autoScrollToEnd || m_scrollValue < 0 || m_scrollValue >= oldHistory;
     m_rows = newRows;

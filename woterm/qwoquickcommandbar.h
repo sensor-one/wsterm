@@ -63,6 +63,7 @@ public:
 
     QList<QuickCommandItem> items() const;
     void reload();
+    void refreshDisplayMetrics();
 
     static QByteArray buildPayload(const QuickCommandItem& item);
     static QList<QuickCommandStep> buildSteps(const QuickCommandItem& item);
@@ -97,6 +98,7 @@ private:
     void saveToSettings();
     void refreshGroups();
     void rebuildButtons();
+    void updateButtonMetrics(QToolButton *btn, const QuickCommandItem &it, int maxWidth);
     QToolButton *createCommandButton(const QuickCommandItem &it, QWidget *parent, int maxWidth = 0);
     void executeItemById(const QString &id, bool forceAllPanes = false);
     void showItemContextMenu(const QString &id, const QPoint &globalPos);

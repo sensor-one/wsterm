@@ -823,32 +823,72 @@ int main(int argc, char **argv)
               "WoTerminalType::isDumb matches case-insensitively");
     }
 
-    // Screen / DPI change automatically refreshes QKxTermItem font metrics, PTY size, and title geometry
+    // Simulate changing the paint device DPI without relying on a second monitor.
     {
-        QKxTermItem dpiTerm;
-        dpiTerm.resize(800, 400);
-        dpiTerm.show();
+        class DpiTerm : public QKxTermItem {
+        public:
+            int dpi = 96;
+            int metric(PaintDeviceMetric key) const override {
+                if(key == PdmDpiX || key == PdmDpiY) {
+                    return dpi;
+                }
+                return QKxTermItem::metric(key);
+            }
+        } term;
+        term.setTerminalFont(QFontDatabase::systemFont(QFontDatabase::FixedFont).family(), 12);
+        term.show();
         QCoreApplication::processEvents();
-        dpiTerm.setTermName(QStringLiteral("prod-host-01"));
-        dpiTerm.showTermName(true);
+        term.setTermName(QStringLiteral("prod-host-01"));
+        term.showTermName(true);
+        const QSize initialCell(term.cellWidth(), term.cellHeight());
+        term.resize(initialCell.width() * 34, initialCell.height() * 18);
+        QCoreApplication::processEvents();
+        const QSize initialGrid(34, 18);
+        check(term.termSize() == initialGrid, "96 DPI baseline grid matches the cell metrics");
 
-        int sizeChangedCount = 0;
-        int lastRows = 0;
-        int lastCols = 0;
-        QObject::connect(&dpiTerm, &QKxTermItem::termSizeChanged, [&](int rows, int cols) {
-            ++sizeChangedCount;
-            lastRows = rows;
-            lastCols = cols;
+        int notifications = 0;
+        QSize reported;
+        QObject::connect(&term, &QKxTermItem::termSizeChanged, [&](int rows, int cols) {
+            ++notifications;
+            reported = QSize(cols, rows);
         });
+        auto changeScreen = [&](int dpi) {
+            term.dpi = dpi;
+            for(int i = 0; i < 3; ++i) {
+                QEvent screenEv(QEvent::ScreenChangeInternal);
+                QCoreApplication::sendEvent(&term, &screenEv);
+            }
+            QCoreApplication::sendPostedEvents(&term, QEvent::MetaCall);
+        };
+        changeScreen(144);
+        const QSize largeCell(term.cellWidth(), term.cellHeight());
+        const QSize smallGrid(term.width() / qMax(1, largeCell.width()),
+                              term.height() / qMax(1, largeCell.height()));
+        check(largeCell.width() > initialCell.width() && largeCell.height() > initialCell.height()
+                  && smallGrid.width() < 30 && smallGrid.height() < initialGrid.height(),
+              "96 to 144 DPI increases cell metrics and reduces the terminal grid");
+        check(notifications == 1 && reported == smallGrid && term.termSize() == smallGrid,
+              "A screen-change burst sends one backend resize with the new columns and rows");
+        changeScreen(144);
+        term.refreshDisplayMetrics(true);
+        check(notifications == 1, "Unchanged grid suppresses redundant DPI resize requests");
 
-        QEvent screenEv(QEvent::ScreenChangeInternal);
-        QCoreApplication::sendEvent(&dpiTerm, &screenEv);
+        changeScreen(96);
+        check(term.termSize() == initialGrid && notifications == 2,
+              "Returning to 96 DPI restores the original grid exactly once");
+        term.hide();
+        notifications = 0;
+        changeScreen(144);
+        check(term.cellWidth() == largeCell.width() && term.cellHeight() == largeCell.height()
+                  && term.termSize() == initialGrid && notifications == 0,
+              "Hidden narrow panes defer the grid resize after recomputing font metrics");
+        term.show();
         QCoreApplication::processEvents();
-
-        check(sizeChangedCount >= 1 && lastRows >= 2 && lastCols >= 10,
-              "ScreenChangeInternal refreshes font metrics and emits termSizeChanged automatically");
-        check(dpiTerm.cellWidth() > 0 && dpiTerm.cellHeight() > 0,
-              "QKxTermItem cell dimensions remain valid after ScreenChangeInternal");
+        check(term.termSize() == smallGrid && notifications == 1 && reported == smallGrid,
+              "Showing a deferred pane at unchanged geometry updates its grid and backend once");
+        term.updateTermSize();
+        check(notifications == 2 && reported == smallGrid,
+              "Explicit PTY synchronization still sends the current size");
     }
 
     std::printf("test_audit_fixes: %d passed, %d failed\n", g_pass, g_fail);

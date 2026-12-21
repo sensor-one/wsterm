@@ -220,9 +220,27 @@ public:
     {
     }
 
+    void scheduleLayoutRefresh()
+    {
+        if(m_dpiRefreshPending || !displayMetricsChanged()) {
+            return;
+        }
+        m_dpiRefreshPending = true;
+        QTimer::singleShot(0, this, [this]() {
+            m_dpiRefreshPending = false;
+            refreshLayoutForDpi();
+        });
+    }
+
+private:
+    bool displayMetricsChanged() const
+    {
+        return logicalDpiX() != m_lastDpiX || logicalDpiY() != m_lastDpiY
+            || !qFuzzyCompare(devicePixelRatioF(), m_lastDpr);
+    }
+
     void refreshLayoutForDpi()
     {
-        m_dpiRefreshPending = false;
         m_lastDpiX = logicalDpiX();
         m_lastDpiY = logicalDpiY();
         m_lastDpr = devicePixelRatioF();
@@ -250,13 +268,7 @@ protected:
     {
         if(ev != nullptr && ev->type() == QEvent::ScreenChangeInternal) {
             const bool handled = QTabBar::event(ev);
-            refreshLayoutForDpi();
-            if(!m_dpiRefreshPending) {
-                m_dpiRefreshPending = true;
-                QTimer::singleShot(0, this, [this]() {
-                    refreshLayoutForDpi();
-                });
-            }
+            scheduleLayoutRefresh();
             return handled;
         }
         return QTabBar::event(ev);
@@ -264,14 +276,7 @@ protected:
 
     void paintEvent(QPaintEvent *ev) override
     {
-        if(logicalDpiX() != m_lastDpiX || logicalDpiY() != m_lastDpiY || !qFuzzyCompare(devicePixelRatioF(), m_lastDpr)) {
-            if(!m_dpiRefreshPending) {
-                m_dpiRefreshPending = true;
-                QTimer::singleShot(0, this, [this]() {
-                    refreshLayoutForDpi();
-                });
-            }
-        }
+        scheduleLayoutRefresh();
         bool hasCustomColor = false;
         const int n = count();
         for(int i = 0; i < n; ++i) {
@@ -914,7 +919,7 @@ void QWoMainWindow::scheduleDisplayRefresh(int delayMs)
 void QWoMainWindow::onDisplayMetricsChanged()
 {
     if(auto *mainTab = dynamic_cast<QWoMainTabBar*>(m_tab.data())) {
-        mainTab->refreshLayoutForDpi();
+        mainTab->scheduleLayoutRefresh();
     }
     const QList<QTabBar*> allTabBars = findChildren<QTabBar*>();
     for(QTabBar *tb : allTabBars) {
@@ -933,12 +938,12 @@ void QWoMainWindow::onDisplayMetricsChanged()
         tb->update();
     }
     if(m_quickCmdBar != nullptr) {
-        m_quickCmdBar->reload();
+        m_quickCmdBar->refreshDisplayMetrics();
     }
     const QList<QPointer<QWoTermWidget>> terms = QWoTermWidget::termsAll();
     for(const QPointer<QWoTermWidget> &tw : terms) {
         if(tw != nullptr && tw->termItem() != nullptr) {
-            tw->termItem()->refreshDisplayMetrics(true);
+            tw->termItem()->refreshDisplayMetrics();
         }
     }
     if(QLayout *lay = layout()) {
