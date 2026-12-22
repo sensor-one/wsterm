@@ -333,11 +333,12 @@ void QWoTermWidgetImpl::handleTabContextMenu(QMenu *menu)
 
 bool QWoTermWidgetImpl::handleCustomProperties()
 {
-    if(QWoShowerWidget::handleCustomProperties()) {
-        for(int i = 0; i < m_terms.length(); i++) {
-            QWidget *w = m_terms.at(i);
-            QMetaObject::invokeMethod(w, "initCustom", Qt::QueuedConnection);
-        }
+    if(!QWoShowerWidget::handleCustomProperties()) {
+        return false;
+    }
+    for(int i = 0; i < m_terms.length(); i++) {
+        QWidget *w = m_terms.at(i);
+        QMetaObject::invokeMethod(w, "initCustom", Qt::QueuedConnection);
     }
     return true;
 }

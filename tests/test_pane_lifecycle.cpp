@@ -4,6 +4,7 @@
 #include "qwoapplication.h"
 #include "qwoquickcommandbar.h"
 #include "qwosetting.h"
+#include "qwoserialwidgetimpl.h"
 #include "qwosessionttyproperty.h"
 #include "qwossh.h"
 #include "qwosshconf.h"
@@ -69,6 +70,46 @@ static bool inspectMenu(QWoTermWidget *pane, std::function<bool(QMenu *)> inspec
     QContextMenuEvent ev(QContextMenuEvent::Keyboard, QPoint(20, 20));
     QCoreApplication::sendEvent(pane, &ev);
     return ok;
+}
+
+static bool saveTemporaryTab(QTabBar &tabs, int index, const QString &actionText, const QString &name)
+{
+    bool saved = false;
+    QTimer timeout;
+    QObject::connect(&timeout, &QTimer::timeout, []() { qFatal("Timeout saving temporary tab"); });
+    timeout.start(5000);
+    QTimer::singleShot(0, &timeout, [&]() {
+        auto *menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        if(!menu) {
+            return;
+        }
+        for(auto *action : menu->actions()) {
+            if(action->text() != actionText) {
+                continue;
+            }
+            QTimer::singleShot(0, &timeout, [&]() {
+                auto *dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if(dialog) {
+                    auto *field = dialog->findChild<QLineEdit*>("name");
+                    auto *save = dialog->findChild<QPushButton*>("btnSave");
+                    if(field && save) {
+                        field->setText(name);
+                        save->click();
+                        saved = true;
+                    }else{
+                        dialog->reject();
+                    }
+                }
+            });
+            action->trigger();
+            break;
+        }
+        menu->close();
+    });
+    QMouseEvent click(QEvent::MouseButtonPress, tabs.tabRect(index).center(),
+                      Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&tabs, &click);
+    return saved;
 }
 
 int main(int argc, char **argv)
@@ -574,6 +615,8 @@ int main(int argc, char **argv)
         QWoSetting::setValue("quickCommandBar/group", "All");
         QWoSetting::setValue("quickCommandBar/sessionGroups", QVariantMap());
 
+        QTabBar sessionTabs;
+        QWoShower sessions(&sessionTabs);
         QWoQuickCommandBar bar;
         QComboBox *grpCombo = bar.findChild<QComboBox*>("quickCmdGroupCombo");
         VERIFY(grpCombo != nullptr);
@@ -618,6 +661,100 @@ int main(int argc, char **argv)
         const QVariantMap persisted = QWoSetting::value("quickCommandBar/sessionGroups").toMap();
         VERIFY(!persisted.contains("session:HostA")
                && persisted.value("session:HostA-Renamed").toString() == "Cisco");
+
+        // Exercise both save actions with two tabs referencing the same temporary host.
+        auto *conf = QWoSshConf::instance();
+        HostInfo hi;
+        hi.name = "QuickShared";
+        hi.type = Telnet;
+        hi.host = "192.0.2.2";
+        hi.port = 23;
+        hi.group = "QuickTest";
+        const QString temp = conf->registerTempHost(hi);
+        sessions.openLocalShell({}, "quick-test-shell");
+        auto tabAt = [&](int i) {
+            return qobject_cast<QWoTermWidgetImpl*>(sessionTabs.tabData(i).value<QWoShowerWidget*>());
+        };
+        QCoreApplication::sendPostedEvents(tabAt(0), QEvent::MetaCall);
+        for(int i = 0; i < 2; ++i) {
+            auto *pane = new QWoTelnetTermWidget(temp, 100 + i);
+            QCoreApplication::removePostedEvents(pane, QEvent::MetaCall);
+            VERIFY(tabAt(0)->termAll().first()->attachWidget(pane, false));
+            sessions.seperateSingleTermToTab(pane);
+        }
+        VERIFY(sessionTabs.count() == 3);
+        auto activate = [&](int index) {
+            auto *impl = tabAt(index);
+            bar.setActiveTerminal(impl, impl->termAll().first());
+        };
+        activate(1);
+        VERIFY(bar.activeSessionKey() == "temp:" + temp);
+        grpCombo->setCurrentIndex(grpCombo->findData("Linux"));
+        VERIFY(saveTemporaryTab(sessionTabs, 1, "Save as Session...", "QuickSaved"));
+        VERIFY(tabAt(1)->targetName() == "QuickSaved" && conf->isTempHost(temp));
+        activate(1);
+        VERIFY(bar.activeSessionKey() == "session:QuickSaved" && bar.currentGroup() == "Linux");
+        grpCombo->setCurrentIndex(grpCombo->findData("Cisco"));
+        activate(2);
+        VERIFY(bar.activeSessionKey() == "temp:" + temp && bar.currentGroup() == "Linux");
+        VERIFY(saveTemporaryTab(sessionTabs, 2, "Edit this session", "QuickEdited"));
+        activate(2);
+        VERIFY(!conf->isTempHost(temp) && bar.activeSessionKey() == "session:QuickEdited");
+        VERIFY(bar.currentGroup() == "Linux");
+
+        // The shower updates the active destination before the bar receives serverRenamed.
+        const auto sync = QObject::connect(&sessions, &QWoShower::activeTargetsChanged, &bar, [&]() { activate(2); });
+        HostInfo edited = conf->find("QuickEdited");
+        edited.name = "QuickRenamed";
+        VERIFY(conf->renameAndSave("QuickEdited", edited));
+        VERIFY(bar.activeSessionKey() == "session:QuickRenamed");
+        VERIFY(bar.currentGroup() == "Linux" && grpCombo->currentData() == "Linux");
+        VERIFY(!QWoSetting::value("quickCommandBar/sessionGroups").toMap().contains("session:QuickEdited"));
+        QObject::disconnect(sync);
+        VERIFY(conf->removeServer(edited.name));
+        VERIFY(conf->modifyOrAppend(edited));
+        activate(2);
+        VERIFY(bar.currentGroup() == "All");
+
+        // The last reference can be a secondary pane or a whole tab containing it.
+        for(bool closeTab : {false, true}) {
+            VERIFY(conf->registerTempHost(hi) == temp);
+            auto *pane = new QWoTelnetTermWidget(temp, 103);
+            QCoreApplication::removePostedEvents(pane, QEvent::MetaCall);
+            VERIFY(tabAt(0)->termAll().first()->attachWidget(pane, false));
+            bar.setActiveTerminal(tabAt(0), pane);
+            VERIFY(bar.activeSessionKey() == "temp:" + temp && bar.currentGroup() == "All");
+            grpCombo->setCurrentIndex(grpCombo->findData("Cisco"));
+            if(closeTab) {
+                sessions.closeSession(0, true);
+            }else{
+                pane->closeAndDelete();
+            }
+            flush();
+            VERIFY(!conf->isTempHost(temp) && bar.currentGroup() == "All");
+        }
+
+        // Focus entering a serial terminal must not move its group into the host namespace.
+        QWoSerialWidgetImpl serial("COM999", 102, &sessionTabs);
+        QCoreApplication::removePostedEvents(&serial, QEvent::MetaCall);
+        auto *serialPane = serial.findChild<QWoTermWidget*>();
+        VERIFY(serialPane != nullptr);
+        bar.setActiveTerminal(&serial, nullptr);
+        VERIFY(bar.activeSessionKey() == "serial:COM999");
+        grpCombo->setCurrentIndex(grpCombo->findData("Cisco"));
+        bar.setActiveTerminal(&serial, serialPane);
+        VERIFY(bar.activeSessionKey() == "serial:COM999" && bar.currentGroup() == "Cisco");
+        grpCombo->setCurrentIndex(grpCombo->findData("Linux"));
+        VERIFY(!QWoSetting::value("quickCommandBar/sessionGroups").toMap().contains("session:COM999"));
+        hi.name = "QuickSerial";
+        hi.type = SerialPort;
+        VERIFY(conf->modifyOrAppend(hi));
+        serial.setTargetName(hi.name);
+        bar.setActiveTerminal(&serial, serialPane);
+        VERIFY(bar.activeSessionKey() == "session:QuickSerial" && bar.currentGroup() == "All");
+        grpCombo->setCurrentIndex(grpCombo->findData("Cisco"));
+        VERIFY(conf->removeServerByGroup(hi.group));
+        VERIFY(!conf->exists(hi.name) && bar.currentGroup() == "All");
 
         // Fresh QWoQuickCommandBar instance (simulating restart) restores per-session groups
         QWoQuickCommandBar restartedBar;

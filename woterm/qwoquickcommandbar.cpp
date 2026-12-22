@@ -12,6 +12,9 @@
 #include "qwoquickcommandbar.h"
 #include "qwocrtbuttonbarparser.h"
 #include "qwosetting.h"
+#include "qwoshowerwidget.h"
+#include "qwosshconf.h"
+#include "qwotermwidget.h"
 #include "qkxmessagebox.h"
 
 #include <QHBoxLayout>
@@ -148,6 +151,20 @@ QWoQuickCommandBar::QWoQuickCommandBar(QWidget *parent)
     setFixedHeight(28);
     buildUi();
     reload();
+
+    auto *conf = QWoSshConf::instance();
+    connect(conf, &QWoSshConf::serverRenamed, this, [this](const QString &from, const QString &to) {
+        migrateSessionGroup(QStringLiteral("session:") + from, true, QStringLiteral("session:") + to, true);
+    });
+    connect(conf, &QWoSshConf::tempHostPromoted, this, [this](const QString &from, const QString &to, bool keep) {
+        migrateSessionGroup(QStringLiteral("temp:") + from, false, QStringLiteral("session:") + to, true, keep);
+    });
+    connect(conf, &QWoSshConf::serverRemove, this, [this](const QString &name) {
+        removeSessionGroup(QStringLiteral("session:") + name, true);
+    });
+    connect(conf, &QWoSshConf::tempHostRemoved, this, [this](const QString &name) {
+        removeSessionGroup(QStringLiteral("temp:") + name, false);
+    });
 }
 
 QWoQuickCommandBar::~QWoQuickCommandBar()
@@ -325,6 +342,36 @@ QString QWoQuickCommandBar::resolveGroupForActiveSession() const
     return saved.isEmpty() ? fallback : saved;
 }
 
+void QWoQuickCommandBar::setActiveTerminal(QWoShowerWidget *widget, QWoTermWidget *pane)
+{
+    if(!widget || widget->showerType() == QWoShowerWidget::eSessionManager) {
+        setActiveSession(QString(), false);
+        return;
+    }
+    const bool serial = widget->showerType() == QWoShowerWidget::eSerialport;
+    QString target = widget->targetName().trimmed();
+    if(pane && !serial) {
+        const QString paneTarget = pane->target().trimmed();
+        if(pane->termType() == QWoTermWidget::ETTLocalShell) {
+            setActiveSession(QStringLiteral("local:") + (paneTarget.isEmpty() ? QStringLiteral("default") : paneTarget));
+            return;
+        }
+        if(!paneTarget.isEmpty()) {
+            target = paneTarget;
+        }
+    }
+    auto *conf = QWoSshConf::instance();
+    if(target.isEmpty()) {
+        setActiveSession(QString(), false);
+    }else if(serial && (!conf->exists(target) || conf->find(target).type != SerialPort)) {
+        setActiveSession(QStringLiteral("serial:") + target);
+    }else if(conf->isTempHost(target)) {
+        setActiveSession(QStringLiteral("temp:") + target, false);
+    }else{
+        setActiveSession(QStringLiteral("session:") + target);
+    }
+}
+
 void QWoQuickCommandBar::setActiveSession(const QString &sessionKey, bool persistent)
 {
     const QString normalizedKey = sessionKey.trimmed();
@@ -334,7 +381,11 @@ void QWoQuickCommandBar::setActiveSession(const QString &sessionKey, bool persis
     }
     m_activeSessionKey = normalizedKey;
     m_activeSessionPersistent = normalizedPersist;
+    refreshActiveGroup();
+}
 
+void QWoQuickCommandBar::refreshActiveGroup()
+{
     const QString desiredGroup = resolveGroupForActiveSession();
     const QString prevGroup = m_currentGroup;
     m_currentGroup = desiredGroup;
@@ -358,7 +409,7 @@ void QWoQuickCommandBar::setActiveSession(const QString &sessionKey, bool persis
 }
 
 void QWoQuickCommandBar::migrateSessionGroup(const QString &oldSessionKey, bool oldPersistent,
-                                             const QString &newSessionKey, bool newPersistent)
+                                             const QString &newSessionKey, bool newPersistent, bool keepTemp)
 {
     const QString oldKey = oldSessionKey.trimmed();
     const QString newKey = newSessionKey.trimmed();
@@ -377,7 +428,7 @@ void QWoQuickCommandBar::migrateSessionGroup(const QString &oldSessionKey, bool 
             QWoSetting::setValue(kQuickCmdSessionGroupsKey, map);
         }
     }else if(m_tempSessionGroups.contains(oldKey)) {
-        savedGroup = m_tempSessionGroups.take(oldKey);
+        savedGroup = keepTemp ? m_tempSessionGroups.value(oldKey) : m_tempSessionGroups.take(oldKey);
         if(newPersistent && !savedGroup.isEmpty()) {
             QVariantMap map = QWoSetting::value(kQuickCmdSessionGroupsKey).toMap();
             map.insert(newKey, savedGroup);
@@ -388,9 +439,28 @@ void QWoQuickCommandBar::migrateSessionGroup(const QString &oldSessionKey, bool 
         m_tempSessionGroups.insert(newKey, savedGroup);
     }
 
-    if(m_activeSessionKey == oldKey && m_activeSessionPersistent == oldPersistent) {
+    if(!keepTemp && m_activeSessionKey == oldKey && m_activeSessionPersistent == oldPersistent) {
         m_activeSessionKey = newKey;
         m_activeSessionPersistent = newPersistent;
+    }
+    // The active pane may already have switched keys before the binding moved.
+    if(m_activeSessionKey == newKey && m_activeSessionPersistent == newPersistent) {
+        refreshActiveGroup();
+    }
+}
+
+void QWoQuickCommandBar::removeSessionGroup(const QString &key, bool persistent)
+{
+    if(persistent) {
+        QVariantMap groups = QWoSetting::value(kQuickCmdSessionGroupsKey).toMap();
+        if(groups.remove(key)) {
+            QWoSetting::setValue(kQuickCmdSessionGroupsKey, groups);
+        }
+    }else{
+        m_tempSessionGroups.remove(key);
+    }
+    if(m_activeSessionKey == key && m_activeSessionPersistent == persistent) {
+        refreshActiveGroup();
     }
 }
 

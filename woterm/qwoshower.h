@@ -157,8 +157,10 @@ private slots:
     void onOpenQuickConnect();
 
 private:
+    void finishSessionSave(QWoShowerWidget *impl, const QString &oldTarget);
     void updateTabTarget(QWoShowerWidget *impl);
     void notifyActiveTargetsChanged();
+    void releaseTempHostIfUnused(const QString &target, QWidget *exclude = nullptr);
     bool isTargetReferencedElsewhere(const QString& target, QWidget *exclude = nullptr) const;
     bool openHostByTarget(const QString& target);
     bool attachPaneTab(QWoTermWidget *term, int idx, QWoTermWidgetImpl *source = nullptr);

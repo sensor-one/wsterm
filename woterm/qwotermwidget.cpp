@@ -325,6 +325,9 @@ void QWoTermWidget::closeAndDelete()
     if(!impl) {
         return;
     }
+    if(!primary && termType() == ETTRemoteTarget) {
+        emit impl->remotePaneClosed(target());
+    }
     if(impl->termCount() == 0) {
         if(impl->m_termRoot) {
             impl->m_termRoot->deleteLater();

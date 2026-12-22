@@ -74,6 +74,7 @@ public:
     bool isTempHost(const QString& name) const;
     void removeTempHost(const QString& name);
     bool promoteTempHost(const QString& tempName, const HostInfo& savedInfo);
+    void finishTempHostPromotion(const QString &tempName, const QString &savedName, bool stillReferenced);
     void updateTempHost(const HostInfo& hi);
     void updatePassword(const QString& name, const QString& password);
 
@@ -86,6 +87,8 @@ public:
 
 signals:
     void serverRenamed(const QString &oldName, const QString &newName);
+    void tempHostPromoted(const QString &tempName, const QString &savedName, bool keepTemp);
+    void tempHostRemoved(const QString &name);
     void serverRemove(const QString& name);
     void dataReset();
 private slots:

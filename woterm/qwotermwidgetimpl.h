@@ -50,6 +50,7 @@ public:
     virtual ETabConnectionState tabConnectionState() const override;
 signals:
     void aboutToClose(QCloseEvent* event);
+    void remotePaneClosed(const QString &target);
 
 private slots:
     void onRootSplitterDestroy();

@@ -1302,15 +1302,12 @@ bool QWoSshConf::removeServer(const QString &name)
     if(!m_hosts.contains(name)) {
         return false;
     }
-    m_hosts.remove(name);
     try{
         SQLite::Database db(m_dbFile.toUtf8(), SQLite::OPEN_READWRITE|SQLite::OPEN_CREATE);
-        if(!db.tableExists("identities")) {
-            return false;
-        }
-        SQLite::Statement del(db, QString("DELETE FROM servers WHERE name='%1'").arg(name).toUtf8());
-        int cnt = del.exec();
-        qDebug() << "remove server" << name << cnt;
+        SQLite::Statement del(db, "DELETE FROM servers WHERE name=?");
+        del.bind(1, name.toStdString());
+        del.exec();
+        m_hosts.remove(name);
         emit serverRemove(name);
         resetLater();
         return true;
@@ -1337,12 +1334,21 @@ bool QWoSshConf::removeServerByGroup(const QString &name)
 {
     try{
         SQLite::Database db(m_dbFile.toUtf8(), SQLite::OPEN_READWRITE|SQLite::OPEN_CREATE);
-        if(!db.tableExists("identities")) {
-            return false;
+        SQLite::Transaction transaction(db);
+        SQLite::Statement query(db, "SELECT name FROM servers WHERE groupName=?");
+        query.bind(1, name.toStdString());
+        QStringList removed;
+        while(query.executeStep()) {
+            removed.append(QString::fromStdString(query.getColumn(0).getString()));
         }
-        SQLite::Statement insert(db, QString("DELETE FROM servers WHERE groupName='%1'").arg(name).toUtf8());
-        int cnt = insert.exec();
-        qDebug() << "remove server" << name << cnt;
+        SQLite::Statement del(db, "DELETE FROM servers WHERE groupName=?");
+        del.bind(1, name.toStdString());
+        del.exec();
+        transaction.commit();
+        for(const QString &target : removed) {
+            m_hosts.remove(target);
+            emit serverRemove(target);
+        }
         resetLater();
         return true;
     }catch(std::exception& e) {
@@ -1562,7 +1568,9 @@ bool QWoSshConf::isTempHost(const QString &name) const
 
 void QWoSshConf::removeTempHost(const QString &name)
 {
-    m_tempHosts.remove(name);
+    if(m_tempHosts.remove(name)) {
+        emit tempHostRemoved(name);
+    }
 }
 
 bool QWoSshConf::promoteTempHost(const QString &tempName, const HostInfo &savedInfo)
@@ -1570,12 +1578,21 @@ bool QWoSshConf::promoteTempHost(const QString &tempName, const HostInfo &savedI
     if(!modifyOrAppend(savedInfo)) {
         return false;
     }
-    if(tempName != savedInfo.name) {
-        m_tempHosts.remove(tempName);
-    }else{
-        m_tempHosts.remove(tempName);
-    }
+    finishTempHostPromotion(tempName, savedInfo.name, false);
     return true;
+}
+
+void QWoSshConf::finishTempHostPromotion(const QString &tempName, const QString &savedName, bool stillReferenced)
+{
+    if(!isTempHost(tempName) || !exists(savedName)) {
+        return;
+    }
+    // A same-name save makes every reference point to the saved host.
+    const bool keepTemp = stillReferenced && tempName != savedName;
+    emit tempHostPromoted(tempName, savedName, keepTemp);
+    if(!keepTemp) {
+        removeTempHost(tempName);
+    }
 }
 
 void QWoSshConf::updateTempHost(const HostInfo &hi)

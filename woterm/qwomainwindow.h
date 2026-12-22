@@ -78,8 +78,6 @@ public:
     void updateStatusBarInfo();
     void syncSidebarSftpSession();
     void syncQuickCommandBarSession();
-    void migrateQuickCommandSessionGroup(const QString &oldSessionKey, bool oldPersistent,
-                                         const QString &newSessionKey, bool newPersistent);
 
 protected:
     void closeEvent(QCloseEvent *event) override;

@@ -1140,9 +1140,12 @@ void QWoShower::detachAndCloseWidget(QWoShowerWidget *target)
         }
     }
 
-    if(!targetName.isEmpty() && QWoSshConf::instance()->isTempHost(targetName)) {
-        if(!isTargetReferencedElsewhere(targetName, target)) {
-            QWoSshConf::instance()->removeTempHost(targetName);
+    releaseTempHostIfUnused(targetName, target);
+    if(auto *impl = qobject_cast<QWoTermWidgetImpl*>(target)) {
+        for(const auto &pane : impl->termAll()) {
+            if(pane && pane->termType() == QWoTermWidget::ETTRemoteTarget && pane->target() != targetName) {
+                releaseTempHostIfUnused(pane->target(), target);
+            }
         }
     }
 
@@ -1278,6 +1281,11 @@ void QWoShower::createTab(QWoShowerWidget *impl, const QIcon&icon, const QString
     if(QWoMainWindow *mw = QWoMainWindow::instance()) {
         mw->refreshTabVisualState(impl);
     }
+    if(auto *term = qobject_cast<QWoTermWidgetImpl*>(impl)) {
+        connect(term, &QWoTermWidgetImpl::remotePaneClosed, this, [this](const QString &name) {
+            releaseTempHostIfUnused(name);
+        });
+    }
     QObject::connect(impl, SIGNAL(destroyed(QObject*)), this, SLOT(onTabWidgetDestroy(QObject*)), Qt::UniqueConnection);
     if(activate) {
         setCurrentWidget(impl);
@@ -1395,11 +1403,7 @@ void QWoShower::onTabWidgetDestroy(QObject *it)
             break;
         }
     }
-    if(!destroyedTargetName.isEmpty() && QWoSshConf::instance()->isTempHost(destroyedTargetName)) {
-        if(!isTargetReferencedElsewhere(destroyedTargetName, target)) {
-            QWoSshConf::instance()->removeTempHost(destroyedTargetName);
-        }
-    }
+    releaseTempHostIfUnused(destroyedTargetName, target);
     onCleanNilFloatWindow();
     notifyActiveTargetsChanged();
     qDebug() << "onTabWidgetDestroy: tabCount" << m_tab->count() << ",implCount" << count();
@@ -1755,7 +1759,7 @@ void QWoShower::onSessionOptionsForTab()
             return;
         }
     }
-    impl->handleCustomProperties();
+    onEditThisTabSession();
 }
 
 void QWoShower::onToggleLogForTab()
@@ -1793,6 +1797,15 @@ void QWoShower::updateTabTarget(QWoShowerWidget *impl)
     }
 }
 
+void QWoShower::finishSessionSave(QWoShowerWidget *impl, const QString &oldTarget)
+{
+    auto *conf = QWoSshConf::instance();
+    if(conf->isTempHost(oldTarget)) {
+        conf->finishTempHostPromotion(oldTarget, impl->targetName(), isTargetReferencedElsewhere(oldTarget, impl));
+    }
+    updateTabTarget(impl);
+}
+
 void QWoShower::onEditThisTabSession()
 {
     if(m_tabMenu == nullptr) {
@@ -1809,12 +1822,7 @@ void QWoShower::onEditThisTabSession()
     }
     const QString newTarget = impl->targetName();
     if(!newTarget.isEmpty()) {
-        if(oldTarget != newTarget && QWoSshConf::instance()->isTempHost(oldTarget)) {
-            if(!isTargetReferencedElsewhere(oldTarget, impl)) {
-                QWoSshConf::instance()->removeTempHost(oldTarget);
-            }
-        }
-        updateTabTarget(impl);
+        finishSessionSave(impl, oldTarget);
 #ifdef FOSTERM_ENABLE_WEBVIEW2
         if(QWoWebBrowserWidget *web = qobject_cast<QWoWebBrowserWidget*>(impl)) {
             if(!QWoSshConf::instance()->isTempHost(newTarget)) {
@@ -1855,19 +1863,8 @@ void QWoShower::onSaveTempTabSession()
     if(ret == QWoSessionProperty::Save || ret == QWoSessionProperty::Connect) {
         QString savedName = dlg.lastSaveName();
         if(!savedName.isEmpty()) {
-            const bool wasTemp = QWoSshConf::instance()->isTempHost(target);
-            if(wasTemp && !isTargetReferencedElsewhere(target, impl)) {
-                QWoSshConf::instance()->removeTempHost(target);
-            }
-            if(QWoMainWindow *mw = QWoMainWindow::instance()) {
-                mw->migrateQuickCommandSessionGroup(
-                    (wasTemp ? QStringLiteral("temp:") : QStringLiteral("session:")) + target,
-                    !wasTemp,
-                    QStringLiteral("session:") + savedName,
-                    true);
-            }
             impl->setTargetName(savedName);
-            updateTabTarget(impl);
+            finishSessionSave(impl, target);
 #ifdef FOSTERM_ENABLE_WEBVIEW2
             if(QWoWebBrowserWidget *web = qobject_cast<QWoWebBrowserWidget*>(impl)) {
                 web->setProperty("webFixedTitle", true);
@@ -2004,20 +2001,29 @@ void QWoShower::notifyActiveTargetsChanged()
     emit activeTargetsChanged(targets);
 }
 
+void QWoShower::releaseTempHostIfUnused(const QString &target, QWidget *exclude)
+{
+    auto *conf = QWoSshConf::instance();
+    if(conf->isTempHost(target) && !isTargetReferencedElsewhere(target, exclude)) {
+        conf->removeTempHost(target);
+    }
+}
+
 bool QWoShower::isTargetReferencedElsewhere(const QString &target, QWidget *exclude) const
 {
     auto matchesWidget = [&](QWoShowerWidget *w) -> bool {
         if(w == nullptr || w == exclude) {
             return false;
         }
-        if(w->targetName() == target) {
+        auto *impl = qobject_cast<QWoTermWidgetImpl*>(w);
+        if(w->targetName() == target && (!impl || impl->isRemoteSession())) {
             return true;
         }
-        if(QWoTermWidgetImpl *impl = qobject_cast<QWoTermWidgetImpl*>(w)) {
+        if(impl) {
             QList<QPointer<QWoTermWidget>> terms = impl->termAll();
             for(int k = 0; k < terms.size(); ++k) {
                 QWoTermWidget *tw = terms.at(k);
-                if(tw != nullptr && tw->target() == target) {
+                if(tw && tw->termType() == QWoTermWidget::ETTRemoteTarget && tw->target() == target) {
                     return true;
                 }
             }

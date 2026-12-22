@@ -23,6 +23,8 @@ class QScrollArea;
 class QToolButton;
 class QFrame;
 class QMenu;
+class QWoShowerWidget;
+class QWoTermWidget;
 
 struct QuickCommandStep {
     int delayMs;
@@ -65,11 +67,12 @@ public:
     QList<QuickCommandItem> items() const;
     void reload();
     void refreshDisplayMetrics();
+    void setActiveTerminal(QWoShowerWidget *widget, QWoTermWidget *pane);
     void setActiveSession(const QString &sessionKey, bool persistent = true);
     QString activeSessionKey() const { return m_activeSessionKey; }
     QString currentGroup() const { return m_currentGroup; }
     void migrateSessionGroup(const QString &oldSessionKey, bool oldPersistent,
-                             const QString &newSessionKey, bool newPersistent);
+                             const QString &newSessionKey, bool newPersistent, bool keepTemp = false);
 
     static QByteArray buildPayload(const QuickCommandItem& item);
     static QList<QuickCommandStep> buildSteps(const QuickCommandItem& item);
@@ -113,6 +116,8 @@ private:
     bool showEditDialog(QuickCommandItem *item, bool isNew);
     int findIndexById(const QString& id) const;
     QStringList allGroups() const;
+    void refreshActiveGroup();
+    void removeSessionGroup(const QString &key, bool persistent);
     QString resolveGroupForActiveSession() const;
     void seedDefaultCommands();
 
