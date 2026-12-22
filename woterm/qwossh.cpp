@@ -12,6 +12,7 @@
 #include "qwossh.h"
 #include "qwosshconf.h"
 #include "qwosftpuploadpolicy.h"
+#include "qwosftptransferpolicy.h"
 #include "qkxver.h"
 #include "qwoutils.h"
 #include "qwosetting.h"
@@ -1034,16 +1035,22 @@ private:
         QDir().mkpath(QFileInfo(filePath).absolutePath());
         m_lfile.setFileName(filePath);
         const bool resume = policy == QWoSshFtp::TP_Append;
-        if(policy == QWoSshFtp::TP_Override && m_lfile.exists() && !m_lfile.remove()) {
-            m_userData.insert("errorString", m_lfile.errorString());
-            return -5;
-        }
-        const QIODevice::OpenMode mode = QFile::WriteOnly | (resume ? QFile::Append : QFile::NewOnly);
-        if(!m_lfile.open(mode)) {
+        if(!SftpTransferPolicy::openDownloadTarget(m_lfile, policy)) {
             m_userData.insert("errorString", m_lfile.errorString());
             return -6;
         }
         const qint64 seekOffset = resume ? m_lfile.size() : 0;
+        m_percent = (m_total > 0) ? SftpUploadPolicy::downloadProgress(seekOffset, m_total) : 0;
+        m_speedPerSecond = 0;
+        m_speedBytes = 0;
+        m_tickLast = QDateTime::currentSecsSinceEpoch();
+        m_progressTimer.start();
+        m_userData.insert("transferred", seekOffset);
+        m_userData.insert("total", m_total);
+        m_userData.remove("speed");
+        m_userData.insert("downloadOpened", true);
+        emit progress(MT_FTP_DOWNLOAD, m_percent, m_userData);
+        m_userData.remove("downloadOpened");
         if(m_total >= 0 && seekOffset >= m_total) {
             // Equal sizes still require a successful close. Oversized partial files
             // are rejected by the same final size check without appending anything.
@@ -1053,20 +1060,11 @@ private:
             return -8;
         }
 
-        m_percent = (m_total > 0) ? SftpUploadPolicy::downloadProgress(seekOffset, m_total) : 0;
-        m_speedPerSecond = 0;
-        m_speedBytes = 0;
-        m_tickLast = QDateTime::currentSecsSinceEpoch();
-        m_progressTimer.restart();
-        m_userData.insert("transferred", seekOffset);
-        m_userData.insert("total", m_total);
-        m_userData.remove("speed");
         sftp_file_set_nonblocking(m_rfile);
         m_asyncRequest = sftp_async_read_begin(m_rfile, MAX_BUFFER);
         if(m_asyncRequest < 0) {
             return -9;
         }
-        emit progress(MT_FTP_DOWNLOAD, m_percent, m_userData);
         return 1;
     }
 
@@ -1465,7 +1463,7 @@ private:
         m_speedPerSecond = 0;
         m_speedBytes = 0;
         m_tickLast = QDateTime::currentSecsSinceEpoch();
-        m_progressTimer.restart();
+        m_progressTimer.start();
         m_userData.insert("transferred", m_lfile.pos());
         m_userData.insert("total", m_total);
         m_userData.remove("speed");

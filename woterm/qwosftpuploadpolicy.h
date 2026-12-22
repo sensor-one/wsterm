@@ -130,10 +130,10 @@ inline QList<QFileInfo> collectDropFileInfos(const QList<QUrl> &urls)
     return result;
 }
 
-inline SftpUploadPlanResult resolveUploadBatch(
+inline SftpUploadPlanResult resolveTransferBatch(
     const QString &remoteDir,
     const QList<SftpUploadCandidate> &candidates,
-    const QHash<QString, SftpRemoteEntry> &remoteEntries,
+    const QHash<QString, SftpRemoteEntry> &destinationEntries,
     const std::function<SftpConflictChoice(const SftpUploadCandidate &, const SftpRemoteEntry &, int remainingConflicts)> &promptFn)
 {
     SftpUploadPlanResult result;
@@ -142,18 +142,18 @@ inline SftpUploadPlanResult resolveUploadBatch(
     }
 
     QHash<QString, SftpRemoteEntry> effectiveEntries;
-    QSet<QString> originallyOnServer;
-    for(auto it = remoteEntries.constBegin(); it != remoteEntries.constEnd(); ++it) {
+    QSet<QString> originalConflicts;
+    for(auto it = destinationEntries.constBegin(); it != destinationEntries.constEnd(); ++it) {
         if(it.value().exists) {
             const QString rp = joinRemotePath(remoteDir, it.key());
             effectiveEntries.insert(rp, it.value());
-            originallyOnServer.insert(rp);
+            originalConflicts.insert(rp);
         }
     }
 
     int remainingConflicts = 0;
     {
-        QSet<QString> projectedPaths = originallyOnServer;
+        QSet<QString> projectedPaths = originalConflicts;
         for(const SftpUploadCandidate &cand : candidates) {
             const QString rp = joinRemotePath(remoteDir, cand.fileName);
             if(projectedPaths.contains(rp)) {
@@ -191,15 +191,15 @@ inline SftpUploadPlanResult resolveUploadBatch(
             continue;
         }
 
-        const SftpRemoteEntry &remote = it.value();
-        const bool typeMismatch = (cand.isDir != remote.isDir);
+        const SftpRemoteEntry &existing = it.value();
+        const bool typeMismatch = (cand.isDir != existing.isDir);
         SftpConflictAction decision = SftpConflictAction::Cancel;
 
         if(hasApplyAll && !(typeMismatch && applyAllAction == SftpConflictAction::Overwrite)) {
             decision = applyAllAction;
         }else{
             SftpConflictChoice choice = promptFn
-                ? promptFn(cand, remote, remainingConflicts)
+                ? promptFn(cand, existing, remainingConflicts)
                 : SftpConflictChoice{SftpConflictAction::Cancel, false};
             decision = choice.action;
             if(typeMismatch && decision == SftpConflictAction::Overwrite) {
@@ -246,7 +246,7 @@ inline SftpUploadPlanResult resolveUploadBatch(
         task.remotePath = remotePath;
         task.isDir = cand.isDir;
         task.isAppend = false;
-        task.allowOverwrite = cand.isDir ? true : originallyOnServer.contains(remotePath);
+        task.allowOverwrite = cand.isDir || originalConflicts.contains(remotePath);
         result.tasks.append(task);
         result.overwrittenCount++;
 
@@ -260,6 +260,41 @@ inline SftpUploadPlanResult resolveUploadBatch(
     }
 
     return result;
+}
+
+inline SftpUploadPlanResult resolveUploadBatch(
+    const QString &remoteDir,
+    const QList<SftpUploadCandidate> &candidates,
+    const QHash<QString, SftpRemoteEntry> &remoteEntries,
+    const std::function<SftpConflictChoice(const SftpUploadCandidate &, const SftpRemoteEntry &, int)> &promptFn)
+{
+    return resolveTransferBatch(remoteDir, candidates, remoteEntries, promptFn);
+}
+
+inline SftpUploadPlanResult resolveDownloadBatch(
+    const QString &remoteDir,
+    const QString &localDir,
+    QList<SftpUploadCandidate> candidates,
+    const std::function<SftpConflictChoice(const SftpUploadCandidate &, const SftpRemoteEntry &, int)> &promptFn)
+{
+    // Both directions pair local and remote paths by name. For downloads the
+    // source metadata comes from the listing and the conflict snapshot is local.
+    QHash<QString, SftpRemoteEntry> localEntries;
+    for(auto &source : candidates) {
+        source.localPath = QDir::cleanPath(localDir + QStringLiteral("/") + source.fileName);
+        const QFileInfo info(source.localPath);
+        if(!info.exists()) {
+            continue;
+        }
+        SftpRemoteEntry entry;
+        entry.exists = true;
+        entry.isDir = info.isDir();
+        entry.isLink = info.isSymLink();
+        entry.size = entry.isDir ? 0 : info.size();
+        entry.modified = info.lastModified();
+        localEntries.insert(source.fileName, entry);
+    }
+    return resolveTransferBatch(remoteDir, candidates, localEntries, promptFn);
 }
 
 enum class SftpStatState

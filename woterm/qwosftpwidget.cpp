@@ -1814,68 +1814,33 @@ void QWoSftpWidget::onRemoteMenuDownload()
     }
     QWoSetting::setValue("zmodem/lastPath", pathSave);
 
-    QList<FileInfo> validItems;
-    validItems.reserve(lsfi.size());
-    int remainingConflicts = 0;
+    QList<SftpUploadCandidate> candidates;
+    candidates.reserve(lsfi.size());
     for(const FileInfo &fi : lsfi) {
         if(fi.name.isEmpty() || fi.name == QLatin1String(".") || fi.name == QLatin1String("..")) {
             continue;
         }
-        validItems.append(fi);
-        const QString fileLocal = QDir::cleanPath(pathSave + QStringLiteral("/") + fi.name);
-        if(QFileInfo::exists(fileLocal)) {
-            ++remainingConflicts;
-        }
+        SftpUploadCandidate source;
+        source.fileName = fi.name;
+        source.isDir = fi.isDir();
+        source.size = fi.isDir() ? 0 : fi.size;
+        source.modified = fi.date;
+        candidates.append(source);
     }
 
-    bool hasApplyAll = false;
-    SftpConflictAction applyAllAction = SftpConflictAction::Cancel;
+    const auto plan = SftpUploadPolicy::resolveDownloadBatch(
+        path, pathSave, candidates,
+        [this, &pathSave](const SftpUploadCandidate &source, const SftpRemoteEntry &existing, int remaining) {
+            return promptTransferConflict(true, pathSave, source, existing, remaining);
+        });
+    if(plan.cancelled || plan.tasks.isEmpty() || !canTransfer()) {
+        return;
+    }
+
     QStringList same;
-
-    for(const FileInfo &fi : validItems) {
-        const QString fileLocal = QDir::cleanPath(pathSave + QStringLiteral("/") + fi.name);
-        const QString fileRemote = SftpUploadPolicy::joinRemotePath(path, fi.name);
-        const QFileInfo localInfo(fileLocal);
-        if(localInfo.exists()) {
-            const bool typeMismatch = (fi.isDir() != localInfo.isDir());
-            SftpConflictAction action = SftpConflictAction::Cancel;
-            if(hasApplyAll && !typeMismatch) {
-                action = applyAllAction;
-            }else{
-                SftpUploadCandidate src;
-                src.localPath = fileRemote;
-                src.fileName = fi.name;
-                src.isDir = fi.isDir();
-                src.size = fi.isDir() ? 0 : fi.size;
-                src.modified = fi.date;
-
-                SftpRemoteEntry dst;
-                dst.exists = true;
-                dst.isDir = localInfo.isDir();
-                dst.isLink = localInfo.isSymLink();
-                dst.size = localInfo.isDir() ? 0 : localInfo.size();
-                dst.modified = localInfo.lastModified();
-
-                const SftpConflictChoice choice = promptTransferConflict(true, pathSave, src, dst, remainingConflicts);
-                action = choice.action;
-                if(choice.applyToAll && !typeMismatch
-                   && (action == SftpConflictAction::Overwrite || action == SftpConflictAction::Skip)) {
-                    hasApplyAll = true;
-                    applyAllAction = action;
-                }
-            }
-            if(remainingConflicts > 0) {
-                --remainingConflicts;
-            }
-            if(action == SftpConflictAction::Cancel) {
-                break;
-            }
-            if(action == SftpConflictAction::Skip || typeMismatch) {
-                continue;
-            }
-        }
-        if(!m_transfer->addTask(fileLocal, fileRemote, fi.isDir(), true, false)) {
-            same.append(fileRemote);
+    for(const auto &task : plan.tasks) {
+        if(!m_transfer->addTask(task.localPath, task.remotePath, task.isDir, true, task.isAppend, task.allowOverwrite)) {
+            same.append(task.remotePath);
         }
     }
     if(!same.isEmpty()) {

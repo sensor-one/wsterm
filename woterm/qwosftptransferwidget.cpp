@@ -20,6 +20,7 @@
 #include "qwoutils.h"
 #include "qkxlabelassist.h"
 #include "qwosftpuploadpolicy.h"
+#include "qwosftptransferpolicy.h"
 
 #include <QMouseEvent>
 #include <QPainter>
@@ -275,12 +276,12 @@ void QWoSftpTransferWidget::onTransferStart()
         QString local = m_taskDetail.value("local").toString();
         QString remote = m_taskDetail.value("remote").toString();
         bool append = m_taskDetail.value("append").toBool();
-        bool allowOverwrite = m_taskDetail.value("allowOverwrite", true).toBool();
+        bool allowOverwrite = m_taskDetail.value("allowOverwrite", false).toBool();
         QString uploadToken = m_taskDetail.value("uploadToken").toString();
         if(command == "upload") {
             uploadFile(local, remote, append, taskId, allowOverwrite, uploadToken);
         }else if(command == "download") {
-            downloadFile(remote, local, append, taskId);
+            downloadFile(remote, local, append, taskId, allowOverwrite);
         }else if(command == "listFile") {
             downloadDir(remote, local, taskId);
         }else if(command == "mkDir") {
@@ -384,7 +385,9 @@ void QWoSftpTransferWidget::onTransferCommandFinish(int type, const QVariantMap&
 
 void QWoSftpTransferWidget::onTransferProgress(int type, int v, const QVariantMap& userData)
 {
-    Q_UNUSED(type);
+    if(type == MT_FTP_DOWNLOAD && m_queueMode) {
+        SftpTransferPolicy::recordDownloadOpen(m_taskDetail, userData);
+    }
     const qint64 total = userData.contains("total") ? userData.value("total").toLongLong() : 0;
     const qint64 transferred = userData.contains("transferred") ? userData.value("transferred").toLongLong() : -1;
     if(userData.contains("speed")) {
@@ -559,7 +562,7 @@ void QWoSftpTransferWidget::runTask(const TaskInfo& ti)
         }
     }else{
         if(ti.isDown) {
-            downloadFile(ti.remote, ti.local, ti.isAppend, ti.taskId);
+            downloadFile(ti.remote, ti.local, ti.isAppend, ti.taskId, ti.allowOverwrite);
         }else{
             uploadFile(ti.local, ti.remote, ti.isAppend, ti.taskId, ti.allowOverwrite);
         }
@@ -598,7 +601,7 @@ bool QWoSftpTransferWidget::runNextSubTask(int tid)
                 QDir().mkpath(fileLocal);
                 continue;
             }
-            downloadFile(fileRemote, fileLocal, m_taskRun.isAppend, m_taskRun.taskId);
+            downloadFile(fileRemote, fileLocal, m_taskRun.isAppend, m_taskRun.taskId, m_taskRun.allowOverwrite);
             return true;
         }else{
             if(isDir) {
@@ -691,10 +694,7 @@ bool QWoSftpTransferWidget::uploadFile(const QString &_local, const QString &_re
         showWarningInPanel(tr("Error"), tr("Failed to start SFTP transfer channel."));
         return false;
     }
-    QWoSshFtp::TransferPolicy policy = append
-        ? QWoSshFtp::TP_Append
-        : (allowOverwrite ? QWoSshFtp::TP_Override : QWoSshFtp::TP_CreateExclusive);
-    m_sftp->upload(local, remote, policy, dm);
+    m_sftp->upload(local, remote, SftpTransferPolicy::filePolicy(append, allowOverwrite), dm);
     return true;
 }
 
@@ -717,6 +717,8 @@ bool QWoSftpTransferWidget::downloadDir(const QString &_remote, const QString &_
     QVariantMap dm;
     dm.insert("taskId", tid);
     dm.insert("basePath", remote);
+    dm.insert("remote", remote);
+    dm.insert("local", local);
     dm.insert("command", "listFile");
     m_taskDetail = dm;
     if((m_sftp == nullptr || !m_sftp->hasRunning()) && !reconnect()) {
@@ -728,7 +730,7 @@ bool QWoSftpTransferWidget::downloadDir(const QString &_remote, const QString &_
     return true;
 }
 
-bool QWoSftpTransferWidget::downloadFile(const QString &_remote, const QString &_local, bool append, int tid)
+bool QWoSftpTransferWidget::downloadFile(const QString &_remote, const QString &_local, bool append, int tid, bool allowOverwrite)
 {
     append = m_queueMode && append;
     m_abortExpected = EAbortNone;
@@ -749,6 +751,7 @@ bool QWoSftpTransferWidget::downloadFile(const QString &_remote, const QString &
     dm.insert("remote", remote);
     dm.insert("local", local);
     dm.insert("append", append);
+    dm.insert("allowOverwrite", allowOverwrite);
     dm.insert("command", "download");
     m_taskDetail = dm;
     if((m_sftp == nullptr || !m_sftp->hasRunning()) && !reconnect()) {
@@ -756,7 +759,7 @@ bool QWoSftpTransferWidget::downloadFile(const QString &_remote, const QString &
         showWarningInPanel(tr("Error"), tr("Failed to start SFTP transfer channel."));
         return false;
     }
-    m_sftp->download(remote, local, append ? QWoSshFtp::TP_Append : QWoSshFtp::TP_Override, dm);
+    m_sftp->download(remote, local, SftpTransferPolicy::filePolicy(append, allowOverwrite), dm);
     return true;
 }
 

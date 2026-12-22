@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "qwosftpuploadpolicy.h"
+#include "qwosftptransferpolicy.h"
 
 static int g_pass = 0;
 static int g_fail = 0;
@@ -41,9 +42,110 @@ static SftpRemoteEntry makeRemote(bool isDir = false, qint64 size = 50)
     return r;
 }
 
+static void testDownloadConflicts()
+{
+    using namespace SftpTransferPolicy;
+    QTemporaryDir dir;
+    check(dir.isValid(), "Temporary download directory is available");
+    if(!dir.isValid()) {
+        return;
+    }
+    QFile original(dir.filePath("existing"));
+    check(original.open(QFile::WriteOnly) && original.write("old") == 3, "Create conflicting file");
+    original.close();
+    check(QDir(dir.path()).mkdir("folder"), "Create conflicting directory");
+    const QList<SftpUploadCandidate> sources = {
+        makeCandidate("new"), makeCandidate("existing"), makeCandidate("folder")
+    };
+    int prompts = 0;
+    auto plan = SftpUploadPolicy::resolveDownloadBatch("/src", dir.path(), sources,
+        [&](const SftpUploadCandidate &, const SftpRemoteEntry &, int remaining) {
+            ++prompts;
+            check(remaining == 3 - prompts, "Download conflict count includes mismatches");
+            return prompts == 1 ? SftpConflictChoice{SftpConflictAction::Overwrite, true}
+                                : SftpConflictChoice{SftpConflictAction::Cancel, false};
+        });
+    check(prompts == 2 && plan.cancelled && plan.tasks.isEmpty(),
+          "Overwrite All asks again for mismatches and late Cancel discards every download");
+    prompts = 0;
+    plan = SftpUploadPolicy::resolveDownloadBatch("/src", dir.path(), sources,
+        [&](const SftpUploadCandidate &, const SftpRemoteEntry &, int) {
+            ++prompts;
+            return SftpConflictChoice{SftpConflictAction::Skip, true};
+        });
+    check(prompts == 1 && plan.skippedCount == 2 && plan.tasks.size() == 1,
+          "Download Skip All covers a subsequent type mismatch without prompting again");
+    if(plan.tasks.size() != 1) {
+        return;
+    }
+    const auto fresh = plan.tasks.first();
+    const auto initial = filePolicy(fresh.isAppend, fresh.allowOverwrite);
+    check(fresh.localPath == dir.filePath("new") && fresh.remotePath == "/src/new"
+              && initial == QWoSshFtp::TP_CreateExclusive,
+          "Absent local file is queued for exclusive creation with the correct paths");
+    QFile late(fresh.localPath);
+    check(late.open(QFile::WriteOnly) && late.write("other") == 5, "Create file after planning");
+    late.close();
+    check(!openDownloadTarget(late, initial), "Queued download refuses a newly created destination");
+    QVariantMap task{{"command", "download"}, {"taskId", 7}, {"local", fresh.localPath},
+                     {"remote", fresh.remotePath}, {"append", false}, {"allowOverwrite", false}};
+    auto retryPolicy = [&]() {
+        return filePolicy(task.value("append").toBool(), task.value("allowOverwrite").toBool());
+    };
+    recordDownloadOpen(task, task);
+    check(retryPolicy() == QWoSshFtp::TP_CreateExclusive && !openDownloadTarget(late, retryPolicy()),
+          "Pre-open progress and failed exclusive creation never authorize append on retry");
+    check(late.open(QFile::ReadOnly) && late.readAll() == "other", "Unconfirmed file remains intact");
+    late.close();
+
+    plan = SftpUploadPolicy::resolveDownloadBatch("/src", dir.path(),
+        {makeCandidate("missing-folder", true), makeCandidate("folder", true)},
+        [](const SftpUploadCandidate &, const SftpRemoteEntry &, int) {
+            return SftpConflictChoice{SftpConflictAction::Overwrite, false};
+        });
+    check(plan.tasks.size() == 2 && !plan.tasks.first().allowOverwrite && plan.tasks.last().allowOverwrite,
+          "Only a confirmed directory merge permits overwriting child files");
+
+    plan = SftpUploadPolicy::resolveDownloadBatch("/src", dir.path(),
+        {makeCandidate("partial"), makeCandidate("existing")},
+        [](const SftpUploadCandidate &, const SftpRemoteEntry &, int) {
+            return SftpConflictChoice{SftpConflictAction::Overwrite, false};
+        });
+    check(plan.tasks.size() == 2 && plan.overwrittenCount == 1, "Only one overwrite is approved");
+    for(const auto &entry : plan.tasks) {
+        task["local"] = entry.localPath;
+        task["remote"] = entry.remotePath;
+        task["append"] = entry.isAppend;
+        task["allowOverwrite"] = entry.allowOverwrite;
+        const auto policy = retryPolicy();
+        check(policy == (entry.localPath == original.fileName() ? QWoSshFtp::TP_Override
+                                                               : QWoSshFtp::TP_CreateExclusive),
+              "Only the confirmed conflict starts in overwrite mode");
+        QFile file(entry.localPath);
+        check(openDownloadTarget(file, policy) && file.size() == 0 && file.write("abc") == 3,
+              "First attempt starts with an empty destination");
+        file.close();
+        QVariantMap opened = task;
+        opened["downloadOpened"] = true;
+        opened["local"] = dir.filePath("different-child");
+        recordDownloadOpen(task, opened);
+        check(retryPolicy() == policy, "Another child of the same directory cannot enable resume");
+        opened["local"] = entry.localPath;
+        recordDownloadOpen(task, opened);
+        check(retryPolicy() == QWoSshFtp::TP_Append && !task.value("allowOverwrite").toBool(),
+              "Successful open converts restart into resume and consumes overwrite permission");
+        check(openDownloadTarget(file, retryPolicy()) && file.size() == 3 && file.write("def") == 3,
+              "Resume uses the partial file offset");
+        file.close();
+        check(file.open(QFile::ReadOnly) && file.readAll() == "abcdef",
+              "Restart preserves the original downloaded bytes");
+    }
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    testDownloadConflicts();
 
     // 1. No conflicts -> zero prompts, all uploaded directly with isAppend=false (TP_Override)
     {

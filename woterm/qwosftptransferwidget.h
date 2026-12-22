@@ -72,7 +72,7 @@ public:
     ~QWoSftpTransferWidget();
     bool isQueueMode();
     bool canAddTask();
-    bool addTask(const QString& pathLocal, const QString& pathRemote, bool isDir, bool isDown, bool isAppend, bool allowOverwrite = true);
+    bool addTask(const QString& pathLocal, const QString& pathRemote, bool isDir, bool isDown, bool isAppend, bool allowOverwrite);
     void release();
 signals:
     void commandStart(int type, const QVariantMap& userData);
@@ -111,7 +111,7 @@ private:
     bool uploadDir(const QString &local, const QString &remote, int tid);
     bool uploadFile(const QString &local, const QString &remote, bool append, int tid, bool allowOverwrite = true, const QString &uploadToken = QString());
     bool downloadDir(const QString &remote, const QString &local, int tid);
-    bool downloadFile(const QString &remote, const QString &local, bool append, int tid);
+    bool downloadFile(const QString &remote, const QString &local, bool append, int tid, bool allowOverwrite);
     QString logFilePath();
     int localTaskId();
     Q_INVOKABLE void resetAll();
