@@ -67,6 +67,7 @@
 #include "qwotermwidgetimpl.h"
 #include "qwosshtermwidgetimpl.h"
 #include "qwosshtermwidget.h"
+#include "qwoptytermwidget.h"
 #include "qwopasswordinput.h"
 
 #include <QApplication>
@@ -721,6 +722,12 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     QObject::connect(m_quickCmdBar, &QWoQuickCommandBar::closeRequested, this, [=]() {
         onToggleQuickCommandBar(false);
     });
+    QObject::connect(QWoSshConf::instance(), &QWoSshConf::serverRenamed, this,
+                     [this](const QString &oldName, const QString &newName) {
+        migrateQuickCommandSessionGroup(QStringLiteral("session:") + oldName, true,
+                                        QStringLiteral("session:") + newName, true);
+        syncQuickCommandBarSession();
+    });
     if(m_btnStatusQuickCmds) {
         m_btnStatusQuickCmds->setChecked(showQuickCmdBar);
     }
@@ -1363,6 +1370,7 @@ void QWoMainWindow::onActiveTargetsChanged(const QStringList &targets)
         m_sessions->setActiveTargets(targets);
     }
     syncSidebarSftpSession();
+    syncQuickCommandBarSession();
     updateStatusBarInfo();
 }
 
@@ -1493,6 +1501,60 @@ void QWoMainWindow::syncSidebarSftpSession()
         ? (sshTerm->connectionState() == QWoTermWidget::ECS_Connected)
         : (sshImpl->tabConnectionState() == QWoShowerWidget::eTabStateConnected);
     m_sftpPanel->setActiveSshSession(target, gid, owner, sshConnected);
+}
+
+void QWoMainWindow::syncQuickCommandBarSession()
+{
+    if(m_quickCmdBar == nullptr) {
+        return;
+    }
+    QWoShowerWidget *w = activeShowerWidget();
+    if(w == nullptr || w->showerType() == QWoShowerWidget::eSessionManager) {
+        m_quickCmdBar->setActiveSession(QString(), false);
+        return;
+    }
+    QWoTermWidget *pane = activeTermWidget();
+    if(pane != nullptr) {
+        if(auto *pty = qobject_cast<QWoPtyTermWidget*>(pane)) {
+            const QString keyName = pty->target().trimmed();
+            m_quickCmdBar->setActiveSession(
+                QStringLiteral("local:") + (keyName.isEmpty() ? QStringLiteral("default") : keyName),
+                true);
+            return;
+        }
+        const QString target = pane->target().trimmed();
+        if(!target.isEmpty()) {
+            const bool isTemp = QWoSshConf::instance()->isTempHost(target);
+            m_quickCmdBar->setActiveSession(
+                (isTemp ? QStringLiteral("temp:") : QStringLiteral("session:")) + target,
+                !isTemp);
+            return;
+        }
+    }
+    const QString target = w->targetName().trimmed();
+    if(target.isEmpty()) {
+        m_quickCmdBar->setActiveSession(QString(), false);
+        return;
+    }
+    if(w->showerType() == QWoShowerWidget::eSerialport) {
+        const bool saved = QWoSshConf::instance()->exists(target);
+        m_quickCmdBar->setActiveSession(
+            (saved ? QStringLiteral("session:") : QStringLiteral("serial:")) + target,
+            true);
+        return;
+    }
+    const bool isTemp = QWoSshConf::instance()->isTempHost(target);
+    m_quickCmdBar->setActiveSession(
+        (isTemp ? QStringLiteral("temp:") : QStringLiteral("session:")) + target,
+        !isTemp);
+}
+
+void QWoMainWindow::migrateQuickCommandSessionGroup(const QString &oldSessionKey, bool oldPersistent,
+                                                    const QString &newSessionKey, bool newPersistent)
+{
+    if(m_quickCmdBar != nullptr) {
+        m_quickCmdBar->migrateSessionGroup(oldSessionKey, oldPersistent, newSessionKey, newPersistent);
+    }
 }
 
 void QWoMainWindow::onAppStart()
@@ -1718,6 +1780,7 @@ void QWoMainWindow::onTabCurrentChanged(int idx)
     clearTabNotificationBadge(idx);
     clearTabOutputActivity(idx);
     syncSidebarSftpSession();
+    syncQuickCommandBarSession();
     updateStatusBarInfo();
     QTimer::singleShot(0, this, [this]() {
         focusActiveTabContent();
@@ -4961,6 +5024,7 @@ void QWoMainWindow::refreshLoggingStatus()
 void QWoMainWindow::onActiveTermFocusChanged()
 {
     syncSidebarSftpSession();
+    syncQuickCommandBarSession();
     updateStatusBarInfo();
 }
 
@@ -5156,6 +5220,7 @@ void QWoMainWindow::restoreLastState()
         m_defaultSftpDockVisible = sftpDock->isVisible();
     }
     syncSidebarSftpSession();
+    syncQuickCommandBarSession();
     updateSftpPanelActiveState();
     updateStatusBarInfo();
 

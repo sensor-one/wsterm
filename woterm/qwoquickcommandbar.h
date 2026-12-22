@@ -14,6 +14,7 @@
 #include <QWidget>
 #include <QPointer>
 #include <QList>
+#include <QHash>
 #include <QVariantMap>
 
 class QHBoxLayout;
@@ -64,6 +65,11 @@ public:
     QList<QuickCommandItem> items() const;
     void reload();
     void refreshDisplayMetrics();
+    void setActiveSession(const QString &sessionKey, bool persistent = true);
+    QString activeSessionKey() const { return m_activeSessionKey; }
+    QString currentGroup() const { return m_currentGroup; }
+    void migrateSessionGroup(const QString &oldSessionKey, bool oldPersistent,
+                             const QString &newSessionKey, bool newPersistent);
 
     static QByteArray buildPayload(const QuickCommandItem& item);
     static QList<QuickCommandStep> buildSteps(const QuickCommandItem& item);
@@ -107,11 +113,16 @@ private:
     bool showEditDialog(QuickCommandItem *item, bool isNew);
     int findIndexById(const QString& id) const;
     QStringList allGroups() const;
+    QString resolveGroupForActiveSession() const;
     void seedDefaultCommands();
 
 private:
     QList<QuickCommandItem> m_items;
+    QString m_defaultGroup;
     QString m_currentGroup;
+    QString m_activeSessionKey;
+    bool m_activeSessionPersistent;
+    QHash<QString, QString> m_tempSessionGroups;
     QList<QPointer<QToolButton>> m_cmdButtons;
     QPointer<QComboBox> m_comboGroup;
     QPointer<QScrollArea> m_scrollArea;

@@ -53,9 +53,10 @@
 #include <QScreen>
 #include <QDateTime>
 
-static const char *kQuickCmdInitializedKey = "quickCommandBar/initialized";
-static const char *kQuickCmdItemsKey       = "quickCommandBar/items";
-static const char *kQuickCmdGroupKey       = "quickCommandBar/group";
+static const char *kQuickCmdInitializedKey    = "quickCommandBar/initialized";
+static const char *kQuickCmdItemsKey          = "quickCommandBar/items";
+static const char *kQuickCmdGroupKey          = "quickCommandBar/group";
+static const char *kQuickCmdSessionGroupsKey  = "quickCommandBar/sessionGroups";
 
 QVariantMap QuickCommandItem::toVariantMap() const
 {
@@ -138,7 +139,9 @@ int QWoQuickCommandBar::resolveButtonWidth(int textWidth, int padWidth, int conf
 
 QWoQuickCommandBar::QWoQuickCommandBar(QWidget *parent)
     : QWidget(parent)
+    , m_defaultGroup(QStringLiteral("All"))
     , m_currentGroup(QStringLiteral("All"))
+    , m_activeSessionPersistent(false)
     , m_lastOverflowHideMs(0)
 {
     setObjectName("quickCommandBar");
@@ -289,10 +292,11 @@ void QWoQuickCommandBar::loadFromSettings()
             }
         }
     }
-    m_currentGroup = QWoSetting::value(kQuickCmdGroupKey, QStringLiteral("All")).toString();
-    if(m_currentGroup.isEmpty()) {
-        m_currentGroup = QStringLiteral("All");
+    m_defaultGroup = QWoSetting::value(kQuickCmdGroupKey, QStringLiteral("All")).toString();
+    if(m_defaultGroup.isEmpty()) {
+        m_defaultGroup = QStringLiteral("All");
     }
+    m_currentGroup = resolveGroupForActiveSession();
 }
 
 void QWoQuickCommandBar::saveToSettings()
@@ -303,7 +307,91 @@ void QWoQuickCommandBar::saveToSettings()
     }
     QWoSetting::setValue(kQuickCmdInitializedKey, true);
     QWoSetting::setValue(kQuickCmdItemsKey, list);
-    QWoSetting::setValue(kQuickCmdGroupKey, m_currentGroup);
+    QWoSetting::setValue(kQuickCmdGroupKey, m_defaultGroup);
+}
+
+QString QWoQuickCommandBar::resolveGroupForActiveSession() const
+{
+    const QString fallback = m_defaultGroup.isEmpty() ? QStringLiteral("All") : m_defaultGroup;
+    if(m_activeSessionKey.isEmpty()) {
+        return fallback;
+    }
+    if(m_activeSessionPersistent) {
+        const QVariantMap map = QWoSetting::value(kQuickCmdSessionGroupsKey).toMap();
+        const QString saved = map.value(m_activeSessionKey).toString();
+        return saved.isEmpty() ? fallback : saved;
+    }
+    const QString saved = m_tempSessionGroups.value(m_activeSessionKey);
+    return saved.isEmpty() ? fallback : saved;
+}
+
+void QWoQuickCommandBar::setActiveSession(const QString &sessionKey, bool persistent)
+{
+    const QString normalizedKey = sessionKey.trimmed();
+    const bool normalizedPersist = !normalizedKey.isEmpty() && persistent;
+    if(normalizedKey == m_activeSessionKey && normalizedPersist == m_activeSessionPersistent) {
+        return;
+    }
+    m_activeSessionKey = normalizedKey;
+    m_activeSessionPersistent = normalizedPersist;
+
+    const QString desiredGroup = resolveGroupForActiveSession();
+    const QString prevGroup = m_currentGroup;
+    m_currentGroup = desiredGroup;
+
+    if(m_comboGroup != nullptr) {
+        m_comboGroup->setToolTip(m_activeSessionKey.isEmpty()
+            ? tr("Filter Quick Command Group (default for new sessions)")
+            : tr("Filter Quick Command Group (remembered for this session)"));
+        m_comboGroup->blockSignals(true);
+        int idx = m_comboGroup->findData(m_currentGroup);
+        if(idx < 0) {
+            idx = 0;
+            m_currentGroup = QStringLiteral("All");
+        }
+        m_comboGroup->setCurrentIndex(idx);
+        m_comboGroup->blockSignals(false);
+    }
+    if(m_currentGroup != prevGroup) {
+        rebuildButtons();
+    }
+}
+
+void QWoQuickCommandBar::migrateSessionGroup(const QString &oldSessionKey, bool oldPersistent,
+                                             const QString &newSessionKey, bool newPersistent)
+{
+    const QString oldKey = oldSessionKey.trimmed();
+    const QString newKey = newSessionKey.trimmed();
+    if(oldKey.isEmpty() || newKey.isEmpty() || (oldKey == newKey && oldPersistent == newPersistent)) {
+        return;
+    }
+
+    QString savedGroup;
+    if(oldPersistent) {
+        QVariantMap map = QWoSetting::value(kQuickCmdSessionGroupsKey).toMap();
+        if(map.contains(oldKey)) {
+            savedGroup = map.take(oldKey).toString();
+            if(newPersistent && !savedGroup.isEmpty()) {
+                map.insert(newKey, savedGroup);
+            }
+            QWoSetting::setValue(kQuickCmdSessionGroupsKey, map);
+        }
+    }else if(m_tempSessionGroups.contains(oldKey)) {
+        savedGroup = m_tempSessionGroups.take(oldKey);
+        if(newPersistent && !savedGroup.isEmpty()) {
+            QVariantMap map = QWoSetting::value(kQuickCmdSessionGroupsKey).toMap();
+            map.insert(newKey, savedGroup);
+            QWoSetting::setValue(kQuickCmdSessionGroupsKey, map);
+        }
+    }
+    if(!newPersistent && !savedGroup.isEmpty()) {
+        m_tempSessionGroups.insert(newKey, savedGroup);
+    }
+
+    if(m_activeSessionKey == oldKey && m_activeSessionPersistent == oldPersistent) {
+        m_activeSessionKey = newKey;
+        m_activeSessionPersistent = newPersistent;
+    }
 }
 
 QStringList QWoQuickCommandBar::allGroups() const
@@ -684,7 +772,19 @@ void QWoQuickCommandBar::onGroupChanged(int index)
         return;
     }
     m_currentGroup = m_comboGroup->itemData(index).toString();
-    QWoSetting::setValue(kQuickCmdGroupKey, m_currentGroup);
+    if(m_currentGroup.isEmpty()) {
+        m_currentGroup = QStringLiteral("All");
+    }
+    if(m_activeSessionKey.isEmpty()) {
+        m_defaultGroup = m_currentGroup;
+        QWoSetting::setValue(kQuickCmdGroupKey, m_defaultGroup);
+    }else if(m_activeSessionPersistent) {
+        QVariantMap map = QWoSetting::value(kQuickCmdSessionGroupsKey).toMap();
+        map.insert(m_activeSessionKey, m_currentGroup);
+        QWoSetting::setValue(kQuickCmdSessionGroupsKey, map);
+    }else{
+        m_tempSessionGroups.insert(m_activeSessionKey, m_currentGroup);
+    }
     rebuildButtons();
 }
 
@@ -1432,6 +1532,7 @@ bool QWoQuickCommandBar::importFromCrtButtonBar(QWidget *parent)
     QWoSetting::setValue(kQuickCmdItemsKey, saveList);
     if(replaceAll) {
         QWoSetting::setValue(kQuickCmdGroupKey, QStringLiteral("All"));
+        QWoSetting::setValue(kQuickCmdSessionGroupsKey, QVariantMap());
     }
 
     QString doneMsg = tr("Successfully imported %1 quick command(s).").arg(addedCount);

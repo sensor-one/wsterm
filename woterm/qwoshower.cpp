@@ -1855,8 +1855,16 @@ void QWoShower::onSaveTempTabSession()
     if(ret == QWoSessionProperty::Save || ret == QWoSessionProperty::Connect) {
         QString savedName = dlg.lastSaveName();
         if(!savedName.isEmpty()) {
-            if(QWoSshConf::instance()->isTempHost(target) && !isTargetReferencedElsewhere(target, impl)) {
+            const bool wasTemp = QWoSshConf::instance()->isTempHost(target);
+            if(wasTemp && !isTargetReferencedElsewhere(target, impl)) {
                 QWoSshConf::instance()->removeTempHost(target);
+            }
+            if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+                mw->migrateQuickCommandSessionGroup(
+                    (wasTemp ? QStringLiteral("temp:") : QStringLiteral("session:")) + target,
+                    !wasTemp,
+                    QStringLiteral("session:") + savedName,
+                    true);
             }
             impl->setTargetName(savedName);
             updateTabTarget(impl);

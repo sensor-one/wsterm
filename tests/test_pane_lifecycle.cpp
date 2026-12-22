@@ -557,6 +557,86 @@ int main(int argc, char **argv)
         delete sh;
     }
 
+    // Per-session Quick Command Bar group memory, isolation, persistence, temp sessions, and rename migration
+    {
+        QuickCommandItem itemA;
+        itemA.id = "grp-a-1";
+        itemA.label = "ShowVer";
+        itemA.command = "show version";
+        itemA.group = "Cisco";
+        QuickCommandItem itemB;
+        itemB.id = "grp-b-1";
+        itemB.label = "SysStatus";
+        itemB.command = "uptime";
+        itemB.group = "Linux";
+        QWoSetting::setValue("quickCommandBar/initialized", true);
+        QWoSetting::setValue("quickCommandBar/items", QVariantList{itemA.toVariantMap(), itemB.toVariantMap()});
+        QWoSetting::setValue("quickCommandBar/group", "All");
+        QWoSetting::setValue("quickCommandBar/sessionGroups", QVariantMap());
+
+        QWoQuickCommandBar bar;
+        QComboBox *grpCombo = bar.findChild<QComboBox*>("quickCmdGroupCombo");
+        VERIFY(grpCombo != nullptr);
+        VERIFY(bar.currentGroup() == "All");
+
+        // Session A chooses Cisco -> does NOT affect global default or Session B
+        bar.setActiveSession("session:HostA", true);
+        VERIFY(bar.currentGroup() == "All");
+        grpCombo->setCurrentIndex(grpCombo->findData("Cisco"));
+        VERIFY(bar.currentGroup() == "Cisco");
+        VERIFY(QWoSetting::value("quickCommandBar/group").toString() == "All");
+
+        // Switch to Session B -> stays at global default "All"
+        bar.setActiveSession("session:HostB", true);
+        VERIFY(bar.currentGroup() == "All");
+        grpCombo->setCurrentIndex(grpCombo->findData("Linux"));
+        VERIFY(bar.currentGroup() == "Linux");
+
+        // Switch back to Session A -> restores Cisco; reload() keeps active session's group
+        bar.setActiveSession("session:HostA", true);
+        VERIFY(bar.currentGroup() == "Cisco");
+        bar.reload();
+        VERIFY(bar.currentGroup() == "Cisco");
+
+        // Temp session remembers group in memory without writing to persistent settings
+        bar.setActiveSession("temp:Quick1", false);
+        VERIFY(bar.currentGroup() == "All");
+        grpCombo->setCurrentIndex(grpCombo->findData("Linux"));
+        VERIFY(bar.currentGroup() == "Linux");
+        VERIFY(!QWoSetting::value("quickCommandBar/sessionGroups").toMap().contains("temp:Quick1"));
+        bar.setActiveSession("session:HostA", true);
+        VERIFY(bar.currentGroup() == "Cisco");
+        bar.setActiveSession("temp:Quick1", false);
+        VERIFY(bar.currentGroup() == "Linux");
+
+        // Migrating temp session -> saved session persists its chosen group
+        bar.migrateSessionGroup("temp:Quick1", false, "session:SavedQuick1", true);
+        VERIFY(QWoSetting::value("quickCommandBar/sessionGroups").toMap().value("session:SavedQuick1").toString() == "Linux");
+
+        // Renaming saved session migrates its group binding
+        bar.migrateSessionGroup("session:HostA", true, "session:HostA-Renamed", true);
+        const QVariantMap persisted = QWoSetting::value("quickCommandBar/sessionGroups").toMap();
+        VERIFY(!persisted.contains("session:HostA")
+               && persisted.value("session:HostA-Renamed").toString() == "Cisco");
+
+        // Fresh QWoQuickCommandBar instance (simulating restart) restores per-session groups
+        QWoQuickCommandBar restartedBar;
+        restartedBar.setActiveSession("session:HostA-Renamed", true);
+        VERIFY(restartedBar.currentGroup() == "Cisco");
+        restartedBar.setActiveSession("session:HostB", true);
+        VERIFY(restartedBar.currentGroup() == "Linux");
+        restartedBar.setActiveSession("session:SavedQuick1", true);
+        VERIFY(restartedBar.currentGroup() == "Linux");
+        restartedBar.setActiveSession("session:BrandNewHost", true);
+        VERIFY(restartedBar.currentGroup() == "All");
+
+        // Missing/deleted group falls back cleanly to All
+        QWoSetting::setValue("quickCommandBar/items", QVariantList{itemB.toVariantMap()});
+        restartedBar.reload();
+        restartedBar.setActiveSession("session:HostA-Renamed", true);
+        VERIFY(restartedBar.currentGroup() == "All");
+    }
+
     puts("test_pane_lifecycle: PASS");
     return 0;
 }

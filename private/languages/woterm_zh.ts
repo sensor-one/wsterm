@@ -6784,6 +6784,14 @@ Click to stop or open log.</source>
         <translation>按分组筛选快捷命令</translation>
     </message>
     <message>
+        <source>Filter Quick Command Group (default for new sessions)</source>
+        <translation>按分组筛选快捷命令（未单独设置的会话默认使用此分组）</translation>
+    </message>
+    <message>
+        <source>Filter Quick Command Group (remembered for this session)</source>
+        <translation>按分组筛选快捷命令（已按当前会话独立记住）</translation>
+    </message>
+    <message>
         <location filename="../../woterm/qwoquickcommandbar.cpp" line="345"/>
         <source>Add Custom Quick Command</source>
         <translation>添加自定义快捷命令</translation>
