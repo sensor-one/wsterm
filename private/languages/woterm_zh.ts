@@ -11361,6 +11361,10 @@ Click below to connect on demand.</source>
         <translation>进度</translation>
     </message>
     <message>
+        <source>Listing files...</source>
+        <translation>正在列出文件...</translation>
+    </message>
+    <message>
         <location filename="../../woterm/qwosftptransferwidget.ui" line="53"/>
         <source>Local:</source>
         <translation>本地：</translation>
@@ -12023,6 +12027,14 @@ Do you want to overwrite it?</source>
     <message>
         <source>Remote (Existing)</source>
         <translation>远端（已存在）</translation>
+    </message>
+    <message>
+        <source>Remote (Download)</source>
+        <translation>远端（待下载）</translation>
+    </message>
+    <message>
+        <source>Local (Existing)</source>
+        <translation>本地（已存在）</translation>
     </message>
     <message>
         <source>Local file is newer</source>

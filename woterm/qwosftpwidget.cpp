@@ -64,13 +64,16 @@
 #include <QStyle>
 #include <QSet>
 #include <QLocale>
+#include <QGuiApplication>
+#include <QScreen>
+#include <QWindow>
 
 #define SYNC_FOLLOW_FLAG    ("syncFollow")
 
 #define MAX_EDIT_FILE_SIZE_SUPPORT          (1024 * 1024 * 5)
 #define MAX_EDIT_FILE_SIZE_CONFIRM          (500*1024)
-#define TRANSFER_MAX_WIDTH      (600)
-#define TRANSFER_MIN_WIDTH      (150)
+#define TRANSFER_MAX_WIDTH      (560)
+#define TRANSFER_MIN_WIDTH      (180)
 
 QWoSftpWidget::QWoSftpWidget(const QString &target, int gid, bool assist, QWidget *parent)
     : QWidget(parent)
@@ -318,7 +321,7 @@ int QWoSftpWidget::textWidth(const QString &txt, const QFont &ft)
 bool QWoSftpWidget::canTransfer()
 {
     if(!m_transfer->canAddTask()) {
-        QKxMessageBox::message(this, tr("Reject request"), tr("Please wait until the current task is completed."), false);
+        showPanelMessage(QMessageBox::Information, tr("Reject request"), tr("Please wait until the current task is completed."));
         return false;
     }
     return true;
@@ -514,21 +517,9 @@ bool QWoSftpWidget::eventFilter(QObject *obj, QEvent *ev)
             }
         }
     } else if(obj == m_transfer) {
-        if(t == QEvent::Resize) {
-            QResizeEvent *re = (QResizeEvent*)ev;
-            QSize sz = re->size();
+        if(t == QEvent::Resize || t == QEvent::Show) {
             if(m_transfer) {
-                QRect rt = QRect(0, 0, sz.width(), sz.height());
-                sz = this->size();
-                rt.moveCenter(QPoint(sz.width() / 2, sz.height() / 2));
-                m_transfer->setGeometry(rt);
-            }
-        }else if(t == QEvent::Show) {
-            if(m_transfer) {
-                QRect rt = m_transfer->rect();
-                QSize sz = this->size();
-                rt.moveCenter(QPoint(sz.width() / 2, sz.height() / 2));
-                m_transfer->setGeometry(rt);
+                resetTransferGeometry();
             }
         }
     }
@@ -806,102 +797,194 @@ QHash<QString, SftpRemoteEntry> QWoSftpWidget::buildCachedRemoteEntries(const QL
     return entries;
 }
 
+void QWoSftpWidget::centerDialogInPanel(QDialog *dlg) const
+{
+    if(dlg == nullptr) {
+        return;
+    }
+    dlg->ensurePolished();
+    dlg->adjustSize();
+    const QRect anchorGlobal(mapToGlobal(QPoint(0, 0)), size());
+    QScreen *scr = QGuiApplication::screenAt(anchorGlobal.center());
+    if(!scr && window() && window()->windowHandle()) {
+        scr = window()->windowHandle()->screen();
+    }
+    if(!scr) {
+        scr = QGuiApplication::primaryScreen();
+    }
+    const QRect screenAvail = scr ? scr->availableGeometry() : QRect();
+    const QPoint initialPos = SftpUploadPolicy::computeCenteredDialogPos(anchorGlobal, dlg->size(), screenAvail);
+    dlg->move(initialPos);
+    QPointer<QDialog> guard(dlg);
+    QTimer::singleShot(0, dlg, [guard, anchorGlobal, screenAvail]() {
+        if(!guard) {
+            return;
+        }
+        const QSize frameSz = guard->frameGeometry().isValid() && !guard->frameGeometry().isEmpty()
+            ? guard->frameGeometry().size()
+            : guard->size();
+        guard->move(SftpUploadPolicy::computeCenteredDialogPos(anchorGlobal, frameSz, screenAvail));
+    });
+}
+
+int QWoSftpWidget::showPanelMessage(int icon, const QString &title, const QString &text, int buttons)
+{
+    QKxMessageBox box(static_cast<QMessageBox::Icon>(icon),
+                      title,
+                      text,
+                      static_cast<QMessageBox::StandardButtons>(buttons),
+                      this);
+    centerDialogInPanel(&box);
+    return box.exec();
+}
+
 SftpConflictChoice QWoSftpWidget::promptUploadConflict(const QString &remoteDir,
                                                        const SftpUploadCandidate &local,
                                                        const SftpRemoteEntry &remote,
                                                        int remainingConflicts)
 {
+    return promptTransferConflict(false, remoteDir, local, remote, remainingConflicts);
+}
+
+SftpConflictChoice QWoSftpWidget::promptTransferConflict(bool isDownload,
+                                                         const QString &targetDir,
+                                                         const SftpUploadCandidate &source,
+                                                         const SftpRemoteEntry &existing,
+                                                         int remainingConflicts)
+{
     SftpConflictChoice result;
     result.action = SftpConflictAction::Cancel;
     result.applyToAll = false;
 
-    const bool typeMismatch = (local.isDir != remote.isDir);
-    const QString remotePath = SftpUploadPolicy::joinRemotePath(remoteDir, local.fileName);
+    const bool typeMismatch = (source.isDir != existing.isDir);
+    const QString targetPath = isDownload
+        ? QDir::cleanPath(targetDir + QStringLiteral("/") + source.fileName)
+        : SftpUploadPolicy::joinRemotePath(targetDir, source.fileName);
+
+    const int panelW = width();
+    const bool narrowPanel = (panelW > 0 && panelW < 420);
+    const int maxDialogW = (panelW > 200) ? qBound(220, panelW - 16, 460) : 460;
+    const int minDialogW = qMin(maxDialogW, narrowPanel ? 220 : 380);
 
     QDialog dlg(this);
     dlg.setWindowFlags(dlg.windowFlags() & ~Qt::WindowContextHelpButtonHint);
     dlg.setWindowTitle(tr("File Already Exists"));
-    dlg.setMinimumWidth(460);
+    dlg.setMinimumWidth(minDialogW);
+    dlg.setMaximumWidth(maxDialogW);
 
     QVBoxLayout *mainLayout = new QVBoxLayout(&dlg);
-    mainLayout->setContentsMargins(16, 16, 16, 14);
-    mainLayout->setSpacing(12);
+    mainLayout->setContentsMargins(narrowPanel ? 12 : 16, narrowPanel ? 12 : 16, narrowPanel ? 12 : 16, narrowPanel ? 12 : 14);
+    mainLayout->setSpacing(narrowPanel ? 8 : 12);
 
     QHBoxLayout *headerLayout = new QHBoxLayout();
-    headerLayout->setSpacing(12);
+    headerLayout->setSpacing(narrowPanel ? 8 : 12);
 
     QLabel *iconLabel = new QLabel(&dlg);
     QIcon warnIcon = dlg.style()->standardIcon(QStyle::SP_MessageBoxWarning, nullptr, &dlg);
-    iconLabel->setPixmap(warnIcon.pixmap(32, 32));
+    const int iconPx = narrowPanel ? 24 : 32;
+    iconLabel->setPixmap(warnIcon.pixmap(iconPx, iconPx));
     iconLabel->setAlignment(Qt::AlignTop | Qt::AlignHCenter);
     iconLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     headerLayout->addWidget(iconLabel);
 
     QString headline;
     if(typeMismatch) {
-        headline = local.isDir
-            ? tr("A file named \"%1\" already exists in \"%2\" and cannot be overwritten by a folder.").arg(local.fileName, remoteDir)
-            : tr("A folder named \"%1\" already exists in \"%2\" and cannot be overwritten by a file.").arg(local.fileName, remoteDir);
-    }else if(local.isDir) {
-        headline = tr("A folder named \"%1\" already exists in \"%2\".\nDo you want to overwrite existing files inside it?").arg(local.fileName, remoteDir);
+        headline = source.isDir
+            ? tr("A file named \"%1\" already exists in \"%2\" and cannot be overwritten by a folder.").arg(source.fileName, targetDir)
+            : tr("A folder named \"%1\" already exists in \"%2\" and cannot be overwritten by a file.").arg(source.fileName, targetDir);
+    }else if(source.isDir) {
+        headline = tr("A folder named \"%1\" already exists in \"%2\".\nDo you want to overwrite existing files inside it?").arg(source.fileName, targetDir);
     }else{
-        headline = tr("A file named \"%1\" already exists in \"%2\".\nDo you want to overwrite it?").arg(local.fileName, remoteDir);
+        headline = tr("A file named \"%1\" already exists in \"%2\".\nDo you want to overwrite it?").arg(source.fileName, targetDir);
     }
 
     QLabel *msgLabel = new QLabel(headline, &dlg);
     msgLabel->setWordWrap(true);
     msgLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    msgLabel->setToolTip(remotePath);
+    msgLabel->setToolTip(targetPath);
     headerLayout->addWidget(msgLabel, 1);
     mainLayout->addLayout(headerLayout);
 
     QFrame *infoFrame = new QFrame(&dlg);
     infoFrame->setFrameShape(QFrame::StyledPanel);
     infoFrame->setFrameShadow(QFrame::Plain);
-    QGridLayout *grid = new QGridLayout(infoFrame);
-    grid->setContentsMargins(10, 8, 10, 8);
-    grid->setHorizontalSpacing(14);
-    grid->setVerticalSpacing(6);
 
     auto formatTime = [](const QDateTime &dt) -> QString {
         return dt.isValid() ? dt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")) : QStringLiteral("-");
     };
-    auto formatKindAndSize = [&](bool isDir, qint64 sz) -> QString {
+    auto formatKindAndSize = [&](bool isDir, qint64 sz, bool compact) -> QString {
         if(isDir) {
             return tr("Folder");
+        }
+        if(compact) {
+            return SftpUploadPolicy::formatByteSize(sz);
         }
         return QStringLiteral("%1 (%2 B)").arg(SftpUploadPolicy::formatByteSize(sz), QLocale().toString(sz));
     };
 
-    QLabel *hdrSource = new QLabel(tr("Source"), infoFrame);
-    QLabel *hdrSize = new QLabel(tr("Size"), infoFrame);
-    QLabel *hdrModified = new QLabel(tr("Modified"), infoFrame);
-    QFont boldFont = hdrSource->font();
-    boldFont.setBold(true);
-    hdrSource->setFont(boldFont);
-    hdrSize->setFont(boldFont);
-    hdrModified->setFont(boldFont);
+    const QString sourceRole = isDownload ? tr("Remote (Download)") : tr("Local (Upload)");
+    const QString existingRole = isDownload ? tr("Local (Existing)") : tr("Remote (Existing)");
 
-    grid->addWidget(hdrSource, 0, 0);
-    grid->addWidget(hdrSize, 0, 1);
-    grid->addWidget(hdrModified, 0, 2);
+    if(narrowPanel) {
+        QVBoxLayout *compactLayout = new QVBoxLayout(infoFrame);
+        compactLayout->setContentsMargins(8, 6, 8, 6);
+        compactLayout->setSpacing(4);
+        QLabel *srcLbl = new QLabel(
+            QStringLiteral("<b>%1:</b> %2  |  %3")
+                .arg(sourceRole.toHtmlEscaped(),
+                     formatKindAndSize(source.isDir, source.size, true).toHtmlEscaped(),
+                     formatTime(source.modified).toHtmlEscaped()),
+            infoFrame);
+        srcLbl->setWordWrap(true);
+        QLabel *dstLbl = new QLabel(
+            QStringLiteral("<b>%1:</b> %2  |  %3")
+                .arg(existingRole.toHtmlEscaped(),
+                     formatKindAndSize(existing.isDir, existing.size, true).toHtmlEscaped(),
+                     formatTime(existing.modified).toHtmlEscaped()),
+            infoFrame);
+        dstLbl->setWordWrap(true);
+        compactLayout->addWidget(srcLbl);
+        compactLayout->addWidget(dstLbl);
+    }else{
+        QGridLayout *grid = new QGridLayout(infoFrame);
+        grid->setContentsMargins(10, 8, 10, 8);
+        grid->setHorizontalSpacing(14);
+        grid->setVerticalSpacing(6);
 
-    grid->addWidget(new QLabel(tr("Local (Upload)"), infoFrame), 1, 0);
-    grid->addWidget(new QLabel(formatKindAndSize(local.isDir, local.size), infoFrame), 1, 1);
-    grid->addWidget(new QLabel(formatTime(local.modified), infoFrame), 1, 2);
+        QLabel *hdrSource = new QLabel(tr("Source"), infoFrame);
+        QLabel *hdrSize = new QLabel(tr("Size"), infoFrame);
+        QLabel *hdrModified = new QLabel(tr("Modified"), infoFrame);
+        QFont boldFont = hdrSource->font();
+        boldFont.setBold(true);
+        hdrSource->setFont(boldFont);
+        hdrSize->setFont(boldFont);
+        hdrModified->setFont(boldFont);
 
-    grid->addWidget(new QLabel(tr("Remote (Existing)"), infoFrame), 2, 0);
-    grid->addWidget(new QLabel(formatKindAndSize(remote.isDir, remote.size), infoFrame), 2, 1);
-    grid->addWidget(new QLabel(formatTime(remote.modified), infoFrame), 2, 2);
+        grid->addWidget(hdrSource, 0, 0);
+        grid->addWidget(hdrSize, 0, 1);
+        grid->addWidget(hdrModified, 0, 2);
 
-    grid->setColumnStretch(1, 1);
-    grid->setColumnStretch(2, 1);
+        grid->addWidget(new QLabel(sourceRole, infoFrame), 1, 0);
+        grid->addWidget(new QLabel(formatKindAndSize(source.isDir, source.size, false), infoFrame), 1, 1);
+        grid->addWidget(new QLabel(formatTime(source.modified), infoFrame), 1, 2);
+
+        grid->addWidget(new QLabel(existingRole, infoFrame), 2, 0);
+        grid->addWidget(new QLabel(formatKindAndSize(existing.isDir, existing.size, false), infoFrame), 2, 1);
+        grid->addWidget(new QLabel(formatTime(existing.modified), infoFrame), 2, 2);
+
+        grid->setColumnStretch(1, 1);
+        grid->setColumnStretch(2, 1);
+    }
     mainLayout->addWidget(infoFrame);
 
-    if(!local.isDir && !remote.isDir) {
+    if(!source.isDir && !existing.isDir) {
+        const qint64 localSize = isDownload ? existing.size : source.size;
+        const qint64 remoteSize = isDownload ? source.size : existing.size;
+        const QDateTime localTime = isDownload ? existing.modified : source.modified;
+        const QDateTime remoteTime = isDownload ? source.modified : existing.modified;
         QStringList hints;
-        if(local.modified.isValid() && remote.modified.isValid()) {
-            const qint64 diffSec = remote.modified.secsTo(local.modified);
+        if(localTime.isValid() && remoteTime.isValid()) {
+            const qint64 diffSec = remoteTime.secsTo(localTime);
             if(diffSec > 1) {
                 hints.append(tr("Local file is newer"));
             }else if(diffSec < -1) {
@@ -910,15 +993,16 @@ SftpConflictChoice QWoSftpWidget::promptUploadConflict(const QString &remoteDir,
                 hints.append(tr("Same modification time"));
             }
         }
-        if(local.size > remote.size) {
+        if(localSize > remoteSize) {
             hints.append(tr("Local file is larger"));
-        }else if(local.size < remote.size) {
+        }else if(localSize < remoteSize) {
             hints.append(tr("Remote file is larger"));
         }else{
             hints.append(tr("Same file size"));
         }
         if(!hints.isEmpty()) {
             QLabel *hintLabel = new QLabel(hints.join(QStringLiteral("  |  ")), &dlg);
+            hintLabel->setWordWrap(true);
             QPalette pal = hintLabel->palette();
             pal.setColor(QPalette::WindowText, pal.color(QPalette::Disabled, QPalette::WindowText));
             hintLabel->setPalette(pal);
@@ -933,7 +1017,7 @@ SftpConflictChoice QWoSftpWidget::promptUploadConflict(const QString &remoteDir,
     }
 
     QHBoxLayout *btnLayout = new QHBoxLayout();
-    btnLayout->setSpacing(8);
+    btnLayout->setSpacing(narrowPanel ? 6 : 8);
     btnLayout->addStretch(1);
 
     QPushButton *btnOverwrite = new QPushButton(tr("Overwrite"), &dlg);
@@ -965,6 +1049,8 @@ SftpConflictChoice QWoSftpWidget::promptUploadConflict(const QString &remoteDir,
         result.action = SftpConflictAction::Cancel;
         dlg.reject();
     });
+
+    centerDialogInPanel(&dlg);
 
     if(dlg.exec() != QDialog::Accepted) {
         result.action = SftpConflictAction::Cancel;
@@ -1018,7 +1104,8 @@ void QWoSftpWidget::finishUploadCheck(const PendingUploadBatch &batch, const QHa
     }
     if(!same.isEmpty()) {
         QString msg = same.join('\n');
-        QKxMessageBox::message(this, tr("Upload information"), tr("The following files are already in the transfer queue:") + "\n" + msg, false);
+        showPanelMessage(QMessageBox::Information, tr("Upload information"),
+                         tr("The following files are already in the transfer queue:") + "\n" + msg);
     }
 }
 
@@ -1050,7 +1137,7 @@ void QWoSftpWidget::runUploadTask(const QList<QFileInfo> &lsfi)
 
     const QString targetDir = m_remoteModel ? m_remoteModel->path() : QString();
     if(targetDir.isEmpty()) {
-        QKxMessageBox::message(this, tr("Upload information"), tr("Remote directory is not ready yet."), false);
+        showPanelMessage(QMessageBox::Information, tr("Upload information"), tr("Remote directory is not ready yet."));
         return;
     }
 
@@ -1059,8 +1146,8 @@ void QWoSftpWidget::runUploadTask(const QList<QFileInfo> &lsfi)
     batch.files = validFiles;
 
     if(m_sftp == nullptr) {
-        QKxMessageBox::warning(this, tr("Upload paused"),
-                               tr("Cannot verify existing remote files because the SFTP session is not connected. Upload cancelled to prevent accidental overwrite."));
+        showPanelMessage(QMessageBox::Warning, tr("Upload paused"),
+                         tr("Cannot verify existing remote files because the SFTP session is not connected. Upload cancelled to prevent accidental overwrite."));
         return;
     }
 
@@ -1106,21 +1193,44 @@ QKxBubbleSyncWidget *QWoSftpWidget::bubbleSyncGet()
 
 void QWoSftpWidget::resetTransferGeometry()
 {
-    QSize sz = this->size();
-    QRect rt = m_transfer->rect();
+    if(m_transfer == nullptr) {
+        return;
+    }
+    const QSize sz = this->size();
+    const int preferW = transferPreferWidth();
+    if(m_transfer->minimumWidth() != preferW || m_transfer->maximumWidth() != preferW) {
+        m_transfer->setFixedWidth(preferW);
+    }
+    QSize tsz = m_transfer->size();
+    if(tsz.height() <= 0) {
+        tsz = m_transfer->sizeHint();
+    }
+    const int maxH = qMax(120, sz.height() - 12);
+    QRect rt(0, 0, preferW, qMin(tsz.height(), maxH));
     rt.moveCenter(QPoint(sz.width() / 2, sz.height() / 2));
-    m_transfer->setGeometry(rt);
+    if(rt.left() < 0) {
+        rt.moveLeft(0);
+    }
+    if(rt.top() < 0) {
+        rt.moveTop(0);
+    }
+    if(m_transfer->geometry() != rt) {
+        m_transfer->setGeometry(rt);
+    }
 }
 
 int QWoSftpWidget::transferPreferWidth()
 {
-    QSize sz = this->size();
-    int w = sz.width() - 20;
+    const QSize sz = this->size();
+    if(sz.width() <= 0) {
+        return TRANSFER_MIN_WIDTH;
+    }
+    int w = sz.width() - 16;
     if(w > TRANSFER_MAX_WIDTH) {
         return TRANSFER_MAX_WIDTH;
     }
     if(w < TRANSFER_MIN_WIDTH) {
-        return TRANSFER_MIN_WIDTH;
+        return qMax(120, sz.width() - 8);
     }
     return w;
 }
@@ -1698,51 +1808,82 @@ void QWoSftpWidget::onRemoteMenuDownload()
     }else{
         pathSave = m_localModel->path();
         if(pathSave.isEmpty()) {
-            QKxMessageBox::message(this, tr("Parameter error"), tr("Please select directory to save it."), false);
+            showPanelMessage(QMessageBox::Information, tr("Parameter error"), tr("Please select directory to save it."));
             return;
         }
     }
     QWoSetting::setValue("zmodem/lastPath", pathSave);
 
-    QStringList same;
-    int typeTransfer = QMessageBox::No;
-    for(int i = 0; i < lsfi.length(); i++) {
-        FileInfo fi = lsfi.at(i);
-        if(fi.name == "." || fi.name == "..") {
+    QList<FileInfo> validItems;
+    validItems.reserve(lsfi.size());
+    int remainingConflicts = 0;
+    for(const FileInfo &fi : lsfi) {
+        if(fi.name.isEmpty() || fi.name == QLatin1String(".") || fi.name == QLatin1String("..")) {
             continue;
         }
-        QString path = m_remoteModel->path();
-        QString fileLocal = pathSave + "/" + fi.name;
-        QString fileRemote = QDir::cleanPath(path + "/" + fi.name);
-        if(QFile::exists(fileLocal)) {
-            if(typeTransfer == QMessageBox::Yes ||
-                    typeTransfer == QMessageBox::No){
-                QMessageBox::StandardButtons buttonType = QMessageBox::Yes|QMessageBox::No;
-                if(m_isUltimate && lsfi.length() > 1) {
-                    buttonType |= QMessageBox::YesToAll|QMessageBox::NoToAll;
-                }
-                typeTransfer = QKxMessageBox::warning(this, tr("FileExist"),
-                                                    tr("has the same name in the target path. override it?"),
-                                                    buttonType);
-                if(!m_isUltimate && typeTransfer != QMessageBox::Yes) {
-                    return;
+        validItems.append(fi);
+        const QString fileLocal = QDir::cleanPath(pathSave + QStringLiteral("/") + fi.name);
+        if(QFileInfo::exists(fileLocal)) {
+            ++remainingConflicts;
+        }
+    }
+
+    bool hasApplyAll = false;
+    SftpConflictAction applyAllAction = SftpConflictAction::Cancel;
+    QStringList same;
+
+    for(const FileInfo &fi : validItems) {
+        const QString fileLocal = QDir::cleanPath(pathSave + QStringLiteral("/") + fi.name);
+        const QString fileRemote = SftpUploadPolicy::joinRemotePath(path, fi.name);
+        const QFileInfo localInfo(fileLocal);
+        if(localInfo.exists()) {
+            const bool typeMismatch = (fi.isDir() != localInfo.isDir());
+            SftpConflictAction action = SftpConflictAction::Cancel;
+            if(hasApplyAll && !typeMismatch) {
+                action = applyAllAction;
+            }else{
+                SftpUploadCandidate src;
+                src.localPath = fileRemote;
+                src.fileName = fi.name;
+                src.isDir = fi.isDir();
+                src.size = fi.isDir() ? 0 : fi.size;
+                src.modified = fi.date;
+
+                SftpRemoteEntry dst;
+                dst.exists = true;
+                dst.isDir = localInfo.isDir();
+                dst.isLink = localInfo.isSymLink();
+                dst.size = localInfo.isDir() ? 0 : localInfo.size();
+                dst.modified = localInfo.lastModified();
+
+                const SftpConflictChoice choice = promptTransferConflict(true, pathSave, src, dst, remainingConflicts);
+                action = choice.action;
+                if(choice.applyToAll && !typeMismatch
+                   && (action == SftpConflictAction::Overwrite || action == SftpConflictAction::Skip)) {
+                    hasApplyAll = true;
+                    applyAllAction = action;
                 }
             }
+            if(remainingConflicts > 0) {
+                --remainingConflicts;
+            }
+            if(action == SftpConflictAction::Cancel) {
+                break;
+            }
+            if(action == SftpConflictAction::Skip || typeMismatch) {
+                continue;
+            }
         }
-        bool isAppend = true;
-        if(typeTransfer == QMessageBox::Yes || typeTransfer == QMessageBox::YesToAll) {
-            isAppend = false;
-        }
-        if(!m_transfer->addTask(fileLocal, fileRemote, fi.isDir(), true, isAppend)) {
+        if(!m_transfer->addTask(fileLocal, fileRemote, fi.isDir(), true, false)) {
             same.append(fileRemote);
         }
     }
     if(!same.isEmpty()) {
         QString msg = same.join('\n');
         if(m_isUltimate) {
-            QKxMessageBox::message(this, tr("Download information"), tr("the follow files has exist:")+"\n"+msg, false);
+            showPanelMessage(QMessageBox::Information, tr("Download information"), tr("the follow files has exist:")+"\n"+msg);
         }else{
-            QKxMessageBox::message(this, tr("Download information"), tr("the follow files has exist or version restrictions:")+"\n"+msg, false);
+            showPanelMessage(QMessageBox::Information, tr("Download information"), tr("the follow files has exist or version restrictions:")+"\n"+msg);
         }
     }
 }
@@ -2239,6 +2380,9 @@ void QWoSftpWidget::onFileWatchStopArrived(const QString &_file)
 
 void QWoSftpWidget::onTransferCommandStart(int type, const QVariantMap& userData)
 {
+    Q_UNUSED(type);
+    Q_UNUSED(userData);
+    resetTransferGeometry();
     if(!m_transfer->isVisible()) {
         QTimer::singleShot(0, this, SLOT(onTransferAdjustSize()));
     }
@@ -2274,7 +2418,11 @@ void QWoSftpWidget::onTransferCommandFinish(int type, const QVariantMap& userDat
 
 void QWoSftpWidget::onTransferAdjustSize()
 {
-    m_transfer->adjustSize();
+    if(m_transfer) {
+        m_transfer->setFixedWidth(transferPreferWidth());
+        m_transfer->adjustSize();
+        resetTransferGeometry();
+    }
 }
 
 void QWoSftpWidget::onCommandStart(int t, const QVariantMap& userData)
@@ -2365,8 +2513,8 @@ void QWoSftpWidget::onCommandFinish(int t, const QVariantMap& userData)
         PendingUploadBatch batch = m_pendingUploads.take(checkId);
         if(reason == "fatal") {
             release();
-            QKxMessageBox::warning(this, tr("Upload paused"),
-                                   tr("Failed to check existing remote files because the SFTP connection was lost. Upload cancelled to prevent accidental overwrite."));
+            showPanelMessage(QMessageBox::Warning, tr("Upload paused"),
+                             tr("Failed to check existing remote files because the SFTP connection was lost. Upload cancelled to prevent accidental overwrite."));
             return;
         }
         if(reason == "abort") {
@@ -2382,7 +2530,7 @@ void QWoSftpWidget::onCommandFinish(int t, const QVariantMap& userData)
             if(!errStr.isEmpty()) {
                 msg += QStringLiteral("\n") + tr("Reason: %1").arg(errStr);
             }
-            QKxMessageBox::warning(this, tr("Upload paused"), msg);
+            showPanelMessage(QMessageBox::Warning, tr("Upload paused"), msg);
             return;
         }
         QHash<QString, SftpRemoteEntry> remoteEntries;

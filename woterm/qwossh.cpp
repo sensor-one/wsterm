@@ -411,6 +411,8 @@ class QWoPowerSftp : public QWoSshFtp
     sftp_file m_rfile;
     qint64 m_total;
     int m_asyncRequest, m_percent, m_tickLast, m_speedPerSecond;
+    qint64 m_speedBytes;
+    QElapsedTimer m_progressTimer;
     QByteArray m_pathCurrent;
     QByteArray m_uploadFinalRemote;
     QByteArray m_uploadTempRemote;
@@ -439,6 +441,12 @@ public:
      , m_sftp(nullptr)
      , m_opAsync(eNone)
      , m_rfile(nullptr)
+     , m_total(0)
+     , m_asyncRequest(0)
+     , m_percent(0)
+     , m_tickLast(0)
+     , m_speedPerSecond(0)
+     , m_speedBytes(0)
      , m_uploadPolicy(QWoSshFtp::TP_Override)
      , m_uploadPreserveMode(0)
      , m_hasUploadPreserveMode(false)
@@ -997,8 +1005,11 @@ private:
             m_userData.insert("errorString", message.arg(m_total).arg(m_lfile.size()));
             code = -11;
         }
+        const qint64 finalSize = m_lfile.size();
         m_lfile.close();
         if(code == 0) {
+            m_userData.insert("transferred", finalSize);
+            m_userData.insert("total", m_total >= 0 ? m_total : finalSize);
             emit progress(MT_FTP_DOWNLOAD, 100, m_userData);
         }
         handleCommandFinish(MT_FTP_DOWNLOAD, result.isEmpty() ? reasonResult(code, m_userData) : result);
@@ -1042,12 +1053,21 @@ private:
             return -8;
         }
 
-        m_percent = 0;
+        m_percent = (m_total > 0) ? SftpUploadPolicy::downloadProgress(seekOffset, m_total) : 0;
         m_speedPerSecond = 0;
+        m_speedBytes = 0;
         m_tickLast = QDateTime::currentSecsSinceEpoch();
+        m_progressTimer.restart();
+        m_userData.insert("transferred", seekOffset);
+        m_userData.insert("total", m_total);
+        m_userData.remove("speed");
         sftp_file_set_nonblocking(m_rfile);
         m_asyncRequest = sftp_async_read_begin(m_rfile, MAX_BUFFER);
-        return m_asyncRequest < 0 ? -9 : 1;
+        if(m_asyncRequest < 0) {
+            return -9;
+        }
+        emit progress(MT_FTP_DOWNLOAD, m_percent, m_userData);
+        return 1;
     }
 
     int _runDownloading() {
@@ -1067,24 +1087,39 @@ private:
             return -10;
         }
         m_speedPerSecond += n;
+        m_speedBytes += n;
         m_asyncRequest = sftp_async_read_begin(m_rfile, MAX_BUFFER);
         if(m_asyncRequest < 0) {
             return -9;
         }
+        const qint64 received = m_lfile.pos();
+        const qint64 elapsedMs = m_progressTimer.elapsed();
+        const bool speedTick = (elapsedMs >= 250);
         if(m_total > 0) {
-            int now = QDateTime::currentSecsSinceEpoch();
-            const int v = SftpUploadPolicy::downloadProgress(m_lfile.pos(), m_total);
-            if(now != m_tickLast) {
+            const int v = SftpUploadPolicy::downloadProgress(received, m_total);
+            if(speedTick || v != m_percent) {
                 m_percent = v;
-                m_userData.insert("speed", m_speedPerSecond);
-                m_speedPerSecond = 0;
-                m_tickLast = now;
-                emit progress(MT_FTP_DOWNLOAD, v, m_userData);
-            }else if(v != m_percent) {
-                m_percent = v;
+                m_userData.insert("transferred", received);
+                m_userData.insert("total", m_total);
+                if(speedTick) {
+                    const double bps = (elapsedMs > 0) ? (double(m_speedBytes) * 1000.0 / double(elapsedMs)) : 0.0;
+                    m_userData.insert("speed", bps);
+                    m_speedPerSecond = 0;
+                    m_speedBytes = 0;
+                    m_tickLast = QDateTime::currentSecsSinceEpoch();
+                    m_progressTimer.restart();
+                }
                 emit progress(MT_FTP_DOWNLOAD, v, m_userData);
             }
-        }else{
+        }else if(speedTick) {
+            const double bps = (elapsedMs > 0) ? (double(m_speedBytes) * 1000.0 / double(elapsedMs)) : 0.0;
+            m_userData.insert("transferred", received);
+            m_userData.insert("total", m_total);
+            m_userData.insert("speed", bps);
+            m_speedPerSecond = 0;
+            m_speedBytes = 0;
+            m_tickLast = QDateTime::currentSecsSinceEpoch();
+            m_progressTimer.restart();
             emit progress(MT_FTP_DOWNLOAD, 0, m_userData);
         }
         return n;
@@ -1426,9 +1461,14 @@ private:
         }
         m_rfile = wf;
         m_total = m_lfile.size();
-        m_percent =  m_lfile.pos() * 100 / m_total;
+        m_percent = (m_total > 0) ? int(m_lfile.pos() * 100 / m_total) : 100;
         m_speedPerSecond = 0;
+        m_speedBytes = 0;
         m_tickLast = QDateTime::currentSecsSinceEpoch();
+        m_progressTimer.restart();
+        m_userData.insert("transferred", m_lfile.pos());
+        m_userData.insert("total", m_total);
+        m_userData.remove("speed");
         emit progress(MT_FTP_UPLOAD, m_percent, m_userData);
         return uploadNext(user) ? 1 : 0;
     }
@@ -1473,16 +1513,23 @@ private:
             written += err;
         }
         m_speedPerSecond += int(n);
-        int v = (m_total > 0) ? int(m_lfile.pos() * 100 / m_total) : 100;
-        int now = QDateTime::currentSecsSinceEpoch();
-        if(now != m_tickLast) {
+        m_speedBytes += n;
+        const qint64 sent = m_lfile.pos();
+        const int v = (m_total > 0) ? int(sent * 100 / m_total) : 100;
+        const qint64 elapsedMs = m_progressTimer.elapsed();
+        const bool speedTick = (elapsedMs >= 250);
+        if(speedTick || v != m_percent) {
             m_percent = v;
-            m_userData.insert("speed", m_speedPerSecond);
-            m_speedPerSecond = 0;
-            m_tickLast = now;
-            emit progress(MT_FTP_UPLOAD, v, m_userData);
-        }else if(v != m_percent) {
-            m_percent = v;
+            m_userData.insert("transferred", sent);
+            m_userData.insert("total", m_total);
+            if(speedTick) {
+                const double bps = (elapsedMs > 0) ? (double(m_speedBytes) * 1000.0 / double(elapsedMs)) : 0.0;
+                m_userData.insert("speed", bps);
+                m_speedPerSecond = 0;
+                m_speedBytes = 0;
+                m_tickLast = QDateTime::currentSecsSinceEpoch();
+                m_progressTimer.restart();
+            }
             emit progress(MT_FTP_UPLOAD, v, m_userData);
         }
         return uploadNext(user) ? 1 : 0;

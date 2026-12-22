@@ -712,6 +712,67 @@ int main(int argc, char **argv)
                       QStringLiteral("Socket error: disconnected")) == QStringLiteral("Socket error: disconnected"),
                   "Genuine SSH transport errors are preserved intact");
         }
+
+        // 18. Transfer progress text formatting (determinate, compact, and unknown-size downloads)
+        {
+            const QString fullWithSpeed = SftpUploadPolicy::formatTransferProgressText(
+                45, 5 * 1024 * 1024, 10 * 1024 * 1024, 2.5 * 1024.0 * 1024.0, false);
+            check(fullWithSpeed.contains(QStringLiteral("45%"))
+                      && fullWithSpeed.contains(QStringLiteral("5.00 MB / 10.0 MB"))
+                      && fullWithSpeed.contains(QStringLiteral("2.5 MB/s")),
+                  "Progress text includes percentage, transferred/total bytes, and speed");
+
+            const QString compactNoSpeed = SftpUploadPolicy::formatTransferProgressText(
+                12, 1024, 8192, -1.0, true);
+            check(compactNoSpeed == QStringLiteral("12%"),
+                  "Compact progress before speed tick still displays percentage");
+
+            const QString unknownTotal = SftpUploadPolicy::formatTransferProgressText(
+                0, 3 * 1024 * 1024, -1, 512.0 * 1024.0, false);
+            check(!unknownTotal.contains(QStringLiteral("%"))
+                      && unknownTotal.contains(QStringLiteral("3.00 MB"))
+                      && unknownTotal.contains(QStringLiteral("512.0 KB/s")),
+                  "Unknown-size download displays transferred bytes and speed without bogus 0%");
+
+            const QString clamped = SftpUploadPolicy::formatTransferProgressText(
+                150, -1, 0, -1.0, false);
+            check(clamped == QStringLiteral("100%"),
+                  "Progress percentage is clamped to [0, 100]");
+        }
+
+        // 19. Dialog centering inside SFTP panel bounds (right/left sidebar, wide tab, and screen clamping)
+        {
+            const QRect screen(0, 0, 1920, 1080);
+
+            // Right-side SFTP sidebar (320px wide) with 280x220 dialog -> strictly inside SFTP box, NOT main window center (960)
+            const QRect rightSidebar(1600, 100, 320, 900);
+            const QPoint pRight = SftpUploadPolicy::computeCenteredDialogPos(rightSidebar, QSize(280, 220), screen);
+            const QRect rRight(pRight, QSize(280, 220));
+            check(rRight.left() >= rightSidebar.left() && rRight.right() <= rightSidebar.right(),
+                  "Right sidebar dialog stays horizontally inside SFTP panel bounds");
+            check(rRight.top() >= rightSidebar.top() && rRight.bottom() <= rightSidebar.bottom(),
+                  "Right sidebar dialog stays vertically inside SFTP panel bounds");
+            check(rRight.center() == rightSidebar.center(),
+                  "Right sidebar dialog centers on SFTP panel rather than main window");
+
+            // Left-side SFTP sidebar near left screen edge with dialog wider than sidebar -> clamped inside screen
+            const QRect leftSidebar(0, 80, 220, 800);
+            const QPoint pLeft = SftpUploadPolicy::computeCenteredDialogPos(leftSidebar, QSize(300, 200), screen);
+            check(pLeft.x() == screen.left(),
+                  "Wide dialog over left-edge SFTP sidebar clamps cleanly to screen left");
+
+            // Right-edge sidebar with dialog wider than sidebar -> clamped inside screen right edge
+            const QRect edgeRight(1700, 80, 220, 800);
+            const QPoint pEdgeRight = SftpUploadPolicy::computeCenteredDialogPos(edgeRight, QSize(300, 200), screen);
+            check(pEdgeRight.x() + 300 - 1 == screen.right(),
+                  "Wide dialog over right-edge SFTP sidebar clamps cleanly to screen right");
+
+            // Wide standalone SFTP tab -> centered on SFTP widget
+            const QRect standaloneTab(200, 120, 1200, 760);
+            const QPoint pTab = SftpUploadPolicy::computeCenteredDialogPos(standaloneTab, QSize(460, 260), screen);
+            check(QRect(pTab, QSize(460, 260)).center() == standaloneTab.center(),
+                  "Standalone SFTP tab dialog centers on SFTP panel");
+        }
     }
 
     std::printf("test_sftp_upload: %d passed, %d failed\n", g_pass, g_fail);

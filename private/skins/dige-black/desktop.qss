@@ -688,7 +688,26 @@ QWoSftpTransferWidget {
     padding: 6px;
     border: 1px solid #2f2f2f;
     border-radius: 5px;
-    min-width: 420px;
+    min-width: 180px;
+}
+
+QWoSftpTransferWidget QProgressBar {
+    background-color: #0e0e0e;
+    border: 1px solid #333333;
+    border-radius: 3px;
+    min-height: 18px;
+    text-align: center;
+}
+
+QWoSftpTransferWidget QProgressBar::chunk {
+    background-color: #007acc;
+    border-radius: 2px;
+}
+
+QWoSftpTransferWidget QProgressBar QLabel {
+    background: transparent;
+    color: #ffffff;
+    font-weight: bold;
 }
 
 QWoUnionInputItem {

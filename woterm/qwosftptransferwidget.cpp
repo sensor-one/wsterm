@@ -19,6 +19,7 @@
 #include "qkxmessagebox.h"
 #include "qwoutils.h"
 #include "qkxlabelassist.h"
+#include "qwosftpuploadpolicy.h"
 
 #include <QMouseEvent>
 #include <QPainter>
@@ -26,6 +27,8 @@
 #include <QFileInfo>
 #include <QDesktopServices>
 #include <QGuiApplication>
+#include <QScreen>
+#include <QWindow>
 #include <QClipboard>
 #include <QDateTime>
 #include <QDebug>
@@ -157,6 +160,7 @@ QWoSftpTransferWidget::QWoSftpTransferWidget(const QString &target, int gid, boo
     , m_gid(gid)
     , m_queueMode(queueMode)
     , m_abortExpected(EAbortNone)
+    , m_lastSpeed(-1.0)
 {
     ui->setupUi(this);
     if(queueMode) {
@@ -356,7 +360,7 @@ void QWoSftpTransferWidget::onTransferCommandFinish(int type, const QVariantMap&
                 ? tr("SFTP transfer connection lost. Click Start to retry or Abort to cancel.")
                 : tr("SFTP transfer failed. Click Start to retry or Abort to cancel.");
         }
-        QKxMessageBox::warning(this, tr("Error"), err, QMessageBox::Ok);
+        showWarningInPanel(tr("Error"), err);
         return;
     }
     if(type == 18) {
@@ -380,26 +384,27 @@ void QWoSftpTransferWidget::onTransferCommandFinish(int type, const QVariantMap&
 
 void QWoSftpTransferWidget::onTransferProgress(int type, int v, const QVariantMap& userData)
 {
-    ui->fileProgress->setValue(v);
+    Q_UNUSED(type);
+    const qint64 total = userData.contains("total") ? userData.value("total").toLongLong() : 0;
+    const qint64 transferred = userData.contains("transferred") ? userData.value("transferred").toLongLong() : -1;
     if(userData.contains("speed")) {
-        m_progressLabel->setVisible(true);
-        double speed = userData.value("speed").toDouble();
-        QString out;
-        if(speed > 1024 * 1024) {
-            double fval = speed / 1024 / 1024;
-            out = QString::number(fval, 'f', 1);
-            out.append("MB/s");
-        }else if(speed > 1024){
-            double fval = speed / 1024;
-            out = QString::number(fval, 'f', 1);
-            out.append("KB/s");
-        }else{
-            out = QString::number(speed, 'f', 0);
-            out.append("B/s");
+        m_lastSpeed = userData.value("speed").toDouble();
+    }
+    if(total < 0) {
+        if(ui->fileProgress->maximum() != 0 || ui->fileProgress->minimum() != 0) {
+            ui->fileProgress->setRange(0, 0);
         }
-        m_progressLabel->setText(out);
     }else{
-        m_progressLabel->setVisible(false);
+        if(ui->fileProgress->minimum() != 0 || ui->fileProgress->maximum() != 100) {
+            ui->fileProgress->setRange(0, 100);
+        }
+        ui->fileProgress->setValue(qBound(0, v, 100));
+    }
+    if(m_progressLabel) {
+        const bool compact = (ui->fileProgress->width() > 0 && ui->fileProgress->width() < 260);
+        const QString text = SftpUploadPolicy::formatTransferProgressText(v, transferred, total, m_lastSpeed, compact);
+        m_progressLabel->setText(text.isEmpty() ? QStringLiteral("0%") : text);
+        m_progressLabel->setVisible(true);
     }
 }
 
@@ -436,7 +441,7 @@ void QWoSftpTransferWidget::onFinishArrived(int code)
         if(err.isEmpty()) {
             err = tr("SFTP transfer channel closed unexpectedly (code %1). Click Start to retry or Abort to cancel.").arg(code);
         }
-        QKxMessageBox::warning(this, tr("Error"), err, QMessageBox::Ok);
+        showWarningInPanel(tr("Error"), err);
     }
 }
 
@@ -543,7 +548,7 @@ void QWoSftpTransferWidget::runTask(const TaskInfo& ti)
         ui->fileCount->setText(QString::number(m_taskFiles.length()));
     }
     if(isPrivateSkinPath(ti.local)) {
-        QKxMessageBox::warning(this, tr("Permission error"), tr("It is not allowed to directly download or upload files related to the skin directory, which will cause confusion in skin loading."));
+        showWarningInPanel(tr("Permission error"), tr("It is not allowed to directly download or upload files related to the skin directory, which will cause confusion in skin loading."));
         return;
     }
     if(ti.isDir) {
@@ -578,32 +583,33 @@ bool QWoSftpTransferWidget::runNextSubTask(int tid)
     if(m_taskRun.taskId != tid) {
         return false;
     }
-    if(m_taskFiles.isEmpty()) {
-        return false;
-    }
-    QVariant file = m_taskFiles.takeFirst();
-    QVariantMap fileMap = file.toMap();
-    QString filePath = fileMap.value("filePath").toString();
-    bool isDir = fileMap.value("isDir", false).toBool();
-    QString fileLocal = QDir::cleanPath(m_taskRun.local + "/" + filePath);
-    QString fileRemote = QDir::cleanPath(m_taskRun.remote + "/" + filePath);
-    if(m_taskRun.isDown){
-        if(isDir) {
-            // ignore it.
-        }else{
+    while(!m_taskFiles.isEmpty()) {
+        QVariant file = m_taskFiles.takeFirst();
+        QVariantMap fileMap = file.toMap();
+        QString filePath = fileMap.value("filePath").toString();
+        bool isDir = fileMap.value("isDir", false).toBool();
+        QString fileLocal = QDir::cleanPath(m_taskRun.local + "/" + filePath);
+        QString fileRemote = QDir::cleanPath(m_taskRun.remote + "/" + filePath);
+        QWoUtils::setLayoutVisible(ui->dirLayout, m_taskRun.isDir);
+        ui->fileCount->setText(QString::number(m_taskFiles.length()));
+        ui->dirProgress->setValue(m_taskRun.fileCount - m_taskFiles.length());
+        if(m_taskRun.isDown) {
+            if(isDir) {
+                QDir().mkpath(fileLocal);
+                continue;
+            }
             downloadFile(fileRemote, fileLocal, m_taskRun.isAppend, m_taskRun.taskId);
-        }
-    }else{
-        if(isDir) {
-            remoteMkDir(fileRemote, m_taskRun.taskId);
+            return true;
         }else{
-            uploadFile(fileLocal, fileRemote, m_taskRun.isAppend, m_taskRun.taskId, m_taskRun.allowOverwrite);
+            if(isDir) {
+                remoteMkDir(fileRemote, m_taskRun.taskId);
+            }else{
+                uploadFile(fileLocal, fileRemote, m_taskRun.isAppend, m_taskRun.taskId, m_taskRun.allowOverwrite);
+            }
+            return true;
         }
     }
-    QWoUtils::setLayoutVisible(ui->dirLayout, m_taskRun.isDir);
-    ui->fileCount->setText(QString::number(m_taskFiles.length()));
-    ui->dirProgress->setValue(m_taskRun.fileCount - m_taskFiles.length());
-    return true;
+    return false;
 }
 
 void QWoSftpTransferWidget::remoteMkDir(const QString &_remote, int tid)
@@ -619,7 +625,7 @@ void QWoSftpTransferWidget::remoteMkDir(const QString &_remote, int tid)
     m_taskDetail = dm;
     if((m_sftp == nullptr || !m_sftp->hasRunning()) && !reconnect()) {
         onTransferStop();
-        QKxMessageBox::warning(this, tr("Error"), tr("Failed to start SFTP transfer channel."), QMessageBox::Ok);
+        showWarningInPanel(tr("Error"), tr("Failed to start SFTP transfer channel."));
         return;
     }
     m_sftp->mkDir(remote, 0x1FF, dm);
@@ -627,11 +633,19 @@ void QWoSftpTransferWidget::remoteMkDir(const QString &_remote, int tid)
 
 bool QWoSftpTransferWidget::uploadDir(const QString &_local, const QString &_remote, int tid)
 {
+    Q_UNUSED(tid);
     m_abortExpected = EAbortNone;
     m_lastError.clear();
+    m_lastSpeed = -1.0;
+    ui->fileProgress->setRange(0, 100);
+    ui->fileProgress->setValue(0);
+    if(m_progressLabel) {
+        m_progressLabel->setText(tr("Listing files..."));
+        m_progressLabel->setVisible(true);
+    }
     if((m_sftp == nullptr || !m_sftp->hasRunning()) && !reconnect()) {
         onTransferStop();
-        QKxMessageBox::warning(this, tr("Error"), tr("Failed to start SFTP transfer channel."), QMessageBox::Ok);
+        showWarningInPanel(tr("Error"), tr("Failed to start SFTP transfer channel."));
         return false;
     }
     m_taskFiles.clear();
@@ -648,9 +662,12 @@ bool QWoSftpTransferWidget::uploadFile(const QString &_local, const QString &_re
     append = m_queueMode && append;
     m_abortExpected = EAbortNone;
     m_lastError.clear();
+    m_lastSpeed = -1.0;
+    ui->fileProgress->setRange(0, 100);
     ui->fileProgress->setValue(0);
     if(m_progressLabel) {
-        m_progressLabel->setVisible(false);
+        m_progressLabel->setText(QStringLiteral("0%"));
+        m_progressLabel->setVisible(true);
     }
     QString local = QDir::cleanPath(_local);
     QString remote = QDir::cleanPath(_remote);
@@ -671,7 +688,7 @@ bool QWoSftpTransferWidget::uploadFile(const QString &_local, const QString &_re
     m_taskDetail = dm;
     if((m_sftp == nullptr || !m_sftp->hasRunning()) && !reconnect()) {
         onTransferStop();
-        QKxMessageBox::warning(this, tr("Error"), tr("Failed to start SFTP transfer channel."), QMessageBox::Ok);
+        showWarningInPanel(tr("Error"), tr("Failed to start SFTP transfer channel."));
         return false;
     }
     QWoSshFtp::TransferPolicy policy = append
@@ -685,6 +702,14 @@ bool QWoSftpTransferWidget::downloadDir(const QString &_remote, const QString &_
 {
     m_abortExpected = EAbortNone;
     m_lastError.clear();
+    m_lastSpeed = -1.0;
+    ui->fileProgress->setRange(0, 0);
+    ui->dirProgress->setRange(0, 100);
+    ui->dirProgress->setValue(0);
+    if(m_progressLabel) {
+        m_progressLabel->setText(tr("Listing files..."));
+        m_progressLabel->setVisible(true);
+    }
     QString local = QDir::cleanPath(_local);
     QString remote = QDir::cleanPath(_remote);
     setTaskLabel(local, remote);
@@ -696,7 +721,7 @@ bool QWoSftpTransferWidget::downloadDir(const QString &_remote, const QString &_
     m_taskDetail = dm;
     if((m_sftp == nullptr || !m_sftp->hasRunning()) && !reconnect()) {
         onTransferStop();
-        QKxMessageBox::warning(this, tr("Error"), tr("Failed to start SFTP transfer channel."), QMessageBox::Ok);
+        showWarningInPanel(tr("Error"), tr("Failed to start SFTP transfer channel."));
         return false;
     }
     m_sftp->listFile(remote, dm);
@@ -708,9 +733,12 @@ bool QWoSftpTransferWidget::downloadFile(const QString &_remote, const QString &
     append = m_queueMode && append;
     m_abortExpected = EAbortNone;
     m_lastError.clear();
+    m_lastSpeed = -1.0;
+    ui->fileProgress->setRange(0, 100);
     ui->fileProgress->setValue(0);
     if(m_progressLabel) {
-        m_progressLabel->setVisible(false);
+        m_progressLabel->setText(QStringLiteral("0%"));
+        m_progressLabel->setVisible(true);
     }
     QString local = QDir::cleanPath(_local);
     QString remote = QDir::cleanPath(_remote);
@@ -725,7 +753,7 @@ bool QWoSftpTransferWidget::downloadFile(const QString &_remote, const QString &
     m_taskDetail = dm;
     if((m_sftp == nullptr || !m_sftp->hasRunning()) && !reconnect()) {
         onTransferStop();
-        QKxMessageBox::warning(this, tr("Error"), tr("Failed to start SFTP transfer channel."), QMessageBox::Ok);
+        showWarningInPanel(tr("Error"), tr("Failed to start SFTP transfer channel."));
         return false;
     }
     m_sftp->download(remote, local, append ? QWoSshFtp::TP_Append : QWoSshFtp::TP_Override, dm);
@@ -822,6 +850,29 @@ void QWoSftpTransferWidget::setTaskLabel(const QString &_local, const QString &_
 
     ui->fileLocal->setText(local);
     ui->fileRemote->setText(remote);
+}
+
+void QWoSftpTransferWidget::showWarningInPanel(const QString &title, const QString &text)
+{
+    QWidget *anchor = parentWidget() ? parentWidget() : this;
+    QKxMessageBox box(QMessageBox::Warning, title, text, QMessageBox::Ok, anchor);
+    box.ensurePolished();
+    box.adjustSize();
+    const QRect anchorGlobal(anchor->mapToGlobal(QPoint(0, 0)), anchor->size());
+    QScreen *scr = QGuiApplication::screenAt(anchorGlobal.center());
+    if(!scr && anchor->window() && anchor->window()->windowHandle()) {
+        scr = anchor->window()->windowHandle()->screen();
+    }
+    if(!scr) {
+        scr = QGuiApplication::primaryScreen();
+    }
+    const QRect screenRect = scr ? scr->availableGeometry() : QRect();
+    box.move(SftpUploadPolicy::computeCenteredDialogPos(anchorGlobal, box.size(), screenRect));
+    QTimer::singleShot(0, &box, [&box, anchorGlobal, screenRect]() {
+        const QSize actualSize = box.frameGeometry().isValid() ? box.frameGeometry().size() : box.size();
+        box.move(SftpUploadPolicy::computeCenteredDialogPos(anchorGlobal, actualSize, screenRect));
+    });
+    box.exec();
 }
 
 bool QWoSftpTransferWidget::isPrivateSkinPath(const QString &file)

@@ -12,7 +12,10 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QList>
+#include <QPoint>
+#include <QRect>
 #include <QSet>
+#include <QSize>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -564,6 +567,90 @@ inline int downloadProgress(qint64 received, qint64 expected)
 inline bool downloadSizeMatches(qint64 received, qint64 expected)
 {
     return received >= 0 && (expected < 0 || received == expected);
+}
+
+inline QString formatTransferSpeed(double bytesPerSec)
+{
+    if(bytesPerSec < 0.0) {
+        return QString();
+    }
+    if(bytesPerSec >= 1024.0 * 1024.0) {
+        return QString::number(bytesPerSec / (1024.0 * 1024.0), 'f', 1) + QStringLiteral(" MB/s");
+    }
+    if(bytesPerSec >= 1024.0) {
+        return QString::number(bytesPerSec / 1024.0, 'f', 1) + QStringLiteral(" KB/s");
+    }
+    return QString::number(bytesPerSec, 'f', 0) + QStringLiteral(" B/s");
+}
+
+inline QString formatTransferProgressText(int percent,
+                                          qint64 transferred,
+                                          qint64 total,
+                                          double speedBytesPerSec,
+                                          bool compact = false)
+{
+    const QString speedText = formatTransferSpeed(speedBytesPerSec);
+    QStringList parts;
+    if(total >= 0) {
+        const int clamped = qBound(0, percent, 100);
+        parts.append(QString::number(clamped) + QStringLiteral("%"));
+        if(!compact && transferred >= 0 && total > 0) {
+            parts.append(formatByteSize(transferred) + QStringLiteral(" / ") + formatByteSize(total));
+        }
+    }else if(transferred >= 0) {
+        parts.append(formatByteSize(transferred));
+    }
+    if(!speedText.isEmpty()) {
+        parts.append(speedText);
+    }
+    return parts.join(QStringLiteral("  "));
+}
+
+// Position a dialog centered inside anchorGlobalRect (the SFTP widget bounds).
+// When the dialog fits within the anchor on an axis, keep it inside the anchor;
+// always clamp within screenAvailRect so the dialog never extends off-screen.
+inline QPoint computeCenteredDialogPos(const QRect &anchorGlobalRect,
+                                       const QSize &dialogSize,
+                                       const QRect &screenAvailRect)
+{
+    const QSize safeSize(qMax(1, dialogSize.width()), qMax(1, dialogSize.height()));
+    QRect dlgRect(QPoint(0, 0), safeSize);
+
+    if(anchorGlobalRect.isValid() && !anchorGlobalRect.isEmpty()) {
+        dlgRect.moveCenter(anchorGlobalRect.center());
+        if(safeSize.width() <= anchorGlobalRect.width()) {
+            if(dlgRect.left() < anchorGlobalRect.left()) {
+                dlgRect.moveLeft(anchorGlobalRect.left());
+            }else if(dlgRect.right() > anchorGlobalRect.right()) {
+                dlgRect.moveRight(anchorGlobalRect.right());
+            }
+        }
+        if(safeSize.height() <= anchorGlobalRect.height()) {
+            if(dlgRect.top() < anchorGlobalRect.top()) {
+                dlgRect.moveTop(anchorGlobalRect.top());
+            }else if(dlgRect.bottom() > anchorGlobalRect.bottom()) {
+                dlgRect.moveBottom(anchorGlobalRect.bottom());
+            }
+        }
+    }else if(screenAvailRect.isValid() && !screenAvailRect.isEmpty()) {
+        dlgRect.moveCenter(screenAvailRect.center());
+    }
+
+    if(screenAvailRect.isValid() && !screenAvailRect.isEmpty()) {
+        if(dlgRect.right() > screenAvailRect.right()) {
+            dlgRect.moveRight(screenAvailRect.right());
+        }
+        if(dlgRect.left() < screenAvailRect.left()) {
+            dlgRect.moveLeft(screenAvailRect.left());
+        }
+        if(dlgRect.bottom() > screenAvailRect.bottom()) {
+            dlgRect.moveBottom(screenAvailRect.bottom());
+        }
+        if(dlgRect.top() < screenAvailRect.top()) {
+            dlgRect.moveTop(screenAvailRect.top());
+        }
+    }
+    return dlgRect.topLeft();
 }
 
 // Filter out stale keepalive global-request denials (e.g., "Global request keepalive@openssh.com failed")

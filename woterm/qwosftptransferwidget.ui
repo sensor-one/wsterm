@@ -6,7 +6,7 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>4421</width>
+    <width>320</width>
     <height>254</height>
    </rect>
   </property>
@@ -151,8 +151,14 @@
      </item>
      <item>
       <widget class="QProgressBar" name="dirProgress">
+       <property name="minimumSize">
+        <size>
+         <width>0</width>
+         <height>16</height>
+        </size>
+       </property>
        <property name="value">
-        <number>24</number>
+        <number>0</number>
        </property>
        <property name="textVisible">
         <bool>false</bool>
@@ -197,6 +203,12 @@
      </item>
      <item>
       <widget class="QProgressBar" name="fileProgress">
+       <property name="minimumSize">
+        <size>
+         <width>0</width>
+         <height>20</height>
+        </size>
+       </property>
        <property name="value">
         <number>0</number>
        </property>

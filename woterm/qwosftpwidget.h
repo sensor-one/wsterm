@@ -187,6 +187,13 @@ private:
                                             const SftpUploadCandidate &local,
                                             const SftpRemoteEntry &remote,
                                             int remainingConflicts);
+    SftpConflictChoice promptTransferConflict(bool isDownload,
+                                              const QString &targetDir,
+                                              const SftpUploadCandidate &source,
+                                              const SftpRemoteEntry &existing,
+                                              int remainingConflicts);
+    void centerDialogInPanel(QDialog *dlg) const;
+    int showPanelMessage(int icon, const QString &title, const QString &text, int buttons = 0x00000400);
     QString sessionHexString() const;
     bool locateSshCurrentPath(bool silent);
     QKxBubbleSyncWidget *bubbleSyncGet();

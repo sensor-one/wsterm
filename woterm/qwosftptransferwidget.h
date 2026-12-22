@@ -118,6 +118,7 @@ private:
     void outputFileList();
     Q_INVOKABLE void listFile(const QString& path);
     void setTaskLabel(const QString& local, const QString& remote);
+    void showWarningInPanel(const QString &title, const QString &text);
 
     bool isPrivateSkinPath(const QString& path);
 protected:
@@ -149,6 +150,7 @@ private:
     QPointer<QWoSftpItemDelegate> m_delegate;
 
     QPointer<QKxLabelAssist> m_progressLabel;
+    double m_lastSpeed;
 };
 
 #endif // QWOSFTPTRANSFERWIDGET_H

@@ -18,6 +18,7 @@ QKxLabelAssist::QKxLabelAssist(QWidget *parent)
 {
     m_label = new QLabel(parent);
     m_label->setAlignment(Qt::AlignCenter);
+    m_label->setAttribute(Qt::WA_TransparentForMouseEvents, true);
     QMetaObject::invokeMethod(this, "resetPosition", Qt::QueuedConnection);
     parent->installEventFilter(this);
 }
@@ -34,7 +35,13 @@ void QKxLabelAssist::setText(const QString &txt)
 
 void QKxLabelAssist::setVisible(bool on)
 {
+    if(on) {
+        resetPosition();
+    }
     m_label->setVisible(on);
+    if(on) {
+        m_label->raise();
+    }
 }
 
 bool QKxLabelAssist::isVisible()
@@ -44,9 +51,7 @@ bool QKxLabelAssist::isVisible()
 
 bool QKxLabelAssist::eventFilter(QObject *watched, QEvent *event)
 {
-    if(event->type() == QEvent::Resize) {
-        QResizeEvent *ev = (QResizeEvent*)event;
-        QSize sz = ev->size();
+    if(event->type() == QEvent::Resize || event->type() == QEvent::Show) {
         QMetaObject::invokeMethod(this, "resetPosition", Qt::QueuedConnection);
     }
     return false;
@@ -55,6 +60,8 @@ bool QKxLabelAssist::eventFilter(QObject *watched, QEvent *event)
 void QKxLabelAssist::resetPosition()
 {
     QWidget *widget = qobject_cast<QWidget*>(parent());
-    QSize sz = widget->size();
-    m_label->setGeometry(QRect(0, 0, sz.width(), sz.height()));
+    if(widget && m_label) {
+        QSize sz = widget->size();
+        m_label->setGeometry(QRect(0, 0, sz.width(), sz.height()));
+    }
 }
