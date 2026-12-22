@@ -205,13 +205,17 @@ void QWoSshTermWidgetImpl::stopOutputHistoryToFile(bool all)
 void QWoSshTermWidgetImpl::onNewSftpSession()
 {
     QWoShower *shower = QWoMainWindow::instance()->shower();
-    shower->openSftp(m_target, m_gid);
+    if(shower->openSftp(m_target, m_gid)) {
+        shower->moveCurrentTabAfter(this);
+    }
 }
 
 void QWoSshTermWidgetImpl::onNewSshSession()
 {
     QWoShower *shower = QWoMainWindow::instance()->shower();
-    shower->openSsh(m_target, m_gid);
+    if(shower->openSsh(m_target, m_gid)) {
+        shower->moveCurrentTabAfter(this);
+    }
 }
 
 void QWoSshTermWidgetImpl::onActivePathArrived(const QString &path)

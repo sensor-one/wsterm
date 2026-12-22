@@ -1535,6 +1535,25 @@ bool QWoShower::duplicateSession(QWoShowerWidget *impl)
     return ok;
 }
 
+void QWoShower::moveCurrentTabAfter(QWoShowerWidget *anchor)
+{
+    if(!m_tab || anchor == nullptr) {
+        return;
+    }
+    int origIdx = -1;
+    for(int i = 0; i < m_tab->count(); ++i) {
+        if(m_tab->tabData(i).value<QWoShowerWidget*>() == anchor) {
+            origIdx = i;
+            break;
+        }
+    }
+    const int newIdx = m_tab->currentIndex();
+    if(origIdx >= 0 && newIdx >= 0 && newIdx != origIdx + 1 && origIdx + 1 < m_tab->count()) {
+        m_tab->moveTab(newIdx, origIdx + 1);
+        m_tab->setCurrentIndex(origIdx + 1);
+    }
+}
+
 QByteArray QWoShower::serializeOpenTabs(int *activeIndex) const
 {
     if(activeIndex) {
@@ -1687,7 +1706,9 @@ void QWoShower::onOpenSftpForTabSession()
     if(impl == nullptr) {
         return;
     }
-    openSftp(impl->targetName());
+    if(openSftp(impl->targetName())) {
+        moveCurrentTabAfter(impl);
+    }
 }
 
 void QWoShower::onCopyTabSessionAddress()

@@ -208,6 +208,9 @@ void QWoSessionList::buildUi()
         m_tree->setGroupDragReorderEnabled(true);
         QObject::connect(m_tree, &QWoTreeView::groupOrderChangeRequested, this,
                          [this](const QString &src, const QString &dst, bool after) {
+            if(m_model != m_treeModel || (m_input && !m_input->text().trimmed().isEmpty())) {
+                return;
+            }
             if(QWoSshConf::instance()->moveGroupRelative(src, dst, after)) {
                 m_treeModel->refreshList();
             }

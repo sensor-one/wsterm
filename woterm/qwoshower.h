@@ -95,6 +95,7 @@ public:
     bool duplicateTab(int idx);
     bool duplicateCurrentTab();
     bool duplicateSession(QWoShowerWidget *impl);
+    void moveCurrentTabAfter(QWoShowerWidget *anchor);
     QByteArray serializeOpenTabs(int *activeIndex = nullptr) const;
     int restoreOpenTabs(const QByteArray &json, int activeIndex = -1);
     //

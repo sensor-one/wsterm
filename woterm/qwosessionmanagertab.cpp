@@ -25,6 +25,7 @@
 #include "qkxmessagebox.h"
 #include "qwoutils.h"
 
+#include <QApplication>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QSplitter>
@@ -264,13 +265,23 @@ void QWoSessionManagerTab::buildUi()
         m_tree->installEventFilter(this);
         resizeTreeColumns(true);
 
-        QObject::connect(m_tree->header(), &QHeaderView::sectionResized, this, [this](int, int, int) {
-            if(!m_resizingTreeColumns) {
+        QObject::connect(m_tree->header(), &QHeaderView::sectionResized, this,
+                         [this](int logicalIndex, int, int newSize) {
+            if(m_resizingTreeColumns || logicalIndex < 0 || logicalIndex >= 3) {
+                return;
+            }
+            if(m_tree && m_tree->header() && m_tree->header()->isVisible()
+               && (QApplication::mouseButtons() & Qt::LeftButton)
+               && m_tree->header()->underMouse()) {
                 m_userResizedTreeColumns = true;
+                m_savedColWidths[logicalIndex] = newSize;
             }
         });
         QObject::connect(m_tree, &QWoTreeView::groupOrderChangeRequested, this,
                          [this](const QString &src, const QString &dst, bool after) {
+            if(m_model != m_treeModel || (m_editSearch && !m_editSearch->text().trimmed().isEmpty())) {
+                return;
+            }
             if(QWoSshConf::instance()->moveGroupRelative(src, dst, after)) {
                 onRefreshAll();
             }
@@ -1211,14 +1222,20 @@ void QWoSessionManagerTab::resizeTreeColumns(bool force)
     if(m_tree == nullptr || m_tree->model() == nullptr) {
         return;
     }
+    const int colCount = m_tree->model()->columnCount();
+    m_resizingTreeColumns = true;
     if(!force && m_userResizedTreeColumns) {
+        for(int c = 0; c < 3 && c < colCount; ++c) {
+            if(m_savedColWidths[c] > 0) {
+                m_tree->setColumnWidth(c, m_savedColWidths[c]);
+            }
+        }
+        m_resizingTreeColumns = false;
         return;
     }
-    m_resizingTreeColumns = true;
     const int vpW = (m_tree->viewport() && m_tree->viewport()->width() > 200)
         ? m_tree->viewport()->width()
         : qMax(640, m_tree->width());
-    const int colCount = m_tree->model()->columnCount();
     if(colCount > 0) {
         m_tree->resizeColumnToContents(0);
         const int maxCol0 = qMax(300, int(vpW * 0.44));

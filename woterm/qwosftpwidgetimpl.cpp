@@ -94,13 +94,17 @@ void QWoSftpWidgetImpl::onDestroyReady()
 void QWoSftpWidgetImpl::onNewSshSession()
 {
     QWoShower *shower = QWoMainWindow::instance()->shower();
-    shower->openSsh(m_target, m_gid);
+    if(shower->openSsh(m_target, m_gid)) {
+        shower->moveCurrentTabAfter(this);
+    }
 }
 
 void QWoSftpWidgetImpl::onNewSftpSession()
 {
     QWoShower *shower = QWoMainWindow::instance()->shower();
-    shower->openSftp(m_target, m_gid);
+    if(shower->openSftp(m_target, m_gid)) {
+        shower->moveCurrentTabAfter(this);
+    }
 }
 
 QMap<QString, QString> QWoSftpWidgetImpl::collectUnsafeCloseMessage()

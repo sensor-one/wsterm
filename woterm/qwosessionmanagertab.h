@@ -155,4 +155,5 @@ private:
     QSet<QString> m_activeTargets;
     bool m_userResizedTreeColumns = false;
     bool m_resizingTreeColumns = false;
+    int m_savedColWidths[3] = {0, 0, 0};
 };
