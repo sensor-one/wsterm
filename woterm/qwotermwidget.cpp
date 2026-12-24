@@ -1327,11 +1327,23 @@ bool QWoTermWidget::eventFilter(QObject *obj, QEvent *ev)
                     m_acPopup->moveSelection(1);
                     return true;
                 }
-                if(key == Qt::Key_Tab && mods == Qt::NoModifier) {
+                if(key == Qt::Key_Right && mods == Qt::NoModifier) {
                     if(onAutoCompleteAccepted(m_acPopup->currentCommand(), false)) {
                         return true;
                     }
-                    // If screen line changed, fall through so shell handles Tab normally
+                    // If screen line changed, fall through so shell handles Right normally
+                }
+                if(key == Qt::Key_Tab && mods == Qt::NoModifier) {
+                    if(m_acPopup->hasExplicitSelection()) {
+                        if(onAutoCompleteAccepted(m_acPopup->currentCommand(), false)) {
+                            return true;
+                        }
+                    } else {
+                        // Preserve native shell Tab completion (e.g. Linux path/command completion)
+                        // unless the user explicitly picked a history suggestion with Up/Down.
+                        hideAutoCompletePopup();
+                    }
+                    // Fall through so shell handles Tab normally
                 }
                 if((key == Qt::Key_Return || key == Qt::Key_Enter) && mods == Qt::NoModifier) {
                     if(m_acPopup->hasExplicitSelection()) {

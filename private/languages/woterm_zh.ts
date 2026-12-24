@@ -14393,8 +14393,8 @@ Open the download folder now so you can extract it manually?</source>
 <context>
     <name>QWoTermAutoCompletePopup</name>
     <message>
-        <source>Tab: Complete  Up/Down+Enter: Run  Esc: Close</source>
-        <translation>Tab 补全  ↑/↓+Enter 执行  Esc 关闭</translation>
+        <source>Right: Complete  Up/Down+Enter: Run  Tab: Shell  Esc: Close</source>
+        <translation>→: 补全  ↑/↓+Enter: 执行  Tab: Shell 补全  Esc: 关闭</translation>
     </message>
 </context>
 <context>

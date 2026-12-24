@@ -156,7 +156,7 @@ QWoTermAutoCompletePopup::QWoTermAutoCompletePopup(QWidget *parent)
     m_list->setItemDelegate(new AutoCompleteItemDelegate(m_list));
     lay->addWidget(m_list);
 
-    m_hintLabel = new QLabel(tr("Tab: Complete  Up/Down+Enter: Run  Esc: Close"), this);
+    m_hintLabel = new QLabel(tr("Right: Complete  Up/Down+Enter: Run  Tab: Shell  Esc: Close"), this);
     m_hintLabel->setObjectName(QStringLiteral("termAutoCompleteHint"));
     m_hintLabel->setFocusPolicy(Qt::NoFocus);
     m_hintLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
