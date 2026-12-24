@@ -151,6 +151,7 @@ jobs:
           path: |
             dist/FOSTerm-*-win64-portable.zip
             dist/SHA256SUMS.txt
+            dist/latest.json
           retention-days: 14
 
       - name: Publish GitHub Release on v* tag
@@ -171,3 +172,4 @@ jobs:
           files: |
             dist/FOSTerm-${{ github.ref_name }}-win64-portable.zip
             dist/SHA256SUMS.txt
+            dist/latest.json

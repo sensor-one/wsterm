@@ -23,6 +23,7 @@
 #include "ui_qwomainwindow.h"
 #include "qwosessionmanage.h"
 #include "qwoaboutdialog.h"
+#include "qwoversionupgradetipdialog.h"
 #include "qwoadmindialog.h"
 #include "qwoidentifydialog.h"
 #include "version.h"
@@ -832,6 +833,7 @@ void QWoMainWindow::applyThemeWindowSurface()
     if(m_shower) {
         m_shower->setBackgroundColor(bg);
     }
+    refreshUpdateBadgeUi();
 #ifdef Q_OS_WIN
     if(m_winBgBrush == nullptr || m_winBgBrushColor != bg) {
         if(m_winBgBrush != nullptr) {
@@ -1582,6 +1584,10 @@ void QWoMainWindow::onAppStart()
         bool turnOn = QWoSetting::windownOpacityEnable();
         int level = QWoSetting::windownOpacity();
         resetWindowOpacity(turnOn, level);
+    }
+
+    if(QWoSetting::autoCheckUpdateOnStartup()) {
+        QTimer::singleShot(3000, this, SLOT(onAutoCheckUpdate()));
     }
 
     //QMetaObject::invokeMethod(this, "onActionTTYOptionsTriggered", Qt::QueuedConnection);
@@ -2788,6 +2794,122 @@ void QWoMainWindow::onActionSettingTriggered()
     dlg.exec();
 }
 
+void QWoMainWindow::onActionCheckUpdateTriggered()
+{
+    if(!m_updateChecker) {
+        m_updateChecker = new QWoUpdateChecker(this);
+        QObject::connect(m_updateChecker, SIGNAL(updateAvailable(QWoUpdatePolicy::UpdateManifest)),
+                         this, SLOT(onUpdateAvailable(QWoUpdatePolicy::UpdateManifest)));
+        QObject::connect(m_updateChecker, SIGNAL(alreadyLatest(QString,QString)),
+                         this, SLOT(onUpdateAlreadyLatest(QString,QString)));
+        QObject::connect(m_updateChecker, SIGNAL(checkFailed(QString)),
+                         this, SLOT(onUpdateCheckFailed(QString)));
+    }
+    m_updateCheckIsManual = true;
+    if(ui->statusBar) {
+        ui->statusBar->showMessage(tr("Checking for updates..."), 5000);
+    }
+    m_updateChecker->startCheck(QWoSetting::effectiveUpdateFeedUrl(), false);
+}
+
+void QWoMainWindow::onAutoCheckUpdate()
+{
+    if(!QWoSetting::autoCheckUpdateOnStartup()) {
+        return;
+    }
+    if(!m_updateChecker) {
+        m_updateChecker = new QWoUpdateChecker(this);
+        QObject::connect(m_updateChecker, SIGNAL(updateAvailable(QWoUpdatePolicy::UpdateManifest)),
+                         this, SLOT(onUpdateAvailable(QWoUpdatePolicy::UpdateManifest)));
+        QObject::connect(m_updateChecker, SIGNAL(alreadyLatest(QString,QString)),
+                         this, SLOT(onUpdateAlreadyLatest(QString,QString)));
+        QObject::connect(m_updateChecker, SIGNAL(checkFailed(QString)),
+                         this, SLOT(onUpdateCheckFailed(QString)));
+    }
+    m_updateCheckIsManual = false;
+    m_updateChecker->startCheck(QWoSetting::effectiveUpdateFeedUrl(), true);
+}
+
+void QWoMainWindow::onUpdateBadgeClicked()
+{
+    if(!m_pendingUpdateManifest.isValid()) {
+        onActionCheckUpdateTriggered();
+        return;
+    }
+    bool skipped = false;
+    bool recheck = false;
+    QWoVersionUpgradeTipDialog::showManifest(m_pendingUpdateManifest, this, &skipped, &recheck);
+    if(skipped) {
+        refreshUpdateBadgeUi();
+    }
+    if(recheck) {
+        onActionCheckUpdateTriggered();
+    }
+}
+
+void QWoMainWindow::onUpdateAvailable(const QWoUpdatePolicy::UpdateManifest &manifest)
+{
+    m_pendingUpdateManifest = manifest;
+    const bool manual = m_updateCheckIsManual;
+    m_updateCheckIsManual = false;
+    refreshUpdateBadgeUi();
+
+    if(manual) {
+        if(ui->statusBar) {
+            ui->statusBar->clearMessage();
+        }
+        bool skipped = false;
+        bool recheck = false;
+        QWoVersionUpgradeTipDialog::showManifest(manifest, this, &skipped, &recheck);
+        if(skipped) {
+            refreshUpdateBadgeUi();
+        }
+        if(recheck) {
+            onActionCheckUpdateTriggered();
+        }
+    }
+}
+
+void QWoMainWindow::onUpdateAlreadyLatest(const QString &currentVersion, const QString &remoteVersion)
+{
+    Q_UNUSED(remoteVersion)
+    m_pendingUpdateManifest = QWoUpdatePolicy::UpdateManifest();
+    const bool manual = m_updateCheckIsManual;
+    m_updateCheckIsManual = false;
+    refreshUpdateBadgeUi();
+
+    if(manual) {
+        if(ui->statusBar) {
+            ui->statusBar->clearMessage();
+        }
+        QKxMessageBox::information(
+            this,
+            tr("Version Update"),
+            tr("The current version (v%1) is already the latest version.").arg(currentVersion));
+    }
+}
+
+void QWoMainWindow::onUpdateCheckFailed(const QString &errorMessage)
+{
+    const bool manual = m_updateCheckIsManual;
+    m_updateCheckIsManual = false;
+    if(!manual) {
+        return;
+    }
+    if(ui->statusBar) {
+        ui->statusBar->clearMessage();
+    }
+    const int ret = QKxMessageBox::warning(
+        this,
+        tr("Version Update"),
+        tr("Failed to check for updates:\n%1\n\nWould you like to configure the update source URL?")
+            .arg(errorMessage),
+        QMessageBox::Yes | QMessageBox::No);
+    if(ret == QMessageBox::Yes && QWoVersionUpgradeTipDialog::editUpdateSourceDialog(this)) {
+        onActionCheckUpdateTriggered();
+    }
+}
+
 void QWoMainWindow::onActionAboutTriggered()
 {
     QWoAboutDialog dlg(this);
@@ -3434,7 +3556,101 @@ void QWoMainWindow::onMenuWindowAboutToShow()
 
 void QWoMainWindow::onMenuHelpAboutToShow()
 {
+    if(!ui->actionCheckUpdate) {
+        return;
+    }
+    if(m_pendingUpdateManifest.isValid()
+       && !QWoSetting::isVersionSkipped(m_pendingUpdateManifest.version)) {
+        ui->actionCheckUpdate->setText(
+            tr("Check for Updates (v%1 available)...").arg(m_pendingUpdateManifest.version));
+        ui->actionCheckUpdate->setIcon(m_icoUpdateDot);
+    } else {
+        ui->actionCheckUpdate->setText(tr("Check for &Updates..."));
+        ui->actionCheckUpdate->setIcon(QIcon());
+    }
+}
 
+void QWoMainWindow::initUpdateBadge()
+{
+    if(m_btnUpdateBadge || !ui->menuBar) {
+        return;
+    }
+    QPixmap pm(12, 12);
+    pm.fill(Qt::transparent);
+    {
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(245, 158, 11));
+        p.drawEllipse(QRectF(2.0, 2.0, 8.0, 8.0));
+    }
+    m_icoUpdateDot = QIcon(pm);
+
+    QPushButton *btn = new QPushButton(ui->menuBar);
+    btn->setObjectName(QStringLiteral("updateBadgeBtn"));
+    btn->setFocusPolicy(Qt::NoFocus);
+    btn->setCursor(Qt::PointingHandCursor);
+    btn->setIcon(m_icoUpdateDot);
+    btn->setIconSize(QSize(10, 10));
+    btn->setFlat(true);
+    btn->hide();
+    QObject::connect(btn, SIGNAL(clicked()), this, SLOT(onUpdateBadgeClicked()));
+    ui->menuBar->setCornerWidget(btn, Qt::TopRightCorner);
+    m_btnUpdateBadge = btn;
+    refreshUpdateBadgeUi();
+}
+
+void QWoMainWindow::refreshUpdateBadgeUi()
+{
+    if(!m_btnUpdateBadge) {
+        return;
+    }
+    const bool showBadge = m_pendingUpdateManifest.isValid()
+        && !QWoSetting::isVersionSkipped(m_pendingUpdateManifest.version);
+    if(!showBadge) {
+        m_btnUpdateBadge->hide();
+        return;
+    }
+
+    const bool isLightSkin = (QWoTheme::instance()->skinUniqueName() == QLatin1String("light"));
+    const QString style = isLightSkin
+        ? QStringLiteral(
+            "QPushButton#updateBadgeBtn {"
+            "  background-color: rgba(217, 119, 6, 30);"
+            "  color: #b45309;"
+            "  border: 1px solid rgba(217, 119, 6, 115);"
+            "  border-radius: 9px;"
+            "  padding: 1px 10px;"
+            "  margin: 2px 6px 2px 4px;"
+            "  font-size: 11px;"
+            "  font-weight: 600;"
+            "}"
+            "QPushButton#updateBadgeBtn:hover {"
+            "  background-color: rgba(217, 119, 6, 56);"
+            "}")
+        : QStringLiteral(
+            "QPushButton#updateBadgeBtn {"
+            "  background-color: rgba(245, 158, 11, 42);"
+            "  color: #fbbf24;"
+            "  border: 1px solid rgba(245, 158, 11, 120);"
+            "  border-radius: 9px;"
+            "  padding: 1px 10px;"
+            "  margin: 2px 6px 2px 4px;"
+            "  font-size: 11px;"
+            "  font-weight: 600;"
+            "}"
+            "QPushButton#updateBadgeBtn:hover {"
+            "  background-color: rgba(245, 158, 11, 74);"
+            "}");
+    m_btnUpdateBadge->setStyleSheet(style);
+    m_btnUpdateBadge->setText(tr("New version v%1").arg(m_pendingUpdateManifest.version));
+    m_btnUpdateBadge->setToolTip(tr("FOSTerm v%1 is available. Click to view release notes and upgrade.")
+                                     .arg(m_pendingUpdateManifest.version));
+    m_btnUpdateBadge->adjustSize();
+    m_btnUpdateBadge->show();
+    if(ui->menuBar) {
+        ui->menuBar->adjustSize();
+    }
 }
 
 void QWoMainWindow::onLanguageMenuAboutToShow()
@@ -3523,7 +3739,9 @@ void QWoMainWindow::initMenuBar()
     QObject::connect(m_menuLanguage, SIGNAL(aboutToShow()), this, SLOT(onLanguageMenuAboutToShow()));
     QObject::connect(m_menuLanguage, SIGNAL(triggered(QAction*)), this, SLOT(onLanguageActionTriggered(QAction*)));
     QObject::connect(ui->actionIdentityManage, SIGNAL(triggered()), this, SLOT(onActionSshKeyManageTriggered()));
+    QObject::connect(ui->actionCheckUpdate, SIGNAL(triggered()), this, SLOT(onActionCheckUpdateTriggered()));
     QObject::connect(ui->actionAbout, SIGNAL(triggered()), this, SLOT(onActionAboutTriggered()));
+    initUpdateBadge();
     QObject::connect(ui->actionRestart, SIGNAL(triggered()), this, SLOT(onActionRestartOptionsTriggered()));
 
     QObject::connect(ui->actionPlaybooks, SIGNAL(triggered()), this, SLOT(onActionPlaybookOptionsTriggered()));

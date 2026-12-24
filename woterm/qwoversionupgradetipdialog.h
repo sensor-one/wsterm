@@ -1,4 +1,4 @@
-﻿/*******************************************************************************************
+/*******************************************************************************************
 *
 * Copyright (C) 2023 Guangzhou AoYiDuo Network Technology Co.,Ltd. All Rights Reserved.
 *
@@ -12,43 +12,102 @@
 #ifndef QWOVERSIONUPGRADETIPDIALOG_H
 #define QWOVERSIONUPGRADETIPDIALOG_H
 
+#include "qwoupdatepolicy.h"
+
 #include <QDialog>
 #include <QPointer>
+
+class QNetworkAccessManager;
+class QNetworkReply;
+class QFile;
+class QTimer;
 
 namespace Ui {
 class QWoVersionUpgradeTipDialog;
 }
+
+class QWoUpdateChecker : public QObject
+{
+    Q_OBJECT
+public:
+    explicit QWoUpdateChecker(QObject *parent = nullptr);
+    ~QWoUpdateChecker();
+
+    void startCheck(const QString &feedUrl, bool silent);
+    void abort();
+
+signals:
+    void updateAvailable(const QWoUpdatePolicy::UpdateManifest &manifest);
+    void alreadyLatest(const QString &currentVersion, const QString &remoteVersion);
+    void checkFailed(const QString &errorMessage);
+
+private slots:
+    void onFinished();
+    void onTimeout();
+
+private:
+    QNetworkAccessManager *m_nam;
+    QPointer<QNetworkReply> m_reply;
+    QTimer *m_timeoutTimer;
+    QString m_manifestUrl;
+    bool m_silent;
+};
 
 class QWoVersionUpgradeTipDialog : public QDialog
 {
     Q_OBJECT
 
 public:
+    explicit QWoVersionUpgradeTipDialog(const QWoUpdatePolicy::UpdateManifest &manifest,
+                                        QWidget *parent = nullptr);
     ~QWoVersionUpgradeTipDialog();
 
     static void check(QWidget *parent, bool isAuto);
+    static void showManifest(const QWoUpdatePolicy::UpdateManifest &manifest,
+                             QWidget *parent,
+                             bool *skippedOut = nullptr,
+                             bool *recheckRequestedOut = nullptr);
+    static bool editUpdateSourceDialog(QWidget *parent);
+
+    bool wasVersionSkipped() const { return m_versionSkipped; }
+    bool wasRecheckRequested() const { return m_recheckRequested; }
 
 protected:
-    explicit QWoVersionUpgradeTipDialog(bool isAuto, QWidget *parent = nullptr);
-
-    Q_INVOKABLE void checkVersion();
-    Q_INVOKABLE void getVersionDescription();
+    void closeEvent(QCloseEvent *ev) override;
 
 private slots:
-    void onVersionCheck(int code, const QByteArray& body);
-    void onVersionDescriptionGet(int code, const QByteArray& body);
-    void onIgnoreButtonClicked();
-    void on7DaysButtonClicked();
-    void onTomorrowButtonClicked();
+    void onSkipButtonClicked();
+    void onBrowserDownloadClicked();
+    void onLaterButtonClicked();
     void onUpgradeButtonClicked();
+    void onConfigureSourceClicked();
+    void onAutoCheckToggled(bool checked);
+    void onDownloadReadyRead();
+    void onDownloadProgress(qint64 bytesReceived, qint64 bytesTotal);
+    void onDownloadFinished();
+    void onDownloadTimeout();
 
 private:
-    Q_INVOKABLE bool handleVersionCheck(int code, const QByteArray& body);
+    void populateUi();
+    void setDownloadingState(bool downloading);
+    void abortDownload();
+    bool startPackageDownload();
+    bool verifyAndApplyWindowsUpdate(const QString &zipPath, QString *errOut);
+    static QString resolveInstallRoot();
+    static bool isDirectoryWritable(const QString &dirPath);
+    static QString formatSize(qint64 bytes);
+
 private:
     Ui::QWoVersionUpgradeTipDialog *ui;
-    QPointer<QWidget> m_parent;
-    bool m_isAuto;
-    QString m_verBody;
+    QWoUpdatePolicy::UpdateManifest m_manifest;
+    QNetworkAccessManager *m_nam;
+    QPointer<QNetworkReply> m_reply;
+    QFile *m_downloadFile;
+    QTimer *m_downloadTimer;
+    QString m_downloadPath;
+    bool m_downloading;
+    bool m_versionSkipped;
+    bool m_recheckRequested;
 };
 
 #endif // QWOVERSIONUPGRADETIPDIALOG_H

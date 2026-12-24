@@ -14,6 +14,7 @@
 #include "qwoglobal.h"
 #include "qwoquickcommandbar.h"
 #include "qwocommanddispatch.h"
+#include "qwoupdatepolicy.h"
 
 #include <QMainWindow>
 #include <QPointer>
@@ -45,6 +46,8 @@ class QWoTunnelDialog;
 class QWoShowerWidget;
 class QWoTermWidget;
 class QWoQuickCommandBar;
+class QWoUpdateChecker;
+class QPushButton;
 class QWoCommandInputWidget;
 class QSplitter;
 
@@ -170,7 +173,13 @@ private slots:
     void onActionSystemOptionsTriggered();
     void onActionRestartOptionsTriggered();
     void onActionSettingTriggered();    
+    void onActionCheckUpdateTriggered();
     void onActionAboutTriggered();
+    void onAutoCheckUpdate();
+    void onUpdateBadgeClicked();
+    void onUpdateAvailable(const QWoUpdatePolicy::UpdateManifest &manifest);
+    void onUpdateAlreadyLatest(const QString &currentVersion, const QString &remoteVersion);
+    void onUpdateCheckFailed(const QString &errorMessage);
     void onActionSshKeyManageTriggered();
     void onActionAdminTriggered();
     void onActionPlaybookOptionsTriggered();
@@ -233,6 +242,8 @@ private slots:
 
 private:
     void initMenuBar();
+    void initUpdateBadge();
+    void refreshUpdateBadgeUi();
     void initToolBar();
     void initStatusBar();
     void initTabShortcuts();
@@ -361,6 +372,11 @@ private:
     QMap<QString, QList<QPointer<QToolButton>>> m_statusQuickButtons;
     QPointer<QLabel> m_lblStatusTab;
     QPointer<QLabel> m_lblStatusCount;
+    QPointer<QPushButton> m_btnUpdateBadge;
+    QPointer<QWoUpdateChecker> m_updateChecker;
+    QWoUpdatePolicy::UpdateManifest m_pendingUpdateManifest;
+    bool m_updateCheckIsManual = false;
+    QIcon m_icoUpdateDot;
     struct QuickSeqTask {
         quint64 token;
         QString label;

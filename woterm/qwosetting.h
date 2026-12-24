@@ -77,6 +77,13 @@ public:
     static void setNextUpgradeVersionDate(const QString& ver, const QDate &dt);
     static void setIgnoreTodayUpgradeVersion(const QString& ver);
     static void setSkipThisVersion(const QString& ver);
+    static bool isVersionSkipped(const QString& ver);
+    static void clearSkipThisVersion();
+    static QString updateFeedUrl();
+    static void setUpdateFeedUrl(const QString& url);
+    static QString effectiveUpdateFeedUrl();
+    static bool autoCheckUpdateOnStartup();
+    static void setAutoCheckUpdateOnStartup(bool on);
 
     static bool isListModel(const QString& where);
     static void setListModel(const QString& where, bool isList);

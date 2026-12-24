@@ -27,6 +27,7 @@
 #include <QPixmap>
 
 #include "qwoutils.h"
+#include "qwoupdatepolicy.h"
 
 
 QWoSetting::QWoSetting(QObject *parent)
@@ -405,9 +406,64 @@ void QWoSetting::setIgnoreTodayUpgradeVersion(const QString &ver)
 
 void QWoSetting::setSkipThisVersion(const QString &ver)
 {
-    setValue("upgrade/version", ver);
+    setValue("upgrade/version", QWoUpdatePolicy::normalizeVersion(ver));
     setValue("upgrade/skip", true);
     remove("upgrade/date");
+}
+
+bool QWoSetting::isVersionSkipped(const QString &ver)
+{
+    const QString norm = QWoUpdatePolicy::normalizeVersion(ver);
+    if(norm.isEmpty()) {
+        return false;
+    }
+    const QString skipped = QWoUpdatePolicy::normalizeVersion(value("upgrade/version").toString());
+    return value("upgrade/skip", false).toBool() && skipped == norm;
+}
+
+void QWoSetting::clearSkipThisVersion()
+{
+    remove("upgrade/skip");
+    remove("upgrade/version");
+    remove("upgrade/date");
+}
+
+QString QWoSetting::updateFeedUrl()
+{
+    return value("upgrade/feedUrl").toString().trimmed();
+}
+
+void QWoSetting::setUpdateFeedUrl(const QString &url)
+{
+    const QString trimmed = url.trimmed();
+    if(trimmed.isEmpty()) {
+        remove("upgrade/feedUrl");
+    } else {
+        setValue("upgrade/feedUrl", trimmed);
+    }
+}
+
+QString QWoSetting::effectiveUpdateFeedUrl()
+{
+    const QString userUrl = updateFeedUrl();
+    if(!userUrl.isEmpty()) {
+        return userUrl;
+    }
+    const QString fileUrl = QWoUpdatePolicy::readFeedUrlFromConfigFile(QCoreApplication::applicationDirPath());
+    if(!fileUrl.isEmpty()) {
+        return fileUrl;
+    }
+    return QWoUpdatePolicy::defaultFeedUrl();
+}
+
+bool QWoSetting::autoCheckUpdateOnStartup()
+{
+    return value("upgrade/autoCheckOnStartup", true).toBool();
+}
+
+void QWoSetting::setAutoCheckUpdateOnStartup(bool on)
+{
+    setValue("upgrade/autoCheckOnStartup", on);
 }
 
 bool QWoSetting::isListModel(const QString &where)

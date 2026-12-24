@@ -4990,6 +4990,44 @@ Please click Browse (...) to select your WindTerm profiles/default.v10/terminal/
 <context>
     <name>QWoMainWindow</name>
     <message>
+        <source>Check for &amp;Updates...</source>
+        <translation>检查更新(&amp;U)...</translation>
+    </message>
+    <message>
+        <source>Check for Updates (v%1 available)...</source>
+        <translation>检查更新 (发现新版本 v%1)...</translation>
+    </message>
+    <message>
+        <source>Checking for updates...</source>
+        <translation>正在检查更新...</translation>
+    </message>
+    <message>
+        <source>Version Update</source>
+        <translation>版本更新</translation>
+    </message>
+    <message>
+        <source>The current version (v%1) is already the latest version.</source>
+        <translation>当前版本 (v%1) 已是最新版本。</translation>
+    </message>
+    <message>
+        <source>Failed to check for updates:
+%1
+
+Would you like to configure the update source URL?</source>
+        <translation>检查更新失败：
+%1
+
+是否需要重新配置内网更新源地址？</translation>
+    </message>
+    <message>
+        <source>New version v%1</source>
+        <translation>发现新版本 v%1</translation>
+    </message>
+    <message>
+        <source>FOSTerm v%1 is available. Click to view release notes and upgrade.</source>
+        <translation>发现 FOSTerm 新版本 v%1，点击查看更新内容并决定是否升级。</translation>
+    </message>
+    <message>
         <location filename="../../woterm/qwomainwindow.cpp" line="135"/>
         <location filename="../../woterm/qwomainwindow.cpp" line="2129"/>
         <location filename="../../woterm/qwomainwindow.cpp" line="2426"/>
@@ -13766,7 +13804,194 @@ Tip: Setting Terminal Copy to Ctrl+C smartly copies when text is selected and se
     </message>
 </context>
 <context>
+    <name>QWoUpdateChecker</name>
+    <message>
+        <source>Invalid update source URL. Please configure a valid HTTP/HTTPS URL.</source>
+        <translation>更新源地址无效，请配置有效的 HTTP/HTTPS 地址。</translation>
+    </message>
+    <message>
+        <source>Connection timed out while checking %1</source>
+        <translation>连接超时，无法访问 %1</translation>
+    </message>
+    <message>
+        <source>Update manifest not found (HTTP 404): %1</source>
+        <translation>未在服务器找到版本清单文件 (HTTP 404)：%1</translation>
+    </message>
+    <message>
+        <source>Server returned HTTP %1 while checking %2</source>
+        <translation>服务器返回异常状态码 HTTP %1：%2</translation>
+    </message>
+    <message>
+        <source>Network error: %1</source>
+        <translation>网络错误：%1</translation>
+    </message>
+    <message>
+        <source>Invalid update manifest format: %1</source>
+        <translation>版本清单 JSON 格式无效：%1</translation>
+    </message>
+</context>
+<context>
     <name>QWoVersionUpgradeTipDialog</name>
+    <message>
+        <source>Version Update</source>
+        <translation>版本更新</translation>
+    </message>
+    <message>
+        <source>New version available</source>
+        <translation>发现新版本</translation>
+    </message>
+    <message>
+        <source>New version available: v%1 -&gt; v%2</source>
+        <translation>发现新版本：v%1 → v%2</translation>
+    </message>
+    <message>
+        <source>What&apos;s new in this version:</source>
+        <translation>本次更新内容：</translation>
+    </message>
+    <message>
+        <source>No release notes were provided for this version.</source>
+        <translation>该版本未提供更新说明。</translation>
+    </message>
+    <message>
+        <source>Check for updates automatically on startup</source>
+        <translation>启动时自动检查更新</translation>
+    </message>
+    <message>
+        <source>Update Source...</source>
+        <translation>设置更新源...</translation>
+    </message>
+    <message>
+        <source>Update Source</source>
+        <translation>设置更新源</translation>
+    </message>
+    <message>
+        <source>Enter the intranet update directory or latest.json URL.
+Leave empty to restore the default URL (%1):</source>
+        <translation>请输入内网更新目录或 latest.json 地址。
+留空将恢复默认地址 (%1)：</translation>
+    </message>
+    <message>
+        <source>Invalid URL. Please enter a valid HTTP/HTTPS address.</source>
+        <translation>地址格式无效，请输入有效的 HTTP/HTTPS 地址。</translation>
+    </message>
+    <message>
+        <source>Hide reminder for this version until a newer release is published</source>
+        <translation>隐藏此版本的更新提醒，直到发布更新的版本</translation>
+    </message>
+    <message>
+        <source>Skip This Version</source>
+        <translation>跳过此版本</translation>
+    </message>
+    <message>
+        <source>Open package link in your browser to download manually</source>
+        <translation>在浏览器中打开安装包链接以便手动下载</translation>
+    </message>
+    <message>
+        <source>Download in Browser</source>
+        <translation>浏览器下载</translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation>稍后</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Download &amp;&amp; Upgrade</source>
+        <translation>立即下载并升级</translation>
+    </message>
+    <message>
+        <source>The installation directory is not writable:
+%1
+
+Please use &quot;Download in Browser&quot; and extract the update manually.</source>
+        <translation>当前安装目录没有写入权限：
+%1
+
+请点击“浏览器下载”后手动解压覆盖。</translation>
+    </message>
+    <message>
+        <source>Failed to create temporary download file: %1</source>
+        <translation>无法创建临时下载文件：%1</translation>
+    </message>
+    <message>
+        <source>Downloading %1 ...</source>
+        <translation>正在下载 %1 ...</translation>
+    </message>
+    <message>
+        <source>Downloading: %1 / %2 (%3%)</source>
+        <translation>正在下载：%1 / %2 (%3%)</translation>
+    </message>
+    <message>
+        <source>Downloading: %1</source>
+        <translation>正在下载：%1</translation>
+    </message>
+    <message>
+        <source>Download timed out. Please try again or use &quot;Download in Browser&quot;.</source>
+        <translation>下载超时，请重试或点击“浏览器下载”手动获取。</translation>
+    </message>
+    <message>
+        <source>Download failed (HTTP %1): %2</source>
+        <translation>下载失败 (HTTP %1)：%2</translation>
+    </message>
+    <message>
+        <source>Verifying SHA-256 checksum...</source>
+        <translation>正在校验 SHA-256 完整性...</translation>
+    </message>
+    <message>
+        <source>Package integrity check (SHA-256) failed.
+Expected: %1
+Actual: %2</source>
+        <translation>安装包 SHA-256 校验失败，文件可能已损坏。
+期望值：%1
+实际值：%2</translation>
+    </message>
+    <message>
+        <source>Automatic upgrade could not start:
+%1
+
+The downloaded package is kept at:
+%2
+
+Open the download folder now so you can extract it manually?</source>
+        <translation>无法启动自动覆盖升级：
+%1
+
+已下载的安装包保留在：
+%2
+
+是否立即打开所在目录以便手动解压覆盖？</translation>
+    </message>
+    <message>
+        <source>Automatic in-place upgrade is only supported on Windows.</source>
+        <translation>自动覆盖升级目前仅支持 Windows 平台。</translation>
+    </message>
+    <message>
+        <source>Extracting and verifying package...</source>
+        <translation>正在解压并验证安装包完整性...</translation>
+    </message>
+    <message>
+        <source>Failed to create staging directory.</source>
+        <translation>无法创建临时解压目录。</translation>
+    </message>
+    <message>
+        <source>Failed to extract archive with tar.exe: %1</source>
+        <translation>使用系统 tar.exe 解压安装包失败：%1</translation>
+    </message>
+    <message>
+        <source>Archive does not contain bin\fosterm.exe.</source>
+        <translation>压缩包结构异常，未找到 bin\fosterm.exe。</translation>
+    </message>
+    <message>
+        <source>Failed to create updater script: %1</source>
+        <translation>无法生成更新脚本：%1</translation>
+    </message>
+    <message>
+        <source>Failed to launch updater script (possibly blocked by security software).</source>
+        <translation>无法启动更新脚本（可能被安全软件拦截）。</translation>
+    </message>
     <message>
         <location filename="../../woterm/qwoversionupgradetipdialog.ui" line="14"/>
         <source>Dialog</source>

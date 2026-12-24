@@ -114,6 +114,8 @@
     <property name="title">
      <string>&amp;Help</string>
     </property>
+    <addaction name="actionCheckUpdate"/>
+    <addaction name="separator"/>
     <addaction name="actionAbout"/>
    </widget>
    <widget class="QMenu" name="menuEdit">
@@ -232,6 +234,11 @@
    </property>
    <property name="text">
     <string>Identity manage</string>
+   </property>
+  </action>
+  <action name="actionCheckUpdate">
+   <property name="text">
+    <string>Check for &amp;Updates...</string>
    </property>
   </action>
   <action name="actionAbout">

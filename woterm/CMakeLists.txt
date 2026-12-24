@@ -18,7 +18,7 @@ endif()
 string(TIMESTAMP WOTERM_BUILD_TIME UTC)
 add_definitions(-DWOTERM_BUILD_TIME="${WOTERM_BUILD_TIME}")
 
-find_package(Qt5 COMPONENTS Core Gui Widgets Qml Quick QuickControls2 Xml Charts QuickWidgets SerialPort LinguistTools REQUIRED)
+find_package(Qt5 COMPONENTS Core Gui Widgets Network Qml Quick QuickControls2 Xml Charts QuickWidgets SerialPort LinguistTools REQUIRED)
 find_package(Qt5Core CONFIG REQUIRED Private)
 find_package(Qt5Gui CONFIG REQUIRED Private)
 if(ANDROID)
@@ -384,6 +384,7 @@ set(HEADER_FILES
     qwolicenseactivatedialog.h
     qwoopacitysettingdialog.h
     qwoversionupgradetipdialog.h
+    qwoupdatepolicy.h
     qwolicensetrialapplydialog.h
     qwoplaybooktermwidget.h
     qwoplaybookmanagedialog.h
@@ -666,7 +667,7 @@ else()
 endif()
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE $<$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>:QT_QML_DEBUG>)
-target_link_libraries(${PROJECT_NAME} Qt5::Core Qt5::CorePrivate Qt5::Gui Qt5::GuiPrivate Qt5::Widgets  Qt5::SerialPort Qt5::Qml Qt5::Xml Qt5::Charts Qt5::Quick Qt5::QuickControls2 Qt5::QuickWidgets)
+target_link_libraries(${PROJECT_NAME} Qt5::Core Qt5::CorePrivate Qt5::Gui Qt5::GuiPrivate Qt5::Widgets Qt5::Network Qt5::SerialPort Qt5::Qml Qt5::Xml Qt5::Charts Qt5::Quick Qt5::QuickControls2 Qt5::QuickWidgets)
 if(WIN32)
     target_link_libraries(${PROJECT_NAME} crypt32)
 elseif(APPLE)

@@ -24,7 +24,7 @@ $thirdBinDirs = @(Get-Item (Join-Path $RepoRoot "third\*\winx\bin") -ErrorAction
 $env:PATH = ((@($binDir, (Join-Path $QtDir 'bin')) + $thirdBinDirs + @($env:PATH)) -join ";")
 $env:QT_QPA_PLATFORM_PLUGIN_PATH = Join-Path $QtDir "plugins\platforms"
 
-$tests = @("test_libvterm", "test_mouse", "test_reflow", "test_sftp_upload", "test_crt_buttonbar", "test_ssh_path", "test_audit_fixes", "test_output_highlighter", "test_windterm_import", "test_session_security")
+$tests = @("test_libvterm", "test_mouse", "test_reflow", "test_sftp_upload", "test_crt_buttonbar", "test_ssh_path", "test_audit_fixes", "test_output_highlighter", "test_windterm_import", "test_session_security", "test_update_policy")
 
 # The pane test exercises the application itself. Reuse the VS Release build
 # and its link settings, replacing the GUI entry point with the test main.

@@ -208,5 +208,22 @@ $zipInfo = Get-Item $zipPath
 $hash = (Get-FileHash -Algorithm SHA256 $zipPath).Hash
 Set-Content -Path $shaPath -Value "$hash  $zipName" -Encoding ASCII
 
+# 10. Generate intranet update manifest template (latest.json)
+$manifestVersion = $Version.TrimStart('v', 'V')
+$manifestObj = [ordered]@{
+    version      = $manifestVersion
+    release_date = (Get-Date -Format "yyyy-MM-dd")
+    package_url  = $zipName
+    sha256       = $hash.ToLowerInvariant()
+    size         = $zipInfo.Length
+    changelog    = @(
+        "FOSTerm $Version"
+    )
+}
+$manifestPath = Join-Path $OutputDir "latest.json"
+$manifestJson = $manifestObj | ConvertTo-Json -Depth 4
+[System.IO.File]::WriteAllText($manifestPath, $manifestJson + "`n", (New-Object System.Text.UTF8Encoding($false)))
+
 Write-Host ("Packaged: {0} ({1:N2} MB)" -f $zipPath, ($zipInfo.Length / 1MB))
 Write-Host ("SHA-256 : {0}" -f $hash)
+Write-Host ("Manifest: {0}" -f $manifestPath)
