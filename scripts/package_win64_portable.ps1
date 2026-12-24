@@ -208,20 +208,53 @@ $zipInfo = Get-Item $zipPath
 $hash = (Get-FileHash -Algorithm SHA256 $zipPath).Hash
 Set-Content -Path $shaPath -Value "$hash  $zipName" -Encoding ASCII
 
-# 10. Generate intranet update manifest template (latest.json)
+# 10. Generate intranet update manifest (latest.json) with changelog + history
 $manifestVersion = $Version.TrimStart('v', 'V')
+$todayDate = Get-Date -Format "yyyy-MM-dd"
+$currentReleaseDate = $todayDate
+$currentChangelog = @("FOSTerm $Version")
+$historyList = @()
+
+$releasesFile = Join-Path $RepoRoot "scripts\releases.json"
+if (Test-Path $releasesFile) {
+    $relData = Get-Content -LiteralPath $releasesFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($relData -and $relData.releases) {
+        foreach ($entry in $relData.releases) {
+            $ev = ([string]$entry.version).TrimStart('v', 'V')
+            if ([string]::IsNullOrWhiteSpace($ev)) { continue }
+            $edate = if ($entry.release_date) { [string]$entry.release_date } else { $todayDate }
+            $enotes = @()
+            if ($entry.changelog) {
+                foreach ($line in $entry.changelog) {
+                    $s = [string]$line
+                    if (-not [string]::IsNullOrWhiteSpace($s)) { $enotes += $s }
+                }
+            }
+            if ($ev -eq $manifestVersion) {
+                $currentReleaseDate = $edate
+                if ($enotes.Count -gt 0) { $currentChangelog = $enotes }
+            }
+            $historyList += [ordered]@{
+                version      = $ev
+                release_date = $edate
+                package_url  = "FOSTerm-v$ev-win64-portable.zip"
+                changelog    = $enotes
+            }
+        }
+    }
+}
+
 $manifestObj = [ordered]@{
     version      = $manifestVersion
-    release_date = (Get-Date -Format "yyyy-MM-dd")
+    release_date = $currentReleaseDate
     package_url  = $zipName
     sha256       = $hash.ToLowerInvariant()
     size         = $zipInfo.Length
-    changelog    = @(
-        "FOSTerm $Version"
-    )
+    changelog    = $currentChangelog
+    history      = $historyList
 }
 $manifestPath = Join-Path $OutputDir "latest.json"
-$manifestJson = $manifestObj | ConvertTo-Json -Depth 4
+$manifestJson = $manifestObj | ConvertTo-Json -Depth 6
 [System.IO.File]::WriteAllText($manifestPath, $manifestJson + "`n", (New-Object System.Text.UTF8Encoding($false)))
 
 Write-Host ("Packaged: {0} ({1:N2} MB)" -f $zipPath, ($zipInfo.Length / 1MB))
