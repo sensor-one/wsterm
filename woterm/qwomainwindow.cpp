@@ -1103,7 +1103,7 @@ void QWoMainWindow::applyWindowsAppIcon(bool force)
                 };
 
                 const QString exePath = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
-                setPropString(store, kPkeyAppUserModelId, QStringLiteral("FOSTerm.App.") + styleKey);
+                setPropString(store, kPkeyAppUserModelId, QStringLiteral("FOSTerm.App"));
                 setPropString(store, kPkeyRelaunchIcon, icoPath + QStringLiteral(",0"));
                 setPropString(store, kPkeyRelaunchDisplay, QStringLiteral("FOSTerm"));
                 setPropString(store, kPkeyRelaunchCmd, QStringLiteral("\"") + exePath + QStringLiteral("\""));
@@ -1113,30 +1113,8 @@ void QWoMainWindow::applyWindowsAppIcon(bool force)
         }
     }
 
-    // On live icon switch while the window is already visible on the Windows 10/11 taskbar,
-    // Explorer caches the taskbar button icon; DeleteTab + AddTab forces an immediate reload.
-    if(force && isVisible()) {
-        static const GUID kClsidTaskbarList = {
-            0x56FDF344, 0xFD6D, 0x11d0, { 0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90 }
-        };
-        static const GUID kIidTaskbarList = {
-            0x56FDF342, 0xFD6D, 0x11d0, { 0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90 }
-        };
-        ITaskbarList *taskbar = nullptr;
-        HRESULT hr = ::CoCreateInstance(kClsidTaskbarList, nullptr, CLSCTX_INPROC_SERVER,
-                                        kIidTaskbarList, reinterpret_cast<void**>(&taskbar));
-        if(SUCCEEDED(hr) && taskbar != nullptr) {
-            if(SUCCEEDED(taskbar->HrInit())) {
-                taskbar->DeleteTab(hwnd);
-                taskbar->AddTab(hwnd);
-                if(isActiveWindow()) {
-                    taskbar->ActivateTab(hwnd);
-                }
-            }
-            taskbar->Release();
-        }
-    }
-
+    // Do not call ITaskbarList::DeleteTab/AddTab on an already-visible window:
+    // on Windows 10 Explorer that breaks taskbar click-to-minimize/restore state.
     m_lastWinIconStyle = styleKey;
 #else
     Q_UNUSED(force);
@@ -4005,7 +3983,7 @@ void QWoMainWindow::applyGlobalInputPreferences()
     const QIcon appIcon = QWoSetting::appWindowIcon();
     QApplication::setWindowIcon(appIcon);
     setWindowIcon(appIcon);
-    applyWindowsAppIcon(true);
+    applyWindowsAppIcon(false);
     m_tabHoverSwitchDelayMs = QWoSetting::tabHoverSwitchDelayMs();
     if(m_tabHoverSwitchDelayMs <= 0) {
         cancelTabHoverSwitch();
