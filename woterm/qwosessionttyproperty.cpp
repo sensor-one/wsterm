@@ -1097,6 +1097,10 @@ void QWoSessionTTYProperty::onButtonSaveClicked()
         return;
     }
     if(!m_bCustom && m_ttyType == ETTY_Default) {
+        if(m_chkRKeyDirectPaste) {
+            QWoSetting::setRightClickDirectPaste(m_chkRKeyDirectPaste->isChecked());
+        }
+        QWoSetting::setAutoCopyOnSelect(ui->chkSelectToCopy->isChecked());
         QWoSetting::setTtyDefault(m_result);
     }
     done(QDialog::Accepted);
@@ -1108,6 +1112,10 @@ void QWoSessionTTYProperty::onButtonSaveToAllClicked()
     if(m_result.isEmpty()) {
         return;
     }
+    if(m_chkRKeyDirectPaste) {
+        QWoSetting::setRightClickDirectPaste(m_chkRKeyDirectPaste->isChecked());
+    }
+    QWoSetting::setAutoCopyOnSelect(ui->chkSelectToCopy->isChecked());
     const bool preserveType = !m_comboTermType;
     // Inherit on a session means keep the global value. Protocol default in the
     // global dialog explicitly clears it. Serial dialogs never edit TERM.
@@ -1243,13 +1251,23 @@ QVariantMap QWoSessionTTYProperty::save()
     mvar.insert("fontSize", fontSize);
     mvar.insert("cursorType", cursorType);
     mvar.insert("historyLength", lineSize);
-    mvar.insert("rkeyCopy", ui->chkRKeyCopy->isChecked());
-    mvar.insert("rkeyPaste", ui->chkRKeyCopyPaste->isChecked());
-    mvar.insert("rkeyDirectPaste", m_chkRKeyDirectPaste ? m_chkRKeyDirectPaste->isChecked() : false);
-    mvar.insert("sessionMouseOverride", true);
+    const bool rkeyCopy = ui->chkRKeyCopy->isChecked();
+    const bool rkeyPaste = ui->chkRKeyCopyPaste->isChecked();
+    const bool rkeyDirectPaste = m_chkRKeyDirectPaste ? m_chkRKeyDirectPaste->isChecked() : false;
+    const bool selectCopy = ui->chkSelectToCopy->isChecked();
+    const bool differsFromGlobalMouse =
+        rkeyCopy || rkeyPaste
+        || (rkeyDirectPaste != QWoSetting::rightClickDirectPaste())
+        || (selectCopy != QWoSetting::autoCopyOnSelect());
+    if(m_bCustom && differsFromGlobalMouse) {
+        mvar.insert("rkeyCopy", rkeyCopy);
+        mvar.insert("rkeyPaste", rkeyPaste);
+        mvar.insert("rkeyDirectPaste", rkeyDirectPaste);
+        mvar.insert("selectCopy", selectCopy);
+        mvar.insert("sessionMouseOverride", true);
+    }
     mvar.insert("dragPaste", ui->chkDragCopyPaste->isChecked());
     mvar.insert("dragInput", ui->chkDragToInput->isChecked());
-    mvar.insert("selectCopy", ui->chkSelectToCopy->isChecked());
     if(m_comboTermType && m_comboTermType->currentIndex() > 0) {
         mvar.insert("termType", m_comboTermType->currentData().toString());
     }

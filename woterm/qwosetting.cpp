@@ -749,12 +749,17 @@ QVariantMap QWoSetting::ttyDefault()
 {
     QString val = QWoSetting::value("property/ttyDefault").toString();
     QVariantMap mdata = QWoUtils::qBase64ToVariant(val).toMap();
+    // Global TTY defaults must never force sessionMouseOverride=true; otherwise
+    // new sessions merged with ttyDefault() ignore global mouse settings in System Options.
+    mdata.remove("sessionMouseOverride");
     return mdata;
 }
 
 void QWoSetting::setTtyDefault(const QVariantMap &dm)
 {
-    QString v = QWoUtils::qVariantToBase64(dm);
+    QVariantMap clean = dm;
+    clean.remove("sessionMouseOverride");
+    QString v = QWoUtils::qVariantToBase64(clean);
     QWoSetting::setValue("property/ttyDefault", v);
 }
 

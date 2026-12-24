@@ -21,6 +21,7 @@
 #include "qkxoutputhighlighter.h"
 #include "qkxechoinput.h"
 #include "qkxbackgroundimagerender.h"
+#include "qkxboxdrawing.h"
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -3034,8 +3035,9 @@ void QKxTermItem::drawLine(QPainter *p, int row,  const TermLine &line)
         bool reverse = attr.flags & TermAttributes::AF_Reverse;
         bool colorful = attr.bg.isColorful();
 
+        const int cellH = m_fontHeight + m_spaceLine + m_lineWidth;
         QRect rt(x, y, m_fontWidth * cnt, m_fontHeight);
-        QRect brt(x, y, m_fontWidth * cnt, m_fontHeight + m_lineWidth);
+        QRect brt(x, y, m_fontWidth * cnt, cellH);
         rt.moveTopLeft(textScale.inverted().map(rt.topLeft()));
 
         if (reverse) {
@@ -3098,6 +3100,13 @@ void QKxTermItem::drawLine(QPainter *p, int row,  const TermLine &line)
 
         const int styleIdx = ((attr.flags & TermAttributes::AF_Bold) ? 1 : 0)
                            | ((attr.flags & TermAttributes::AF_Italic) ? 2 : 0);
+        if(!isAsciiRun && !hasExtra && cnt == 1
+           && singleCodepoint >= 0x2500 && singleCodepoint <= 0x259F) {
+            const QColor glyphColor = bCursor ? (reverse ? bg : fg) : fg;
+            if(QKxBoxDrawing::drawBoxOrBlockGlyph(p, singleCodepoint, brt, glyphColor, m_lineWidth)) {
+                continue;
+            }
+        }
         if(!isAsciiRun && !out.isEmpty()) {
             qreal glyphW = 0.0;
             if(!hasExtra) {

@@ -721,6 +721,31 @@ void QWoSystemOptionDialog::onButtonSaveClicked()
     if(m_chkAutoCopyOnSelect) {
         QWoSetting::setAutoCopyOnSelect(m_chkAutoCopyOnSelect->isChecked());
     }
+    {
+        // Clear any stale sessionMouseOverride from global/local/serial defaults so
+        // newly opened terminals always inherit the updated System Options mouse settings.
+        auto clearMouseOverride = [](QVariantMap &m) -> bool {
+            if(!m.contains("sessionMouseOverride") && !m.contains("rkeyDirectPaste") && !m.contains("selectCopy")) {
+                return false;
+            }
+            m.remove("sessionMouseOverride");
+            m.remove("rkeyDirectPaste");
+            m.remove("selectCopy");
+            return true;
+        };
+        QVariantMap ttyDef = QWoSetting::ttyDefault();
+        if(clearMouseOverride(ttyDef)) {
+            QWoSetting::setTtyDefault(ttyDef);
+        }
+        QVariantMap localDef = QWoSetting::localShell();
+        if(clearMouseOverride(localDef)) {
+            QWoSetting::setLocalShell(localDef);
+        }
+        QVariantMap serialDef = QWoSetting::serialPort();
+        if(clearMouseOverride(serialDef)) {
+            QWoSetting::setSerialPort(serialDef);
+        }
+    }
     if(m_chkConfirmMultiLinePaste) {
         QWoSetting::setConfirmMultiLinePaste(m_chkConfirmMultiLinePaste->isChecked());
     }
