@@ -83,7 +83,7 @@ void QWoTunnelChannel::flushAndClose()
     m_socket->close();
 }
 
-int QWoTunnelChannel::mygid(const QString &host, int port)
+int QWoTunnelChannel::mygid(const QString &host, int port) const
 {
     if(!m_gsSessionResuable) {
         return QWoUtils::gid();

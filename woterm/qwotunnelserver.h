@@ -35,7 +35,7 @@ private slots:
     virtual void onInternalConnectionFinished(bool ok) = 0;
     void onDisconnected();
 protected:
-    static int mygid(const QString& host, int port);
+    int mygid(const QString& host, int port) const;
     virtual void stop();
     void flushAndClose();
     Q_INVOKABLE bool connectToRemote(int gid);
