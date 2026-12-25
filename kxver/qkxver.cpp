@@ -37,22 +37,22 @@ void QKxVer::installQSettingCipher()
 
 QKxVer::ELicenseType QKxVer::licenseType() const
 {
-    return EFreeVersion;
+    return EUltimateVersion;
 }
 
 bool QKxVer::isFreeVersion() const
 {
-    return true;
+    return false;
 }
 
 bool QKxVer::isFullFeather() const
 {
-    return false;
+    return true;
 }
 
 bool QKxVer::isUltimateVersion() const
 {
-    return false;
+    return true;
 }
 
 bool QKxVer::isExpired() const
@@ -67,7 +67,7 @@ int QKxVer::maxTabCount() const
 
 int QKxVer::maxSessionCount() const
 {
-    return 50;
+    return INT_MAX;
 }
 
 int QKxVer::expireDaysLeft() const

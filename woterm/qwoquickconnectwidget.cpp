@@ -839,12 +839,20 @@ bool QWoQuickConnectWidget::parseQuickUri(const QString &raw, HostInfo &outInfo,
     }
     if(lower.startsWith("wsl://")) {
         outOpenType = EOT_PTY;
-        outInfo.host = QString("wsl:%1").arg(text.mid(6).trimmed());
+        QString distro = text.mid(6).trimmed();
+        while(distro.endsWith(QLatin1Char('/'))) {
+            distro.chop(1);
+        }
+        outInfo.host = distro.isEmpty() ? QStringLiteral("wsl") : QString("wsl:%1").arg(distro);
         return true;
     }
     if(lower.startsWith("wsl:")) {
         outOpenType = EOT_PTY;
-        outInfo.host = QString("wsl:%1").arg(text.mid(4).trimmed());
+        QString distro = text.mid(4).trimmed();
+        while(distro.endsWith(QLatin1Char('/'))) {
+            distro.chop(1);
+        }
+        outInfo.host = distro.isEmpty() ? QStringLiteral("wsl") : QString("wsl:%1").arg(distro);
         return true;
     }
     if(lower.startsWith("serial://")) {
@@ -865,6 +873,10 @@ bool QWoQuickConnectWidget::parseQuickUri(const QString &raw, HostInfo &outInfo,
     }
 
     if(lower.startsWith("http://") || lower.startsWith("https://")) {
+        QUrl webUrl(text, QUrl::TolerantMode);
+        if(!webUrl.isValid() || webUrl.host().trimmed().isEmpty()) {
+            return false;
+        }
         outOpenType = EOT_WEB;
         outInfo.type = WebBrowser;
         outInfo.host = text;
@@ -901,13 +913,7 @@ bool QWoQuickConnectWidget::parseQuickUri(const QString &raw, HostInfo &outInfo,
         }
     }
 
-    // Strip trailing path if present (e.g. ssh://host/path)
-    int slashPos = text.indexOf('/');
-    if(slashPos >= 0) {
-        text = text.left(slashPos);
-    }
-
-    // Parse user[:password]@host[:port]
+    // Parse user[:password]@host[:port] first so passwords containing '/' are preserved.
     int atPos = text.lastIndexOf('@');
     if(atPos >= 0) {
         QString authPart = text.left(atPos);
@@ -921,6 +927,12 @@ bool QWoQuickConnectWidget::parseQuickUri(const QString &raw, HostInfo &outInfo,
         }
     }
 
+    // Strip trailing path from host[:port]/path if present
+    int slashPos = text.indexOf('/');
+    if(slashPos >= 0) {
+        text = text.left(slashPos);
+    }
+
     // Parse host and optional port (supporting [ipv6]:port)
     QString hostPart = text;
     int port = 0;
@@ -930,7 +942,10 @@ bool QWoQuickConnectWidget::parseQuickUri(const QString &raw, HostInfo &outInfo,
             return false;
         }
         hostPart = text.mid(1, closeBracket - 1);
-        if(closeBracket + 1 < text.length() && text.at(closeBracket + 1) == ':') {
+        if(closeBracket + 1 < text.length()) {
+            if(text.at(closeBracket + 1) != ':') {
+                return false;
+            }
             bool ok = false;
             int parsedPort = text.mid(closeBracket + 2).toInt(&ok);
             if(!ok || parsedPort < 1 || parsedPort > 65535) {
@@ -1129,11 +1144,17 @@ void QWoQuickConnectWidget::applyParsedInfo(const HostInfo &hi, int openType)
     updateProtocolUi(openType);
     if(openType == EOT_SERIALPORT) {
         if(!hi.host.isEmpty()) {
+            bool found = false;
             for(int i = 0; i < m_comboSerialPort->count(); ++i) {
                 if(m_comboSerialPort->itemData(i).toString().compare(hi.host, Qt::CaseInsensitive) == 0) {
                     m_comboSerialPort->setCurrentIndex(i);
+                    found = true;
                     break;
                 }
+            }
+            if(!found) {
+                m_comboSerialPort->addItem(hi.host, hi.host);
+                m_comboSerialPort->setCurrentIndex(m_comboSerialPort->count() - 1);
             }
         }
         return;
@@ -1221,7 +1242,19 @@ void QWoQuickConnectWidget::onProtocolButtonClicked(int openType)
 
 void QWoQuickConnectWidget::onQuickUriReturnPressed()
 {
-    onParseUriClicked();
+    QString raw = m_editQuickUri->text().trimmed();
+    if(raw.isEmpty()) {
+        return;
+    }
+    HostInfo hi;
+    int openType = EOT_SSH;
+    if(!parseQuickUri(raw, hi, openType)) {
+        QKxMessageBox::warning(this, tr("Quick Connect"), tr("Invalid quick connect address: %1").arg(raw));
+        m_editQuickUri->setFocus();
+        m_editQuickUri->selectAll();
+        return;
+    }
+    applyParsedInfo(hi, openType);
     if(m_currentOpenType == EOT_PTY || m_currentOpenType == EOT_SERIALPORT) {
         onConnectClicked();
         return;
@@ -1394,6 +1427,18 @@ void QWoQuickConnectWidget::onResetClicked()
 
 void QWoQuickConnectWidget::onConnectClicked()
 {
+    // If user typed directly into Quick URI box without pressing Enter while the active form is empty,
+    // parse it first so protocol-switching URIs (https://, wsl://, serial://, etc.) work cleanly.
+    const QString pendingUri = m_editQuickUri ? m_editQuickUri->text().trimmed() : QString();
+    const bool isNetworkForm = (m_currentOpenType != EOT_PTY && m_currentOpenType != EOT_SERIALPORT && m_currentOpenType != EOT_WEB);
+    if(!pendingUri.isEmpty() && isNetworkForm && m_editHost->text().trimmed().isEmpty()) {
+        HostInfo parsedHi;
+        int parsedType = EOT_SSH;
+        if(parseQuickUri(pendingUri, parsedHi, parsedType)) {
+            applyParsedInfo(parsedHi, parsedType);
+        }
+    }
+
     // Local shell / WSL
     if(m_currentOpenType == EOT_PTY) {
         QString cmd = m_editLocalCommand ? m_editLocalCommand->text().trimmed() : QString();

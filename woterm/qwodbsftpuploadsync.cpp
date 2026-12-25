@@ -11,6 +11,7 @@
 
 #include "qwodbsftpuploadsync.h"
 #include "qwossh.h"
+#include "qwoidentify.h"
 #include "qwosshconf.h"
 #include "qwosetting.h"
 #include "qwoutils.h"
@@ -134,8 +135,10 @@ void QWoDBSftpUploadSync::upload(const QString &type, const QString &key)
 void QWoDBSftpUploadSync::release()
 {
     if(m_sftp) {
-        m_sftp->abort();
-        QWoSshFactory::instance()->release(m_sftp);
+        QWoSshFtp *sftp = m_sftp;
+        m_sftp = nullptr;
+        sftp->abort();
+        QWoSshFactory::instance()->release(sftp);
     }
 }
 
@@ -144,6 +147,7 @@ void QWoDBSftpUploadSync::removeTempFile()
     if(!m_nameCrypt.isEmpty()) {
         QFile::remove(m_pathTemp + "/" + m_nameCrypt);
     }
+    QFile::remove(m_pathTemp + "/woterm_backup.db");
 }
 
 void QWoDBSftpUploadSync::runAction(int action, const QString &tip)
@@ -279,6 +283,12 @@ void QWoDBSftpUploadSync::reconnect()
     hi.user = dm.value("name").toString();
     hi.password = dm.value("password").toString();
     hi.identityFile = dm.value("identity").toString();
+    if(!hi.identityFile.isEmpty()) {
+        IdentifyInfo ii;
+        if(QWoIdentify::infomation(hi.identityFile.toUtf8(), &ii)) {
+            hi.identityContent = ii.prvKey;
+        }
+    }
     hi.port = dm.value("port", 22).toInt();
     m_pathUpload = dm.value("path", "~/woterm_db_backup").toString();
     m_sftp->start(hi, QDateTime::currentSecsSinceEpoch());

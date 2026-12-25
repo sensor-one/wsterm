@@ -35,7 +35,7 @@ static void qVariantMapMergeToHostInfo(HostInfo& hi, QVariantMap dm) {
     hi.scriptFile = dm.value("scriptFile").toString();
     hi.script = dm.value("script").toString();
     hi.proxyJump = dm.value("proxyJump").toString();
-    hi.memo = dm.value("meno").toString();
+    hi.memo = dm.value("memo").toString();
     QMap<QString, QVariantMap> props = HostInfo::base64ToConfigure(dm.value("property").toString());
     hi.props = hi.merge(hi.props, props);
     hi.group = dm.value("groupName").toString();
@@ -58,7 +58,7 @@ static HostInfo qVariantMapToHostInfo(QVariantMap dm) {
     hi.scriptFile = dm.value("scriptFile").toString();
     hi.script = dm.value("script").toString();
     hi.proxyJump = dm.value("proxyJump").toString();
-    hi.memo = dm.value("meno").toString();
+    hi.memo = dm.value("memo").toString();
     QMap<QString, QVariantMap> props = HostInfo::base64ToConfigure(dm.value("property").toString());
     hi.props = props;
     hi.group = dm.value("groupName").toString();

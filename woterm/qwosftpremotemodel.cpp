@@ -129,6 +129,8 @@ QVariant QWoSftpRemoteModel::data(const QModelIndex &index, int role) const
         }else if(col == 4) {
             return fi.size;
         }else if(col == 2) {
+            return fi.owner;
+        }else if(col == 1) {
             return fi.date;
         }else{
             role = Qt::DisplayRole;

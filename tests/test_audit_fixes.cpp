@@ -891,6 +891,34 @@ int main(int argc, char **argv)
               "Explicit PTY synchronization still sends the current size");
     }
 
+    // Regression: Audit fixes for hex parser, column-0 Starship prompt, and regex search safety
+    {
+        QByteArray hexOut;
+        QString hexErr;
+        check(!WoCommandDispatch::parseHexString("0x1 0x2", &hexOut, &hexErr),
+              "parseHexString rejects odd-width 0x tokens instead of merging into 0x12");
+        check(!WoCommandDispatch::parseHexString("10x3", &hexOut, &hexErr),
+              "parseHexString rejects embedded 0x inside a token");
+
+        const QString col0Cmd = WoCommandHistoryUtil::extractTypedCommand(
+            QString::fromUtf8("\xe2\x9d\xaf git status"));
+        check(col0Cmd == QStringLiteral("git status"),
+              "extractTypedCommand handles column-0 Starship prompt delimiter");
+
+        QKxTermItem searchTerm;
+        searchTerm.resize(600, 240);
+        searchTerm.parse("alpha beta gamma\r\nfoo bar baz\r\n");
+        QCoreApplication::processEvents();
+        // Zero-length regex and capture-group regex must not crash or infinite-loop
+        searchTerm.find(QStringLiteral("^"), false, true);
+        searchTerm.findAll(false, true);
+        searchTerm.find(QStringLiteral("a*"), false, true);
+        searchTerm.findAll(false, true);
+        check(searchTerm.find(QStringLiteral("(foo) (bar)"), false, true),
+              "Regex search with capture groups succeeds safely");
+        searchTerm.findAll(false, true);
+    }
+
     std::printf("test_audit_fixes: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

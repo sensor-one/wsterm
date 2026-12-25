@@ -875,6 +875,47 @@ int main(int argc, char **argv)
             check(QRect(pTab, QSize(460, 260)).center() == standaloneTab.center(),
                   "Standalone SFTP tab dialog centers on SFTP panel");
         }
+
+        // 20. SFTP download path-traversal protection
+        {
+            check(SftpUploadPolicy::isSafeSinglePathSegment(QStringLiteral("report.log")),
+                  "Normal single filename is safe");
+            check(!SftpUploadPolicy::isSafeSinglePathSegment(QStringLiteral("..")),
+                  "Parent reference is rejected");
+            check(!SftpUploadPolicy::isSafeSinglePathSegment(QStringLiteral("../evil.txt")),
+                  "Slash traversal in filename is rejected");
+            check(!SftpUploadPolicy::isSafeSinglePathSegment(QStringLiteral("..\\evil.txt")),
+                  "Backslash traversal in filename is rejected");
+            check(!SftpUploadPolicy::isSafeSinglePathSegment(QStringLiteral("C:evil.txt")),
+                  "Drive colon in filename is rejected");
+
+            QString resolved;
+            check(SftpUploadPolicy::resolvePathWithinDir(QStringLiteral("C:/downloads"), QStringLiteral("./sub/file.txt"), &resolved)
+                  && resolved == QStringLiteral("C:/downloads/sub/file.txt"),
+                  "Nested relative path stays inside base directory");
+            check(!SftpUploadPolicy::resolvePathWithinDir(QStringLiteral("C:/downloads"), QStringLiteral("../escape.txt"), &resolved),
+                  "Relative parent traversal rejected");
+            check(!SftpUploadPolicy::resolvePathWithinDir(QStringLiteral("C:/downloads"), QStringLiteral("sub/../../escape.txt"), &resolved),
+                  "Nested parent traversal rejected");
+            check(!SftpUploadPolicy::resolvePathWithinDir(QStringLiteral("C:/downloads"), QStringLiteral("/etc/passwd"), &resolved),
+                  "Absolute path rejected");
+
+            QTemporaryDir dlTmp;
+            check(dlTmp.isValid(), "Temp dir for download traversal batch");
+            SftpUploadCandidate good;
+            good.fileName = QStringLiteral("ok.txt");
+            good.size = 10;
+            SftpUploadCandidate evil;
+            evil.fileName = QStringLiteral("../escape.txt");
+            evil.size = 10;
+            SftpUploadPlanResult dlRes = SftpUploadPolicy::resolveDownloadBatch(
+                QStringLiteral("/remote"), dlTmp.path(), {good, evil},
+                [](const SftpUploadCandidate &, const SftpRemoteEntry &, int) {
+                    return SftpConflictChoice{SftpConflictAction::Overwrite, false};
+                });
+            check(dlRes.tasks.size() == 1 && dlRes.tasks.at(0).fileName == QStringLiteral("ok.txt"),
+                  "resolveDownloadBatch drops path-traversal candidates");
+        }
     }
 
     std::printf("test_sftp_upload: %d passed, %d failed\n", g_pass, g_fail);

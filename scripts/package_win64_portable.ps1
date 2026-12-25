@@ -32,13 +32,17 @@ if (Test-Path $stageDir) {
 }
 New-Item -ItemType Directory -Force -Path $stageBin | Out-Null
 
-# 1. Compile Chinese translation (.qm)
+# 1. Compile translations (.qm)
 $lrelease = Join-Path $QtDir "bin\lrelease.exe"
-$tsFile = Join-Path $privateDir "languages\woterm_zh.ts"
-$qmFile = Join-Path $privateDir "languages\woterm_zh.qm"
 if (Test-Path $lrelease) {
-    & $lrelease $tsFile -qm $qmFile
-    if ($LASTEXITCODE -ne 0) { throw "lrelease failed with exit code $LASTEXITCODE" }
+    foreach ($langCode in @("zh", "en")) {
+        $tsFile = Join-Path $privateDir "languages\woterm_$langCode.ts"
+        $qmFile = Join-Path $privateDir "languages\woterm_$langCode.qm"
+        if (Test-Path $tsFile) {
+            & $lrelease $tsFile -qm $qmFile
+            if ($LASTEXITCODE -ne 0) { throw "lrelease failed for $tsFile with exit code $LASTEXITCODE" }
+        }
+    }
 }
 
 # 2. Copy FOSTerm executable and kx* libraries
@@ -210,6 +214,8 @@ Set-Content -Path $shaPath -Value "$hash  $zipName" -Encoding ASCII
 
 # 10. Generate intranet update manifest (latest.json) with changelog + history
 $manifestVersion = $Version.TrimStart('v', 'V')
+$parsedManifestVer = $null
+[void][System.Version]::TryParse($manifestVersion, [ref]$parsedManifestVer)
 $todayDate = Get-Date -Format "yyyy-MM-dd"
 $currentReleaseDate = $todayDate
 $currentChangelog = @("FOSTerm $Version")
@@ -222,6 +228,10 @@ if (Test-Path $releasesFile) {
         foreach ($entry in $relData.releases) {
             $ev = ([string]$entry.version).TrimStart('v', 'V')
             if ([string]::IsNullOrWhiteSpace($ev)) { continue }
+            $parsedEntryVer = $null
+            if ($parsedManifestVer -and [System.Version]::TryParse($ev, [ref]$parsedEntryVer)) {
+                if ($parsedEntryVer -gt $parsedManifestVer) { continue }
+            }
             $edate = if ($entry.release_date) { [string]$entry.release_date } else { $todayDate }
             $enotes = @()
             if ($entry.changelog) {
@@ -234,10 +244,11 @@ if (Test-Path $releasesFile) {
                 $currentReleaseDate = $edate
                 if ($enotes.Count -gt 0) { $currentChangelog = $enotes }
             }
+            $entryPkgUrl = if ($ev -eq $manifestVersion) { $zipName } else { "FOSTerm-v$ev-win64-portable.zip" }
             $historyList += [ordered]@{
                 version      = $ev
                 release_date = $edate
-                package_url  = "FOSTerm-v$ev-win64-portable.zip"
+                package_url  = $entryPkgUrl
                 changelog    = $enotes
             }
         }

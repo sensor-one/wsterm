@@ -365,7 +365,10 @@ void QWoPlaybookWidget::resetStatus()
             m_watcher->addPath(m_path);
         }
     }else{
-        m_watcher->deleteLater();
+        if(m_watcher) {
+            m_watcher->deleteLater();
+            m_watcher = nullptr;
+        }
     }
     reload();
 }
@@ -376,14 +379,20 @@ QSettings *QWoPlaybookWidget::settingGet()
         QFileInfo fi(m_path);
         QString fileName = fi.fileName();
         QString cfgFile = QWoSetting::ensurePath("playbook") + QString("/%1.ini").arg(fileName);
-        m_settings = new QSettings(cfgFile);
+        m_settings = new QSettings(cfgFile, QSettings::IniFormat, this);
     }
     return m_settings;
 }
 
 QRegion QWoPlaybookWidget::mapToRoot(QQuickItem *item)
 {
+    if(item == nullptr || m_quick == nullptr) {
+        return QRegion();
+    }
     QQuickItem *root = m_quick->rootObject();
+    if(root == nullptr) {
+        return QRegion();
+    }
     QRectF rt(0, 0, item->width(), item->height());
     rt = item->mapRectToItem(root, rt);
     QRegion rgn;

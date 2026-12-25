@@ -96,7 +96,7 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
     QTimer *timer = new QTimer(this);
     QObject::connect(timer, SIGNAL(timeout()), this, SLOT(onTimeoutToSelectCopy()));
     QObject::connect((QKxTermItem*)m_term, &QKxTermItem::selectChanged, this, [=]{
-        if(!m_selectCopy) {
+        if(!m_selectCopy || !m_term->hasFocus()) {
             return;
         }
         timer->start(150);
@@ -1379,7 +1379,8 @@ bool QWoTermWidget::eventFilter(QObject *obj, QEvent *ev)
             const bool isPlainPrintable =
                 ((mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) == Qt::NoModifier)
                 && !ke->text().isEmpty()
-                && ke->text().at(0).unicode() >= 0x20;
+                && ke->text().at(0).unicode() >= 0x20
+                && ke->text().at(0).unicode() != 0x7F;
             if(key == Qt::Key_Backspace || isPlainPrintable) {
                 // Immediately hide stale popup and record expected local input so chunked or
                 // unrelated terminal updates cannot re-enable autocomplete prematurely.
@@ -1399,6 +1400,7 @@ bool QWoTermWidget::eventFilter(QObject *obj, QEvent *ev)
                     m_acTimer->start(75);
                 }
             }else if(key == Qt::Key_Return || key == Qt::Key_Enter
+                     || key == Qt::Key_Delete
                      || key == Qt::Key_Left || key == Qt::Key_Right || key == Qt::Key_Home
                      || key == Qt::Key_End || key == Qt::Key_Up || key == Qt::Key_Down
                      || key == Qt::Key_Tab || key == Qt::Key_Escape

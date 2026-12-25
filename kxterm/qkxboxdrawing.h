@@ -285,10 +285,15 @@ inline bool drawBoxOrBlockGlyph(QPainter *p, char32_t cp, const QRect &cell, con
 
     // Rounded corners (0x256D..0x2570)
     if(cp >= 0x256D && cp <= 0x2570) {
-        const qreal midX = x + w * 0.5;
-        const qreal midY = y + h * 0.5;
-        const qreal rx = qMax<qreal>(1.0, w * 0.5);
-        const qreal ry = qMax<qreal>(1.0, qMin<qreal>(h * 0.5, rx * 1.4));
+        // Align rounded arc endpoints with straight box-line centers (cx/cy).
+        const qreal midX = cx + thin * 0.5;
+        const qreal midY = cy + thin * 0.5;
+        const qreal availLeft = midX - x;
+        const qreal availRight = (x + w) - midX;
+        const qreal availUp = midY - y;
+        const qreal availDown = (y + h) - midY;
+        const qreal rx = qMax<qreal>(1.0, qMin(availLeft, availRight));
+        const qreal ry = qMax<qreal>(1.0, qMin<qreal>(qMin(availUp, availDown), rx * 1.4));
         p->save();
         p->setRenderHint(QPainter::Antialiasing, true);
         QPen pen(fg, thin);
@@ -297,21 +302,33 @@ inline bool drawBoxOrBlockGlyph(QPainter *p, char32_t cp, const QRect &cell, con
         p->setBrush(Qt::NoBrush);
         if(cp == 0x256D) { // top-left rounded corner (connects right & down)
             p->drawArc(QRectF(midX, midY, rx * 2.0, ry * 2.0), 90 * 16, 90 * 16);
+            if(midX + rx < x + w) {
+                p->drawLine(QPointF(midX + rx, midY), QPointF(x + w, midY));
+            }
             if(midY + ry < y + h) {
                 p->drawLine(QPointF(midX, midY + ry), QPointF(midX, y + h));
             }
         } else if(cp == 0x256E) { // top-right rounded corner (connects left & down)
             p->drawArc(QRectF(midX - rx * 2.0, midY, rx * 2.0, ry * 2.0), 0, 90 * 16);
+            if(midX - rx > x) {
+                p->drawLine(QPointF(x, midY), QPointF(midX - rx, midY));
+            }
             if(midY + ry < y + h) {
                 p->drawLine(QPointF(midX, midY + ry), QPointF(midX, y + h));
             }
         } else if(cp == 0x256F) { // bottom-right rounded corner (connects left & up)
             p->drawArc(QRectF(midX - rx * 2.0, midY - ry * 2.0, rx * 2.0, ry * 2.0), 270 * 16, 90 * 16);
+            if(midX - rx > x) {
+                p->drawLine(QPointF(x, midY), QPointF(midX - rx, midY));
+            }
             if(midY - ry > y) {
                 p->drawLine(QPointF(midX, y), QPointF(midX, midY - ry));
             }
         } else { // 0x2570 bottom-left rounded corner (connects right & up)
             p->drawArc(QRectF(midX, midY - ry * 2.0, rx * 2.0, ry * 2.0), 180 * 16, 90 * 16);
+            if(midX + rx < x + w) {
+                p->drawLine(QPointF(midX + rx, midY), QPointF(x + w, midY));
+            }
             if(midY - ry > y) {
                 p->drawLine(QPointF(midX, y), QPointF(midX, midY - ry));
             }

@@ -17,6 +17,9 @@
 
 QKxView::QKxView(QObject *parent)
     : QObject(parent)
+    , m_mode(SM_LineText)
+    , m_findKey(0)
+    , m_findLength(0)
 {
 
 }
@@ -341,6 +344,10 @@ bool QKxView::find(const QString &key, bool match, bool regular)
     Qt::CaseSensitivity sensitive = match ? Qt::CaseSensitive : Qt::CaseInsensitive;
     QRegExp::PatternSyntax syntax = regular ? QRegExp::RegExp : QRegExp::FixedString;
     QRegExp rgx(key, sensitive, syntax);
+    if(!rgx.isValid()) {
+        clearSelection();
+        return false;
+    }
     QPoint pt1 = intToPoint(m_findKey);
     for(int y = pt1.y(); y < lineCount(); y++) {
         pos.clear();
@@ -351,11 +358,23 @@ bool QKxView::find(const QString &key, bool match, bool regular)
         int idx = 0;
         if(y == pt1.y()) {
             idx = pos.indexOf(pt1);
+            if(idx < 0) {
+                idx = 0;
+            }
         }
-        idx = rgx.indexIn(line, idx);
-        if(idx >= 0) {
-            const QStringList& caps = rgx.capturedTexts();            
-            int cnt = caps.at(0).length();
+        while(idx <= line.length()) {
+            idx = rgx.indexIn(line, idx);
+            if(idx < 0) {
+                break;
+            }
+            int cnt = rgx.matchedLength();
+            if(cnt <= 0) {
+                idx++;
+                continue;
+            }
+            if(idx + cnt > pos.size()) {
+                break;
+            }
             QPoint pt1 = pos.at(idx);
             QPoint pt2 = pos.at(cnt - 1 + idx);
             m_findKey = intFromPoint(pt1);
@@ -397,6 +416,9 @@ bool QKxView::findPrev(bool match, bool regular)
     Qt::CaseSensitivity sensitive = match ? Qt::CaseSensitive : Qt::CaseInsensitive;
     QRegExp::PatternSyntax syntax = regular ? QRegExp::RegExp : QRegExp::FixedString;
     QRegExp rgx(m_findText, sensitive, syntax);
+    if(!rgx.isValid()) {
+        return false;
+    }
     QPoint pt1 = intToPoint(m_findKey);
     for(int y = pt1.y(); y >= 0; y--) {
         pos.clear();
@@ -406,13 +428,26 @@ bool QKxView::findPrev(bool match, bool regular)
         }
         int idx = line.length();
         if(y == pt1.y()) {
-            idx = qMin(pos.indexOf(pt1), line.length());
+            int pIdx = pos.indexOf(pt1);
+            idx = pIdx >= 0 ? qMin(pIdx, line.length()) : line.length();
             line.resize(idx);
         }
-        idx = rgx.lastIndexIn(line, idx);
-        if(idx >= 0){
-            const QStringList& caps = rgx.capturedTexts();
-            int cnt = caps.at(0).length();
+        while(idx >= 0) {
+            idx = rgx.lastIndexIn(line, idx);
+            if(idx < 0) {
+                break;
+            }
+            int cnt = rgx.matchedLength();
+            if(cnt <= 0) {
+                if(idx == 0) {
+                    break;
+                }
+                idx--;
+                continue;
+            }
+            if(idx + cnt > pos.size()) {
+                break;
+            }
             QPoint pt1 = pos.at(idx);
             QPoint pt2 = pos.at(cnt - 1 + idx);
             m_findKey = intFromPoint(pt1);
@@ -455,6 +490,9 @@ bool QKxView::findNext(bool match, bool regular)
     Qt::CaseSensitivity sensitive = match ? Qt::CaseSensitive : Qt::CaseInsensitive;
     QRegExp::PatternSyntax syntax = regular ? QRegExp::RegExp : QRegExp::FixedString;
     QRegExp rgx(m_findText, sensitive, syntax);
+    if(!rgx.isValid()) {
+        return false;
+    }
     QPoint pt1 = intToPoint(m_findKey);    
     for(int y = pt1.y(); y < lineCount(); y++) {
         pos.clear();
@@ -464,12 +502,22 @@ bool QKxView::findNext(bool match, bool regular)
         }
         int idx = 0;
         if(y == pt1.y()) {
-            idx = pos.indexOf(pt1) + m_findLength;
+            int pIdx = pos.indexOf(pt1);
+            idx = pIdx >= 0 ? (pIdx + m_findLength) : 0;
         }
-        idx = rgx.indexIn(line, idx);
-        if(idx >= 0) {
-            const QStringList& caps = rgx.capturedTexts();
-            int cnt = caps.at(0).length();
+        while(idx <= line.length()) {
+            idx = rgx.indexIn(line, idx);
+            if(idx < 0) {
+                break;
+            }
+            int cnt = rgx.matchedLength();
+            if(cnt <= 0) {
+                idx++;
+                continue;
+            }
+            if(idx + cnt > pos.size()) {
+                break;
+            }
             QPoint pt1 = pos.at(idx);
             QPoint pt2 = pos.at(cnt - 1 + idx);
             m_findKey = intFromPoint(pt1);
@@ -512,6 +560,9 @@ void QKxView::findAll(bool match, bool regular)
     Qt::CaseSensitivity sensitive = match ? Qt::CaseSensitive : Qt::CaseInsensitive;
     QRegExp::PatternSyntax syntax = regular ? QRegExp::RegExp : QRegExp::FixedString;
     QRegExp rgx(m_findText, sensitive, syntax);
+    if(!rgx.isValid()) {
+        return;
+    }
     for(int y = 0; y < lineCount(); y++) {
         pos.clear();
         QString line;
@@ -519,28 +570,32 @@ void QKxView::findAll(bool match, bool regular)
             continue;
         }
         int idx = 0;
-        while ((idx = rgx.indexIn(line, idx)) != -1) {
-            const QStringList& caps = rgx.capturedTexts();
-            for(int i = 0; i < caps.length(); i++) {
-                int cnt = caps.at(i).length();
-                QPoint pt1 = pos.at(idx);
-                QPoint pt2 = pos.at(cnt - 1 + idx);
-                if(pt1.y() != pt2.y()) {
-                    for(int i = idx; i <= cnt-1+idx; i++) {
-                        QPoint pt = pos.at(i);
-                        if(pt1.y() != pt.y()) {
-                            sels.insert(pt1, pt2);
-                            pt1 = pt2 = pt;
-                        }else{
-                            pt2 = pt;
-                        }
-                    }
-                    sels.insert(pt1, pt2);
-                }else{
-                    sels.insert(pt1, pt2);
-                }
-                idx += cnt;
+        while(idx <= line.length() && (idx = rgx.indexIn(line, idx)) != -1) {
+            int cnt = rgx.matchedLength();
+            if(cnt <= 0) {
+                idx++;
+                continue;
             }
+            if(idx + cnt > pos.size()) {
+                break;
+            }
+            QPoint pt1 = pos.at(idx);
+            QPoint pt2 = pos.at(cnt - 1 + idx);
+            if(pt1.y() != pt2.y()) {
+                for(int j = idx; j <= cnt-1+idx; j++) {
+                    QPoint pt = pos.at(j);
+                    if(pt1.y() != pt.y()) {
+                        sels.insert(pt1, pt2);
+                        pt1 = pt2 = pt;
+                    }else{
+                        pt2 = pt;
+                    }
+                }
+                sels.insert(pt1, pt2);
+            }else{
+                sels.insert(pt1, pt2);
+            }
+            idx += cnt;
         }
     }
     setSelection(sels);
@@ -698,8 +753,10 @@ bool QKxView::lineText(int y, QString& out, QList<QPoint> &pos, bool forward)
     }
     if(forward) {
         const TermLine& next = lineAt(y+1);
-        for(int x = 0; x < next.cs.length(); x++) {
-            appendCell(next.cs.at(x), x, y + 1);
+        if(!next.cs.isEmpty() && next.cs.at(0).wrap) {
+            for(int x = 0; x < next.cs.length(); x++) {
+                appendCell(next.cs.at(x), x, y + 1);
+            }
         }
     }
 

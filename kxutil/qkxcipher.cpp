@@ -39,7 +39,18 @@ QByteArray QKxCipher::pkcs7Padding(const QByteArray &in, int alignSize)
 
 QByteArray QKxCipher::pkcs7UnPadding(const QByteArray &in)
 {
-    char paddingSize = in.at(in.size() - 1);
+    if(in.isEmpty()) {
+        return QByteArray();
+    }
+    const int paddingSize = static_cast<unsigned char>(in.at(in.size() - 1));
+    if(paddingSize <= 0 || paddingSize > in.size() || paddingSize > 16) {
+        return in;
+    }
+    for(int i = 0; i < paddingSize; ++i) {
+        if(static_cast<unsigned char>(in.at(in.size() - 1 - i)) != paddingSize) {
+            return in;
+        }
+    }
     return in.left(in.size() - paddingSize);
 }
 

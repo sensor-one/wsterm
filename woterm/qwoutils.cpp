@@ -888,8 +888,29 @@ QString QWoUtils::extractExecutableFromCommand(const QString &cmd)
     }else if(QFileInfo::exists(trimmed)) {
         exe = trimmed;
     }else{
-        int sp = trimmed.indexOf(' ');
-        exe = (sp > 0) ? trimmed.left(sp) : trimmed;
+#ifdef Q_OS_WIN
+        // Handle unquoted Windows paths with spaces followed by arguments (e.g. C:\Program Files\Git\bin\bash.exe --login -i).
+        int searchFrom = 0;
+        while(searchFrom < trimmed.size()) {
+            int exeIdx = trimmed.indexOf(QStringLiteral(".exe"), searchFrom, Qt::CaseInsensitive);
+            if(exeIdx < 0) {
+                break;
+            }
+            int endPos = exeIdx + 4;
+            if(endPos == trimmed.size() || trimmed.at(endPos).isSpace()) {
+                QString candidate = trimmed.left(endPos);
+                if(QFileInfo::exists(candidate)) {
+                    exe = candidate;
+                    break;
+                }
+            }
+            searchFrom = endPos;
+        }
+#endif
+        if(exe.isEmpty()) {
+            int sp = trimmed.indexOf(' ');
+            exe = (sp > 0) ? trimmed.left(sp) : trimmed;
+        }
     }
     if(QFileInfo::exists(exe)) {
         return QDir::toNativeSeparators(exe);
@@ -957,11 +978,19 @@ QList<QWoUtils::LocalShellProfile> QWoUtils::availableLocalShells(bool forceRefr
     QStringList gitBashCandidates;
     gitBashCandidates << "C:\\Program Files\\Git\\bin\\bash.exe"
                       << "C:\\Program Files (x86)\\Git\\bin\\bash.exe";
+    const QString localAppData = QString::fromLocal8Bit(qgetenv("LOCALAPPDATA"));
+    if(!localAppData.isEmpty()) {
+        gitBashCandidates << QDir(localAppData).filePath("Programs/Git/bin/bash.exe");
+    }
     QString gitExe = QStandardPaths::findExecutable("git.exe");
     if(!gitExe.isEmpty()) {
         QDir gd(QFileInfo(gitExe).absolutePath());
-        gd.cdUp();
-        gitBashCandidates << gd.filePath("bin/bash.exe");
+        if(gd.cdUp()) {
+            gitBashCandidates << gd.filePath("bin/bash.exe");
+            if(gd.cdUp()) {
+                gitBashCandidates << gd.filePath("bin/bash.exe");
+            }
+        }
     }
     QString gitBashPath = findFirstExisting(gitBashCandidates);
     if(!gitBashPath.isEmpty()) {
@@ -969,6 +998,7 @@ QList<QWoUtils::LocalShellProfile> QWoUtils::availableLocalShells(bool forceRefr
     }
 
     // 5. Local WSL distributions
+    bool wslTimedOut = false;
     QString wslPath = findFirstExisting(QStringList()
         << "C:\\Windows\\System32\\wsl.exe"
         << "wsl.exe");
@@ -978,7 +1008,11 @@ QList<QWoUtils::LocalShellProfile> QWoUtils::availableLocalShells(bool forceRefr
         env.insert("WSL_UTF8", "1");
         proc.setProcessEnvironment(env);
         proc.start(wslPath, QStringList() << "-l" << "-q");
-        if(proc.waitForFinished(2000) && proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 0) {
+        if(!proc.waitForFinished(2000)) {
+            wslTimedOut = true;
+            proc.kill();
+            proc.waitForFinished(200);
+        }else if(proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 0) {
             QByteArray raw = proc.readAllStandardOutput();
             QString text;
             if(raw.contains('\0') && (raw.size() >= 2)) {
@@ -1003,6 +1037,7 @@ QList<QWoUtils::LocalShellProfile> QWoUtils::availableLocalShells(bool forceRefr
         }
     }
 #else
+    bool wslTimedOut = false;
     QStringList unixShells = {QString::fromUtf8(qgetenv("SHELL")), "/bin/bash", "/bin/zsh", "/bin/sh"};
     QSet<QString> seen;
     for(const QString &sh : unixShells) {
@@ -1018,7 +1053,9 @@ QList<QWoUtils::LocalShellProfile> QWoUtils::availableLocalShells(bool forceRefr
     }
 #endif
     s_cache = list;
-    s_initialized = true;
+    if(!wslTimedOut) {
+        s_initialized = true;
+    }
     return s_cache;
 }
 

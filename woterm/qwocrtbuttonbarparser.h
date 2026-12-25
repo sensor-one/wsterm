@@ -652,12 +652,18 @@ inline EscapedLineSegments parseLineSegments(const QString &line, bool parseEsca
                 continue;
             }
             if(next == 'x' && i + 3 < n) {
-                bool ok = false;
-                int val = QByteArray(utf8.constData() + i + 2, 2).toInt(&ok, 16);
-                if(ok) {
-                    cur.append(static_cast<char>(val & 0xFF));
-                    i += 3;
-                    continue;
+                const unsigned char h1 = static_cast<unsigned char>(utf8.at(i + 2));
+                const unsigned char h2 = static_cast<unsigned char>(utf8.at(i + 3));
+                const bool h1Hex = (h1 >= '0' && h1 <= '9') || (h1 >= 'a' && h1 <= 'f') || (h1 >= 'A' && h1 <= 'F');
+                const bool h2Hex = (h2 >= '0' && h2 <= '9') || (h2 >= 'a' && h2 <= 'f') || (h2 >= 'A' && h2 <= 'F');
+                if(h1Hex && h2Hex) {
+                    bool ok = false;
+                    int val = QByteArray(utf8.constData() + i + 2, 2).toInt(&ok, 16);
+                    if(ok) {
+                        cur.append(static_cast<char>(val & 0xFF));
+                        i += 3;
+                        continue;
+                    }
                 }
             }
             if(crtEscapes && next >= '0' && next <= '7') {

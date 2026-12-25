@@ -92,12 +92,16 @@ jobs:
           }
           Write-Host "WebView2 SDK ready: $hdrDst, $dllDst"
 
-      - name: Compile Chinese translations (.qm)
+      - name: Compile translations (.qm)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           & "$env:QT_ROOT_DIR\bin\lrelease.exe" private\languages\woterm_zh.ts -qm private\languages\woterm_zh.qm
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (Test-Path private\languages\woterm_en.ts) {
+            & "$env:QT_ROOT_DIR\bin\lrelease.exe" private\languages\woterm_en.ts -qm private\languages\woterm_en.qm
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
       - name: Configure CMake (MSVC x64)
         shell: pwsh

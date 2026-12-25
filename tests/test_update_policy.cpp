@@ -99,12 +99,34 @@ int main(int argc, char *argv[])
                     "history includes only versions newer than current");
     }
 
-    // 6. Reject malformed manifest
+    // 6. Reject malformed manifest and non-HTTP/HTTPS schemes
     {
         QWoUpdatePolicy::UpdateManifest m;
         QString err;
         EXPECT_TRUE(!QWoUpdatePolicy::parseManifestJson("{\"version\":\"bad\"}", manifestUrl, "0.1.10", &m, &err),
                     "reject invalid version / missing package_url");
+        EXPECT_TRUE(QWoUpdatePolicy::resolveManifestUrl("file:///etc/passwd").isEmpty(),
+                    "reject file:// manifest URL");
+        EXPECT_TRUE(QWoUpdatePolicy::resolvePackageUrl(manifestUrl, "file:///C:/evil.exe").isEmpty(),
+                    "reject file:// package URL");
+        EXPECT_TRUE(QWoUpdatePolicy::resolvePackageUrl(manifestUrl, "javascript:alert(1)").isEmpty(),
+                    "reject javascript: package URL");
+
+        // History entries newer than manifest version must be excluded
+        QByteArray histJson =
+            "{"
+            "  \"version\": \"0.1.11\","
+            "  \"package_url\": \"FOSTerm-v0.1.11-win64-portable.zip\","
+            "  \"history\": ["
+            "    {\"version\": \"0.1.12\", \"release_date\": \"2026-12-28\", \"changelog\": [\"Future X\"]},"
+            "    {\"version\": \"0.1.11\", \"release_date\": \"2026-12-25\", \"changelog\": [\"Current Y\"]}"
+            "  ]"
+            "}";
+        QWoUpdatePolicy::UpdateManifest mHist;
+        EXPECT_TRUE(QWoUpdatePolicy::parseManifestJson(histJson, manifestUrl, "0.1.10", &mHist),
+                    "parse manifest with future history entry");
+        EXPECT_TRUE(mHist.changelogText.contains("Current Y") && !mHist.changelogText.contains("Future X"),
+                    "history excludes versions newer than manifest version");
     }
 
     // 7. Read update.json from sibling root folder

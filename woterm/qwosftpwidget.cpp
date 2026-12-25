@@ -652,10 +652,50 @@ void QWoSftpWidget::handleEdit(const QString &_fileSave, const QString &fileRemo
     }
 
     QString fileEdit = QDir::toNativeSeparators(fi.absoluteFilePath());
-    QString params = fa.parameter.replace("{file}", fileEdit);
     QString application = QDir::toNativeSeparators(app.absoluteFilePath());
-    QString cmd = QString("\"%1\" %2").arg(application, params);
-    QProcess::startDetached(cmd);
+    QStringList argList;
+    QString rawParams = fa.parameter.trimmed();
+    if(rawParams.isEmpty()) {
+        argList.append(fileEdit);
+    }else{
+        QString current;
+        bool inQuotes = false;
+        QChar quoteChar;
+        for(int i = 0; i < rawParams.size(); ++i) {
+            const QChar ch = rawParams.at(i);
+            if(inQuotes) {
+                if(ch == quoteChar) {
+                    inQuotes = false;
+                }else{
+                    current.append(ch);
+                }
+            }else if(ch == QLatin1Char('"') || ch == QLatin1Char('\'')) {
+                inQuotes = true;
+                quoteChar = ch;
+            }else if(ch.isSpace()) {
+                if(!current.isEmpty()) {
+                    argList.append(current);
+                    current.clear();
+                }
+            }else{
+                current.append(ch);
+            }
+        }
+        if(!current.isEmpty()) {
+            argList.append(current);
+        }
+        bool replaced = false;
+        for(int i = 0; i < argList.size(); ++i) {
+            if(argList.at(i).contains(QStringLiteral("{file}"))) {
+                argList[i].replace(QStringLiteral("{file}"), fileEdit);
+                replaced = true;
+            }
+        }
+        if(!replaced) {
+            argList.append(fileEdit);
+        }
+    }
+    QProcess::startDetached(application, argList);
 }
 
 bool QWoSftpWidget::handleEditCommit(const QString &fileSave, const QString &fileRemote, const qint64& dt, bool force)
@@ -1978,6 +2018,10 @@ void QWoSftpWidget::onRemoteMenuEditFileContent()
             return;
         }
     }
+    if(!SftpUploadPolicy::isSafeSinglePathSegment(fi.name)) {
+        QKxMessageBox::warning(this, tr("File information"), tr("Unsafe file name: %1").arg(fi.name));
+        return;
+    }
     QString filePath = QDir::cleanPath(path + "/" + fi.name);
     QString fileSave = QString("%1/pid%2-%3-%4").arg(QWoSetting::sftpCachePath()).arg(QCoreApplication::applicationPid()).arg(sessionHexString()).arg(fi.name);
     fileSave = QDir::toNativeSeparators(QDir::cleanPath(fileSave));
@@ -2010,6 +2054,10 @@ void QWoSftpWidget::onRemoteMenuOpenFile()
         if(QKxMessageBox::information(this, tr("File information"), tr("The target file exceeds 500K bytes. Do you want to continue view?"), QMessageBox::Yes|QMessageBox::No) != QMessageBox::Yes) {
             return;
         }
+    }
+    if(!SftpUploadPolicy::isSafeSinglePathSegment(fi.name)) {
+        QKxMessageBox::warning(this, tr("File information"), tr("Unsafe file name: %1").arg(fi.name));
+        return;
     }
     QString filePath = QDir::cleanPath(path + "/" + fi.name);
     QString fileSave = QString("%1/pid%2-%3-%4").arg(QWoSetting::sftpViewPath()).arg(QCoreApplication::applicationPid()).arg(sessionHexString()).arg(fi.name);

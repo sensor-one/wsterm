@@ -1160,8 +1160,8 @@ void QWoShower::closeSession(int idx, bool force)
         return;
     }
     QVariant v = m_tab->tabData(idx);
-    QWoShowerWidget *target = v.value<QWoShowerWidget*>();
-    if(target == nullptr) {
+    QPointer<QWoShowerWidget> target = v.value<QWoShowerWidget*>();
+    if(target.isNull()) {
         return;
     }
     if(target->showerType() == QWoShowerWidget::eSessionManager) {
@@ -1180,11 +1180,11 @@ void QWoShower::closeSession(int idx, bool force)
             msg.append(tr("Continue To Close It?"));
         }
         QMessageBox::StandardButton btn = QKxMessageBox::warning(this, tr("CloseSession"), msg, QMessageBox::Ok|QMessageBox::No);
-        if(btn == QMessageBox::No) {
+        if(btn == QMessageBox::No || target.isNull()) {
             return ;
         }
     }
-    detachAndCloseWidget(target);
+    detachAndCloseWidget(target.data());
 }
 
 void QWoShower::closeTab(int idx)
@@ -1847,8 +1847,8 @@ void QWoShower::onSaveTempTabSession()
         return;
     }
     QVariant vimpl = m_tabMenu->property(TAB_TARGET_IMPL);
-    QWoShowerWidget *impl = vimpl.value<QWoShowerWidget*>();
-    if(impl == nullptr) {
+    QPointer<QWoShowerWidget> impl = vimpl.value<QWoShowerWidget*>();
+    if(impl.isNull()) {
         return;
     }
     QString target = impl->targetName();
@@ -1862,11 +1862,11 @@ void QWoShower::onSaveTempTabSession()
     int ret = dlg.exec();
     if(ret == QWoSessionProperty::Save || ret == QWoSessionProperty::Connect) {
         QString savedName = dlg.lastSaveName();
-        if(!savedName.isEmpty()) {
+        if(!savedName.isEmpty() && !impl.isNull()) {
             impl->setTargetName(savedName);
-            finishSessionSave(impl, target);
+            finishSessionSave(impl.data(), target);
 #ifdef FOSTERM_ENABLE_WEBVIEW2
-            if(QWoWebBrowserWidget *web = qobject_cast<QWoWebBrowserWidget*>(impl)) {
+            if(QWoWebBrowserWidget *web = qobject_cast<QWoWebBrowserWidget*>(impl.data())) {
                 web->setProperty("webFixedTitle", true);
             }
 #endif

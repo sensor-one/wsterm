@@ -315,14 +315,43 @@ bool QWoSshConf::restore(const QString &dbBackup)
     if(!databaseValid(dbBackup)) {
         return false;
     }
+    const QString canonicalSrc = QFileInfo(dbBackup).canonicalFilePath();
+    const QString canonicalDst = QFileInfo(m_dbFile).canonicalFilePath();
+    if(!canonicalSrc.isEmpty() && canonicalSrc == canonicalDst) {
+        m_hosts.clear();
+        m_groups.clear();
+        resetLater();
+        return true;
+    }
+    const QString stageFile = m_dbFile + ".restore_tmp";
+    const QString backupOld = m_dbFile + ".pre_restore";
+    QFile::remove(stageFile);
     try {
-        QFile::remove(m_dbFile);
-        SQLite::Database db(m_dbFile.toUtf8(), SQLite::OPEN_READWRITE|SQLite::OPEN_CREATE);
-        db.backup(dbBackup.toUtf8(), db.Load);
-        ensureServersSchema(db);
+        {
+            SQLite::Database db(stageFile.toUtf8(), SQLite::OPEN_READWRITE|SQLite::OPEN_CREATE);
+            db.backup(dbBackup.toUtf8(), db.Load);
+            ensureServersSchema(db);
+        }
+        QFile::remove(backupOld);
+        bool hadOld = QFile::exists(m_dbFile);
+        if(hadOld && !QFile::rename(m_dbFile, backupOld)) {
+            QFile::remove(stageFile);
+            return false;
+        }
+        if(!QFile::rename(stageFile, m_dbFile)) {
+            if(hadOld) {
+                QFile::rename(backupOld, m_dbFile);
+            }
+            QFile::remove(stageFile);
+            return false;
+        }
+        QFile::remove(backupOld);
+        m_hosts.clear();
+        m_groups.clear();
         resetLater();
         return true;
     } catch (...) {
+        QFile::remove(stageFile);
         qDebug() << "SQLite initialize failed";
     }
 
@@ -1206,7 +1235,8 @@ bool QWoSshConf::_removeGroup(const QString &name)
                 return false;
             }
         }
-        SQLite::Statement task(db, QString("DELETE FROM groups WHERE name='%1'").arg(name).toUtf8());
+        SQLite::Statement task(db, "DELETE FROM groups WHERE name=@name");
+        task.bind("@name", name.toStdString());
         int cnt = task.exec();
         qDebug() << "delete" << name << cnt;
         return true;
@@ -1370,6 +1400,11 @@ bool QWoSshConf::renameServerGroup(const QString &nameNew, const QString &nameOl
         update.bind("@nameOld", nameOld.toStdString());
         int cnt = update.exec();
         qDebug() << "renameServerGroup" << nameOld << nameNew << cnt;
+        for(auto it = m_hosts.begin(); it != m_hosts.end(); ++it) {
+            if(it->group == nameOld) {
+                it->group = nameNew;
+            }
+        }
         resetLater();
         return cnt > 0;
     }catch(std::exception& e) {

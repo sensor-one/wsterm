@@ -61,7 +61,7 @@ QWoTheme::QWoTheme(QObject *parent)
     QQuickStyle::setStyle("fusion");    
     reload();
     m_skinUniqueName = QWoSetting::value("skin/current", "dige-black").toString();
-    if(!loadSkinByUniqueName(m_skinUniqueName)) {
+    if(!loadSkinByUniqueName(m_skinUniqueName) && !m_skins.isEmpty()) {
         loadSkinByUniqueName(m_skins.firstKey());
     }
 }
@@ -227,7 +227,11 @@ QMap<QString, QString> QWoTheme::skinFriendNames()
     QString type = QWoSetting::languageTypeAsBCP47Field();
     for(auto it = m_skins.begin(); it != m_skins.end(); it++) {
         const SkinData& sd = *it;
-        names.insert(it.key(), sd.names.value(type));
+        QString display = sd.names.value(type);
+        if(display.isEmpty()) {
+            display = sd.names.value(QStringLiteral("en"), it.key());
+        }
+        names.insert(it.key(), display);
     }
     return names;
 }
@@ -265,9 +269,15 @@ QAbstractFileEngine *QWoTheme::create(const QString &file) const
     if(!isImage) {
         return nullptr;
     }
-    int pos = file.indexOf("skins");
+    int pos = file.lastIndexOf(QStringLiteral("skins/"));
+    if(pos < 0) {
+        return nullptr;
+    }
     QString skinName = file.mid(pos + 6);
     pos = skinName.indexOf('/');
+    if(pos <= 0) {
+        return nullptr;
+    }
     QString uname = skinName.left(pos);
     if(!m_skins.contains(uname)) {
         return nullptr;

@@ -118,11 +118,11 @@ inline QString extractTypedCommand(const QString &lineBeforeCursor,
             delimIdx = mBare.capturedStart(1);
         }
     }
-    if(delimIdx <= 0) {
+    if(delimIdx < 0) {
         // Modern Powerline/Starship/NerdFont prompts with distinctive Unicode glyph or PUA icons
         delimIdx = SshPathResolver::Detail::findPromptDelimiterIndex(ltrimmed, true);
     }
-    if(delimIdx <= 0) {
+    if(delimIdx < 0) {
         // Plain-ASCII Starship timestamp prompt (e.g. "skdong ~/work 11:04 > cmd")
         static const QRegularExpression rxTimePrompt(
             QStringLiteral("^.+?\\b\\d{1,2}:\\d{2}(?::\\d{2})?\\s*([$#%>])(?:\\s|$)"));
@@ -131,7 +131,7 @@ inline QString extractTypedCommand(const QString &lineBeforeCursor,
             delimIdx = mTime.capturedStart(1);
         }
     }
-    if(delimIdx <= 0) {
+    if(delimIdx < 0) {
         // Simple shell prompts without user@host (e.g. "bash-5.1$ ", "sh-4.4# ", "zsh% ", "Router# ")
         // Deliberately excludes space-separated '>' so redirections are never misread as prompts.
         static const QRegularExpression rxSimplePrompt(
@@ -141,7 +141,7 @@ inline QString extractTypedCommand(const QString &lineBeforeCursor,
             delimIdx = mSimple.capturedStart(1);
         }
     }
-    if(delimIdx <= 0) {
+    if(delimIdx < 0) {
         return QString();
     }
     if(outHasPrompt) {

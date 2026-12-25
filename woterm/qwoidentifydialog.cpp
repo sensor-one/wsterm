@@ -109,8 +109,8 @@ QWoIdentifyDialog::QWoIdentifyDialog(bool noselect, QWidget *parent) :
 
         QString addr = QWoSetting::remoteSshAgentAddress();
         QStringList hp = addr.split(':');
-        ui->host->setText(hp.at(0));
-        ui->port->setText(hp.at(1));
+        ui->host->setText(hp.size() > 0 ? hp.at(0) : QStringLiteral("127.0.0.1"));
+        ui->port->setText(hp.size() > 1 ? hp.at(1) : QStringLiteral("1200"));
         ui->port->setValidator(new QIntValidator(80, 65535));
         QObject::connect(ui->host, &QLineEdit::textChanged, this, [=](){
             QString host = ui->host->text();

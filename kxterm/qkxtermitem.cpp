@@ -140,7 +140,15 @@ QKxTermItem::QKxTermItem(QWidget* parent)
     QObject::connect(m_vte, SIGNAL(workingDirectoryChanged(QString)), this, SIGNAL(activePathArrived(QString)));
     QObject::connect(m_vte, SIGNAL(desktopNotification(QString,QString)), this, SIGNAL(desktopNotification(QString,QString)));
 
-    m_blinker = new QTimer();
+    m_cursorReverse = false;
+    m_cursorLeftBlink = 0;
+    m_cursorLeftReverse = 0;
+    m_blinkCountLeft = 0;
+    m_blinkShow = true;
+    m_screenReverse = false;
+    m_updateFullLast = 0;
+
+    m_blinker = new QTimer(this);
     QObject::connect(m_blinker, SIGNAL(timeout()), this, SLOT(onBlinkTimeout()));
     m_blinker->start(500);
 
@@ -1269,7 +1277,9 @@ void QKxTermItem::sendPasteText(const QString &txt)
                 buf.replace("\r\n", "\n");
                 buf.replace('\r', '\n');
                 buf.replace("\033[200~", "");
-                buf.replace("\033[201~", "");
+                while(buf.contains("\033[201~")) {
+                    buf.replace("\033[201~", "");
+                }
                 QByteArray wrapped;
                 wrapped.reserve(buf.size() + 12);
                 wrapped.append("\033[200~");
@@ -1653,7 +1663,7 @@ void QKxTermItem::onSelectChanged()
 
 void QKxTermItem::onContentChanged(bool full)
 {
-    updateView(full ? PF_Normal : PF_FullScreen);
+    updateView(full ? PF_FullScreen : PF_Normal);
     if(m_autoScrollToEnd) {
         updateScrollValue(m_view->historyLineCount());
     }
@@ -2252,7 +2262,7 @@ void QKxTermItem::mouseMoveEvent(QMouseEvent *ev)
         if(m_dragMode != DTM_NotDefined && m_ptDraged != QPoint(-1,-1)) {
             int x = qAbs(pt.x() - m_ptDraged.x());
             int y = qAbs(pt.y() - m_ptDraged.y());
-            if( x < 5 &&  y < 5) {
+            if(x >= 5 || y >= 5) {
                 QDrag drag(this);
                 QMimeData *mimeData = new QMimeData(); // can not delete it for QDrag will auto delete it.
                 QString txtSel = selectedText();
@@ -3187,27 +3197,33 @@ void QKxTermItem::drawLine(QPainter *p, int row,  const TermLine &line)
 void QKxTermItem::drawCursor(QPainter *p, const QRect &rt, const QColor &bg, const QColor &fg, bool &inverse)
 {
     //qDebug() << "drawCursor" << m_focus;
+    bool showCursor = false;
     m_cursorRect = rt.adjusted(-2, -2, 2, 2);
     if(m_cursorRectLast != m_cursorRect) {
-        inverse = true;
+        showCursor = true;
         m_cursorLeftReverse = BLINK_MAX_COUNT;
     }else{
-        inverse = m_cursorReverse;
+        showCursor = m_cursorReverse;
     }
     if(m_cursorLeftReverse > (BLINK_MAX_COUNT - 3)) {
-        inverse = true;
+        showCursor = true;
         m_cursorLeftReverse--;
     }
     m_cursorRectLast = m_cursorRect;
     if(m_cursorType == CT_Block) {
         if(m_focus || m_blinkAlway) {
-            p->fillRect(rt, inverse ? fg : bg);
+            p->fillRect(rt, showCursor ? fg : bg);
+            inverse = showCursor;
         }else{
+            p->fillRect(rt, bg);
             p->setPen(fg);
             p->drawRect(rt);
+            inverse = false;
         }
     }else if(m_cursorType == CT_Underline) {
-        if(inverse){
+        inverse = false;
+        p->fillRect(rt, bg);
+        if(showCursor){
             QPen pen = p->pen();
             pen.setWidth(2);
             pen.setColor(fg);
@@ -3215,7 +3231,9 @@ void QKxTermItem::drawCursor(QPainter *p, const QRect &rt, const QColor &bg, con
             p->drawLine(rt.bottomLeft(), rt.bottomRight());
         }
     }else if(m_cursorType == CT_IBeam) {
-        if(inverse){
+        inverse = false;
+        p->fillRect(rt, bg);
+        if(showCursor){
             QPen pen = p->pen();
             pen.setWidth(2);
             pen.setColor(fg);
@@ -3283,7 +3301,9 @@ void QKxTermItem::handleKeyEvent(QKeyEvent *ev)
 
     QByteArray buf;
     QKxKeyTranslator::EOperation op = QKxKeyTranslator::ENotDefined;
-    m_keyTranslator->match(key, modifiers, vtmode, op, buf);
+    if(m_keyTranslator) {
+        m_keyTranslator->match(key, modifiers, vtmode, op, buf);
+    }
 
     if(op == QKxKeyTranslator::ENotDefined) {
         if(key == Qt::Key_Backspace && m_backspaceMode != EBM_Keytab) {

@@ -279,8 +279,10 @@ private:
     void populateFontMenu(QMenu *menu);
     QStringList normalizedStatusBarQuickKeys() const;
     void applyBottomQuickButtonsVisibility();
-    void restoreLastState();
+public:
     void saveLastState();
+private:
+    void restoreLastState();
 
     void resetWindowOpacity(bool on, int v);
 
@@ -384,7 +386,7 @@ private:
         int index;
         int currentWaitMs;
         QPointer<QWoShowerWidget> owner;
-        QList<QPointer<QWoTermWidget>> targets;
+        QList<WoCommandDispatch::LockedTarget<QPointer<QWoTermWidget>>> targets;
     };
     quint64 m_quickSeqToken;
     QMap<quint64, QuickSeqTask> m_activeQuickSeqs;

@@ -96,9 +96,11 @@ QString QKxSetting::applicationFilePath()
 {
     static QString path;
     if(path.isEmpty()) {
-        char buffer[1024] = {0};
-        ::GetModuleFileNameA(0, buffer, 1023);
-        path = buffer;// application
+        wchar_t buffer[32768] = {0};
+        DWORD len = ::GetModuleFileNameW(0, buffer, 32767);
+        if(len > 0) {
+            path = QString::fromWCharArray(buffer, static_cast<int>(len));
+        }
     }
     path = QDir::cleanPath(path);
     return path;
@@ -153,10 +155,11 @@ QString QKxSetting::applicationFilePath()
         }
         QByteArray cmd;
         cmd.resize(1024);
-        int n = fread(cmd.data(), 1, 1023, f);
-        cmd.resize(n);
-        QByteArrayList args = cmd.split(' ');
-        QFileInfo fi(args[0]);
+        int n = static_cast<int>(fread(cmd.data(), 1, 1023, f));
+        fclose(f);
+        cmd.resize(qMax(0, n));
+        QByteArrayList args = cmd.split('\0');
+        QFileInfo fi(QString::fromLocal8Bit(args.isEmpty() ? QByteArray() : args.at(0)));
         QString tmp = fi.absoluteFilePath();
         path = QDir::cleanPath(tmp);
     }

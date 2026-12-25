@@ -703,6 +703,12 @@ void QWoSessionManagerTab::onEditSelected()
         QPointer<QWoGroupInputDialog> dlgPtr(&dlg);
         QObject::connect(&dlg, &QWoGroupInputDialog::apply, this, [&](const QString& name, int order) {
             if(gi.name != name) {
+                if(QWoSshConf::instance()->groupNameList().contains(name)) {
+                    QKxMessageBox::warning(dlgPtr ? static_cast<QWidget*>(dlgPtr.data()) : static_cast<QWidget*>(this),
+                                           tr("Group"),
+                                           tr("A group named \"%1\" already exists.").arg(name));
+                    return;
+                }
                 QWoSshConf::instance()->updateGroup(gi.name, order);
                 QWoSshConf::instance()->renameGroup(name, gi.name);
                 QWoSshConf::instance()->renameServerGroup(name, gi.name);
@@ -789,6 +795,12 @@ void QWoSessionManagerTab::onDeleteSelected()
         QVariant groupVar = idx.data(ROLE_GROUP);
         if(groupVar.isValid()) {
             const GroupInfo &gi = groupVar.value<GroupInfo>();
+            const QList<HostInfo> allHosts = QWoSshConf::instance()->hostList();
+            for(int h = 0; h < allHosts.size(); ++h) {
+                if(allHosts.at(h).group == gi.name && favs.removeAll(allHosts.at(h).name) > 0) {
+                    favChanged = true;
+                }
+            }
             QWoSshConf::instance()->removeServerByGroup(gi.name);
             QWoSshConf::instance()->removeGroup(gi.name);
         }else{

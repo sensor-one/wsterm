@@ -257,8 +257,8 @@ QMap<QString, QString> QWoSetting::allLanguages()
 
 QString QWoSetting::languageTypeAsBCP47Field()
 {
-    QString name = QWoSetting::value("language/fileName").toString();
-    if(name.isEmpty()) {
+    QString name = QWoSetting::languageFileName();
+    if(name.length() < 5) {
         return "en";
     }
     QString bcp47Field = name.mid(name.length() - 5, 2);
@@ -618,7 +618,7 @@ void QWoSetting::setEnableLocalSshAgent(bool on)
 
 bool QWoSetting::enableRemoteSshAgent()
 {
-    return value("admin/remoteSshAgent", true).toBool();
+    return value("admin/remoteSshAgent", false).toBool();
 }
 
 void QWoSetting::setEnableRemoteSshAgent(bool on)

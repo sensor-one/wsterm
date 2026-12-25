@@ -704,7 +704,7 @@ QList<QVariantMap> fetchList(SQLite::Database& db, const QString& tblName) {
                     if(txt == "WoTerm:") {
                         continue;
                     }
-                    txt = QWoUtils::aesEncrypt(txt, PASSWORD_ENCRYPT);
+                    txt = QWoUtils::aesDecrypt(txt, PASSWORD_ENCRYPT);
                 }
                 dm.insert(name, txt);
             }

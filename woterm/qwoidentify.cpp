@@ -87,15 +87,16 @@ bool QWoIdentify::infomationByPrivateKey(const QByteArray &rsa, IdentifyInfo *pi
         type = "unknown";
         break;
     }
-    char* b64;
+    char* b64 = nullptr;
     if(ssh_pki_export_pubkey_base64(pkey, &b64) != SSH_OK) {
         ssh_key_free(pkey);
         ssh_key_free(key);
         return false;
     }
-    unsigned char *hash;
+    unsigned char *hash = nullptr;
     size_t len = 0;
     if(ssh_get_publickey_hash(key, SSH_PUBLICKEY_HASH_SHA256, &hash, &len) != SSH_OK) {
+        ssh_string_free_char(b64);
         ssh_key_free(pkey);
         ssh_key_free(key);
         return false;
@@ -103,7 +104,12 @@ bool QWoIdentify::infomationByPrivateKey(const QByteArray &rsa, IdentifyInfo *pi
     pinfo->type = type;
     pinfo->prvKey = rsa;
     pinfo->pubKey = QByteArray(b64);
-    pinfo->fingureprint = ssh_get_fingerprint_hash(SSH_PUBLICKEY_HASH_SHA256, hash, len);
+    ssh_string_free_char(b64);
+    char *fp = ssh_get_fingerprint_hash(SSH_PUBLICKEY_HASH_SHA256, hash, len);
+    pinfo->fingureprint = fp ? QByteArray(fp) : QByteArray();
+    if(fp) {
+        ssh_string_free_char(fp);
+    }
     ssh_clean_pubkey_hash(&hash);
     ssh_key_free(pkey);
     ssh_key_free(key);
@@ -142,7 +148,7 @@ bool QWoIdentify::import(const QString &fileName, IdentifyInfo *pinfo)
 bool QWoIdentify::create(const QString &name)
 {
     ssh_key key = nullptr;
-    int err = ssh_pki_generate(SSH_KEYTYPE_RSA, 1024, &key);
+    int err = ssh_pki_generate(SSH_KEYTYPE_RSA, 2048, &key);
     if(err != SSH_OK) {
         return false;
     }
@@ -183,7 +189,7 @@ bool QWoIdentify::infomation(const QByteArray &name, IdentifyInfo *pinfo)
         if(!db.tableExists("identities")) {
             return false;
         }
-        SQLite::Statement query(db, "select * from identities where delFlag=0 and where name=@name");
+        SQLite::Statement query(db, "select * from identities where delFlag=0 and name=@name");
         query.bind("@name", name.toStdString());
         while(query.executeStep()) {
             IdentifyInfo info;
@@ -210,8 +216,9 @@ bool QWoIdentify::rename(const QString &nameOld, const QString &nameNew)
             return false;
         }
         QString now = QDateTime::currentDateTime().toString("yyyy/dd/MM hh:mm:ss");
-        SQLite::Statement insert(db, QString("UPDATE identities SET name=@name WHERE name='%1'").arg(nameOld).toUtf8());
+        SQLite::Statement insert(db, "UPDATE identities SET name=@name WHERE name=@oldName");
         insert.bind("@name", nameNew.toStdString());
+        insert.bind("@oldName", nameOld.toStdString());
         int cnt = insert.exec();
         qDebug() << "update identities" << nameOld << nameNew << cnt;
         return true;
@@ -229,7 +236,8 @@ bool QWoIdentify::remove(const QString &name)
         if(!db.tableExists("identities")) {
             return false;
         }
-        SQLite::Statement insert(db, QString("DELETE FROM identities WHERE name='%1'").arg(name).toUtf8());
+        SQLite::Statement insert(db, "DELETE FROM identities WHERE name=@name");
+        insert.bind("@name", name.toStdString());
         int cnt = insert.exec();
         qDebug() << "remove identity" << name << cnt;
         return true;

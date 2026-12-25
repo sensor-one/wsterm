@@ -907,23 +907,54 @@ void QWoQuickCommandBar::showItemContextMenu(const QString &id, const QPoint &gl
             rebuildButtons();
         }
     });
-    if(idx > 0) {
+    auto matchesCurrentGroup = [this](const QuickCommandItem &it) -> bool {
+        if(m_currentGroup.isEmpty()) {
+            return true;
+        }
+        const QString g = it.group.trimmed().isEmpty() ? QStringLiteral("Default") : it.group.trimmed();
+        return g == m_currentGroup;
+    };
+    int prevVisible = -1;
+    for(int k = idx - 1; k >= 0; --k) {
+        if(matchesCurrentGroup(m_items.at(k))) {
+            prevVisible = k;
+            break;
+        }
+    }
+    int nextVisible = -1;
+    for(int k = idx + 1; k < m_items.size(); ++k) {
+        if(matchesCurrentGroup(m_items.at(k))) {
+            nextVisible = k;
+            break;
+        }
+    }
+    if(prevVisible >= 0) {
         menu.addAction(tr("Move Left"), this, [=]() {
             int p = findIndexById(id);
             if(p > 0) {
-                m_items.swapItemsAt(p, p - 1);
-                saveToSettings();
-                rebuildButtons();
+                for(int k = p - 1; k >= 0; --k) {
+                    if(matchesCurrentGroup(m_items.at(k))) {
+                        m_items.swapItemsAt(p, k);
+                        saveToSettings();
+                        rebuildButtons();
+                        break;
+                    }
+                }
             }
         });
     }
-    if(idx + 1 < m_items.size()) {
+    if(nextVisible >= 0) {
         menu.addAction(tr("Move Right"), this, [=]() {
             int p = findIndexById(id);
-            if(p >= 0 && p + 1 < m_items.size()) {
-                m_items.swapItemsAt(p, p + 1);
-                saveToSettings();
-                rebuildButtons();
+            if(p >= 0) {
+                for(int k = p + 1; k < m_items.size(); ++k) {
+                    if(matchesCurrentGroup(m_items.at(k))) {
+                        m_items.swapItemsAt(p, k);
+                        saveToSettings();
+                        rebuildButtons();
+                        break;
+                    }
+                }
             }
         });
     }

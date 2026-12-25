@@ -1486,6 +1486,12 @@ void QWoMainWindow::syncQuickCommandBarSession()
 void QWoMainWindow::onAppStart()
 {
     {
+        if(!checkAdminLogin()) {
+            QCoreApplication::quit();
+            return;
+        }
+    }
+    {
         //check target
         QStringList argvs = QApplication::arguments();
         argvs.takeFirst();
@@ -1504,10 +1510,10 @@ void QWoMainWindow::onAppStart()
             if(hi.isValid()){
                 switch(hi.type) {
                 case SshWithSftp:
-                    if(type == "ssh") {
-                        m_shower->openSsh(target);
-                    }else{
+                    if(type == "sftp") {
                         m_shower->openSftp(target);
+                    }else{
+                        m_shower->openSsh(target);
                     }
                     break;
                 case SftpOnly:
@@ -1533,11 +1539,6 @@ void QWoMainWindow::onAppStart()
                     break;
                 }
             }
-        }
-    }
-    {
-        if(!checkAdminLogin()) {
-            QCoreApplication::quit();
         }
     }
 
@@ -1577,6 +1578,7 @@ void QWoMainWindow::onShouldAppExit()
     if(m_shower->tabCount()) {
         return;
     }
+    saveLastState();
     QApplication::exit();
 }
 
@@ -2097,6 +2099,30 @@ void QWoMainWindow::onChooseTerminalFont()
     focusActiveTabContent();
 }
 
+static bool isCommandInputTerminalReady(QWoTermWidget *t);
+
+static QByteArray encodeQuickPayloadForTerminal(const QByteArray &payload, const QString &codecName)
+{
+    if(payload.isEmpty()) {
+        return payload;
+    }
+    const QString norm = codecName.trimmed().toUpper();
+    if(norm.isEmpty() || norm == QLatin1String("UTF-8") || norm == QLatin1String("UTF8")) {
+        return payload;
+    }
+    QTextCodec *utf8 = QTextCodec::codecForName("UTF-8");
+    if(!utf8) {
+        return payload;
+    }
+    QTextCodec::ConverterState state;
+    const QString decoded = utf8->toUnicode(payload.constData(), payload.size(), &state);
+    if(state.invalidChars > 0 || state.remainingChars > 0) {
+        // Contains raw non-UTF-8 escape bytes (e.g. \xFF): pass through verbatim.
+        return payload;
+    }
+    return QWoCommandInputWidget::encodeForCodec(decoded, codecName);
+}
+
 void QWoMainWindow::onSendQuickCommand(const QByteArray &payload, bool sendToAllPanes)
 {
     if(payload.isEmpty()) {
@@ -2106,6 +2132,17 @@ void QWoMainWindow::onSendQuickCommand(const QByteArray &payload, bool sendToAll
     if(w == nullptr) {
         return;
     }
+    auto sendToReadyTerm = [&](QWoTermWidget *t) -> bool {
+        if(!isCommandInputTerminalReady(t)) {
+            return false;
+        }
+        const QByteArray encoded = encodeQuickPayloadForTerminal(payload, t->currentTextCodec());
+        if(encoded.isEmpty()) {
+            return false;
+        }
+        t->sendInput(encoded);
+        return true;
+    };
     QWoTermWidgetImpl *impl = qobject_cast<QWoTermWidgetImpl*>(w);
     if(impl != nullptr) {
         QList<QPointer<QWoTermWidget>> terms = impl->termAll();
@@ -2116,11 +2153,8 @@ void QWoMainWindow::onSendQuickCommand(const QByteArray &payload, bool sendToAll
             QWoTermWidget *focusTarget = nullptr;
             for(int i = 0; i < terms.size(); ++i) {
                 QWoTermWidget *t = terms.at(i);
-                if(t != nullptr) {
-                    t->sendInput(payload);
-                    if(focusTarget == nullptr) {
-                        focusTarget = t;
-                    }
+                if(sendToReadyTerm(t) && focusTarget == nullptr) {
+                    focusTarget = t;
                 }
             }
             if(focusTarget) {
@@ -2132,8 +2166,9 @@ void QWoMainWindow::onSendQuickCommand(const QByteArray &payload, bool sendToAll
                 qobject_cast<QWoTermWidget*>(impl->lastFocusWidget()),
                 QWoTermWidget::lastFocusTermWidget());
             if(target != nullptr) {
-                target->sendInput(payload);
-                target->setFocus();
+                if(sendToReadyTerm(target)) {
+                    target->setFocus();
+                }
             }else{
                 showTemporaryStatus(tr("Cannot determine active pane in current tab; click a terminal pane first."), 2500);
             }
@@ -2141,8 +2176,7 @@ void QWoMainWindow::onSendQuickCommand(const QByteArray &payload, bool sendToAll
         return;
     }
     QWoTermWidget *tw = w->findChild<QWoTermWidget*>();
-    if(tw != nullptr) {
-        tw->sendInput(payload);
+    if(sendToReadyTerm(tw)) {
         tw->setFocus();
     }
 }
@@ -2157,8 +2191,9 @@ void QWoMainWindow::onSendQuickCommandSequence(const QString &label, const QList
         return;
     }
 
-    // Snapshot target terminal(s) at trigger time so switching tabs mid-delay never sends to wrong host
-    QList<QPointer<QWoTermWidget>> targets;
+    // Snapshot ready target terminal(s) and their connection generations at trigger time
+    // so switching tabs or reconnecting mid-delay never sends to the wrong host/session.
+    QList<QPointer<QWoTermWidget>> rawTargets;
     QWoTermWidgetImpl *impl = qobject_cast<QWoTermWidgetImpl*>(w);
     if(impl != nullptr) {
         QList<QPointer<QWoTermWidget>> terms = impl->termAll();
@@ -2166,14 +2201,14 @@ void QWoMainWindow::onSendQuickCommandSequence(const QString &label, const QList
             return;
         }
         if(sendToAllPanes) {
-            targets = terms;
+            rawTargets = terms;
         }else{
             QWoTermWidget *target = WoCommandDispatch::resolveSinglePaneTarget(
                 terms,
                 qobject_cast<QWoTermWidget*>(impl->lastFocusWidget()),
                 QWoTermWidget::lastFocusTermWidget());
             if(target != nullptr) {
-                targets.append(target);
+                rawTargets.append(target);
             }else{
                 showTemporaryStatus(tr("Cannot determine active pane in current tab; click a terminal pane first."), 2500);
                 return;
@@ -2182,10 +2217,20 @@ void QWoMainWindow::onSendQuickCommandSequence(const QString &label, const QList
     }else{
         QWoTermWidget *tw = w->findChild<QWoTermWidget*>();
         if(tw != nullptr) {
-            targets.append(tw);
+            rawTargets.append(tw);
         }
     }
 
+    QList<WoCommandDispatch::LockedTarget<QPointer<QWoTermWidget>>> targets;
+    for(int i = 0; i < rawTargets.size(); ++i) {
+        QWoTermWidget *t = rawTargets.at(i).data();
+        if(isCommandInputTerminalReady(t)) {
+            WoCommandDispatch::LockedTarget<QPointer<QWoTermWidget>> lt;
+            lt.target = rawTargets.at(i);
+            lt.generation = t->connectionGeneration();
+            targets.append(lt);
+        }
+    }
     if(targets.isEmpty()) {
         return;
     }
@@ -2200,6 +2245,13 @@ void QWoMainWindow::onSendQuickCommandSequence(const QString &label, const QList
     task.targets = targets;
     m_activeQuickSeqs.insert(task.token, task);
 
+    const quint64 taskToken = task.token;
+    QObject::connect(w, &QObject::destroyed, this, [this, taskToken]() {
+        if(m_activeQuickSeqs.remove(taskToken) > 0) {
+            refreshQuickSeqStatusUi();
+        }
+    });
+
     refreshQuickSeqStatusUi();
     onRunNextQuickCommandStep(task.token);
 }
@@ -2210,20 +2262,21 @@ void QWoMainWindow::onRunNextQuickCommandStep(quint64 token)
         return;
     }
     QuickSeqTask &task = m_activeQuickSeqs[token];
-    if(task.index >= task.steps.size()) {
+    if(task.index >= task.steps.size() || task.owner.isNull()) {
         m_activeQuickSeqs.remove(token);
         refreshQuickSeqStatusUi();
         return;
     }
 
-    bool anyAlive = false;
+    bool anyReady = false;
     for(int t = 0; t < task.targets.size(); ++t) {
-        if(task.targets.at(t) != nullptr) {
-            anyAlive = true;
+        QWoTermWidget *tw = task.targets.at(t).target.data();
+        if(isCommandInputTerminalReady(tw) && tw->connectionGeneration() == task.targets.at(t).generation) {
+            anyReady = true;
             break;
         }
     }
-    if(!anyAlive) {
+    if(!anyReady) {
         m_activeQuickSeqs.remove(token);
         refreshQuickSeqStatusUi();
         return;
@@ -2237,18 +2290,36 @@ void QWoMainWindow::onRunNextQuickCommandStep(quint64 token)
             return;
         }
         QuickSeqTask &cur = m_activeQuickSeqs[token];
+        if(cur.owner.isNull()) {
+            m_activeQuickSeqs.remove(token);
+            refreshQuickSeqStatusUi();
+            return;
+        }
         QWoTermWidget *focusTarget = nullptr;
-        for(int t = 0; t < cur.targets.size(); ++t) {
-            QWoTermWidget *tw = cur.targets.at(t);
-            if(tw != nullptr) {
+        int sentCount = 0;
+        int skippedCount = 0;
+        WoCommandDispatch::dispatchLockedSequenceChunk(
+            cur.targets,
+            [](const QPointer<QWoTermWidget> &p) { return isCommandInputTerminalReady(p.data()); },
+            [](const QPointer<QWoTermWidget> &p) { return p ? p->connectionGeneration() : 0; },
+            [&](const QPointer<QWoTermWidget> &p) -> bool {
+                QWoTermWidget *tw = p.data();
+                if(tw == nullptr) {
+                    return false;
+                }
                 if(!step.payload.isEmpty()) {
-                    tw->sendInput(step.payload);
+                    const QByteArray encoded = encodeQuickPayloadForTerminal(step.payload, tw->currentTextCodec());
+                    if(!encoded.isEmpty()) {
+                        tw->sendInput(encoded);
+                    }
                 }
                 if(focusTarget == nullptr) {
                     focusTarget = tw;
                 }
-            }
-        }
+                return true;
+            },
+            &sentCount,
+            &skippedCount);
         if(focusTarget != nullptr && activeShowerWidget() == cur.owner) {
             focusTarget->setFocus();
         }
@@ -2740,18 +2811,22 @@ void QWoMainWindow::onActionSystemOptionsTriggered()
 
         QString lang = dlg.language();
         QString skin = dlg.skin();
-        if(!lang.isEmpty() || !skin.isEmpty()) {
-            QString langNow = QWoSetting::languageFileName();
-            QString skinNow = QWoTheme::instance()->skinUniqueName();
-            if(lang != langNow || skin != skinNow ) {
+        QString langNow = QWoSetting::languageFileName();
+        QString skinNow = QWoTheme::instance()->skinUniqueName();
+        bool langChanged = !lang.isEmpty() && lang != langNow;
+        bool skinChanged = !skin.isEmpty() && skin != skinNow;
+        if(langChanged || skinChanged) {
+            if(langChanged) {
                 QWoSetting::setLanguageFileName(lang);
+            }
+            if(skinChanged) {
                 QWoTheme::instance()->setSkinUniqueName(skin);
-                if(QKxMessageBox::warning(this, tr("Configure information"), tr("The configure has been changed, restart application to take effect right now."), QMessageBox::Yes|QMessageBox::No) == QMessageBox::Yes) {
-                    saveLastState();
-                    QString path = QCoreApplication::instance()->applicationFilePath();
-                    if(QKxProcessLaunch::startDetached(path)) {
-                        QMetaObject::invokeMethod(QCoreApplication::instance(), "quit", Qt::QueuedConnection);
-                    }
+            }
+            if(QKxMessageBox::warning(this, tr("Configure information"), tr("The configure has been changed, restart application to take effect right now."), QMessageBox::Yes|QMessageBox::No) == QMessageBox::Yes) {
+                saveLastState();
+                QString path = QCoreApplication::instance()->applicationFilePath();
+                if(QKxProcessLaunch::startDetached(path)) {
+                    QMetaObject::invokeMethod(QCoreApplication::instance(), "quit", Qt::QueuedConnection);
                 }
             }
         }
@@ -2760,6 +2835,7 @@ void QWoMainWindow::onActionSystemOptionsTriggered()
 
 void QWoMainWindow::onActionRestartOptionsTriggered()
 {
+    saveLastState();
     QString path = QCoreApplication::instance()->applicationFilePath();
     if(QKxProcessLaunch::startDetached(path)) {
         QMetaObject::invokeMethod(QCoreApplication::instance(), "quit", Qt::QueuedConnection);
@@ -2793,6 +2869,9 @@ void QWoMainWindow::onActionCheckUpdateTriggered()
 void QWoMainWindow::onAutoCheckUpdate()
 {
     if(!QWoSetting::autoCheckUpdateOnStartup()) {
+        return;
+    }
+    if(m_updateChecker && m_updateChecker->isChecking()) {
         return;
     }
     if(!m_updateChecker) {
@@ -3663,6 +3742,7 @@ void QWoMainWindow::onLanguageActionTriggered(QAction *action)
     if(QKxMessageBox::warning(this, tr("Configure information"),
                               tr("The configure has been changed, restart application to take effect right now."),
                               QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes) {
+        saveLastState();
         QString path = QCoreApplication::instance()->applicationFilePath();
         if(QKxProcessLaunch::startDetached(path)) {
             QMetaObject::invokeMethod(QCoreApplication::instance(), "quit", Qt::QueuedConnection);

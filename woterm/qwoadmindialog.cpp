@@ -21,7 +21,7 @@ QWoAdminDialog::QWoAdminDialog(QWidget *parent) :
     ui(new Ui::QWoAdminDialog)
 {
     ui->setupUi(this);
-    setWindowTitle(tr("Administator"));
+    setWindowTitle(tr("Administrator"));
     Qt::WindowFlags flags = windowFlags();
     setWindowFlags(flags &~Qt::WindowContextHelpButtonHint);
     QKxButtonAssist *assist = new QKxButtonAssist("../private/skins/black/eye.png", ui->pass);
@@ -30,6 +30,7 @@ QWoAdminDialog::QWoAdminDialog(QWidget *parent) :
     QObject::connect(ui->btnPassReset, SIGNAL(clicked()), this, SLOT(onPasswordResetClicked()));
     QObject::connect(ui->btnOk, SIGNAL(clicked()), this, SLOT(close()));
     QObject::connect(ui->chkStartup, SIGNAL(clicked()), this, SLOT(onStartupClicked()));
+    QObject::connect(ui->chkPassword, SIGNAL(clicked()), this, SLOT(onLookupPasswordClicked()));
     QObject::connect(ui->chkTunnelOpen, SIGNAL(clicked()), this, SLOT(onAllowConnectTunnelClicked()));
     QObject::connect(ui->chkLocalshell, SIGNAL(clicked()), this, SLOT(onLocalTerminalOnAppStartClicked()));
     QObject::connect(ui->chkSerialport, SIGNAL(clicked()), this, SLOT(onSerialportOnAppStartClicked()));
@@ -39,6 +40,7 @@ QWoAdminDialog::QWoAdminDialog(QWidget *parent) :
     ui->pass->setEchoMode(QLineEdit::Password);
     QString pass = QWoSetting::adminPassword();
     ui->pass->setText(pass);
+    onTextChanged(pass);
 
     ui->chkStartup->setChecked(QWoSetting::startupByAdmin());
     ui->chkPassword->setChecked(QWoSetting::lookupPasswordByAdmin());

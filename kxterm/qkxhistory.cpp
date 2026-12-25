@@ -28,9 +28,15 @@ int QKxHistoryBuffer::maxLine() const {
 
 int QKxHistoryBuffer::append(const TermLine &line)
 {
-    int nthrow = 100;
     m_lines.append(line);
+    if(m_max <= 0) {
+        int dropped = m_lines.length();
+        m_lines.clear();
+        m_droppedLines += dropped;
+        return dropped;
+    }
     if(m_lines.length() > m_max) {
+        int nthrow = qMin(m_lines.length(), qMax(m_lines.length() - m_max, qMin(100, qMax(1, m_max / 2))));
         m_lines = m_lines.mid(nthrow);
         m_droppedLines += nthrow;
         return nthrow;
@@ -84,6 +90,14 @@ void QKxHistoryBuffer::setLines(const QList<TermLine> &lines)
 void QKxHistoryBuffer::setMaxLine(int n)
 {
     m_max = n;
+    if(m_max <= 0) {
+        m_droppedLines += m_lines.length();
+        m_lines.clear();
+    }else if(m_lines.length() > m_max) {
+        int drop = m_lines.length() - m_max;
+        m_lines = m_lines.mid(drop);
+        m_droppedLines += drop;
+    }
 }
 
 QKxHistoryFile::QKxHistoryFile(const QString &file, QObject *parent)

@@ -213,6 +213,7 @@ QWoSftpTransferWidget::QWoSftpTransferWidget(const QString &target, int gid, boo
 
 QWoSftpTransferWidget::~QWoSftpTransferWidget()
 {
+    release();
     delete ui;
 }
 
@@ -591,7 +592,15 @@ bool QWoSftpTransferWidget::runNextSubTask(int tid)
         QVariantMap fileMap = file.toMap();
         QString filePath = fileMap.value("filePath").toString();
         bool isDir = fileMap.value("isDir", false).toBool();
-        QString fileLocal = QDir::cleanPath(m_taskRun.local + "/" + filePath);
+        QString fileLocal;
+        if(m_taskRun.isDown) {
+            if(!SftpUploadPolicy::resolvePathWithinDir(m_taskRun.local, filePath, &fileLocal)) {
+                qWarning() << "SFTP download skipped unsafe relative path:" << filePath;
+                continue;
+            }
+        }else{
+            fileLocal = QDir::cleanPath(m_taskRun.local + "/" + filePath);
+        }
         QString fileRemote = QDir::cleanPath(m_taskRun.remote + "/" + filePath);
         QWoUtils::setLayoutVisible(ui->dirLayout, m_taskRun.isDir);
         ui->fileCount->setText(QString::number(m_taskFiles.length()));
@@ -805,11 +814,13 @@ void QWoSftpTransferWidget::listFile(const QString &path)
         m_taskFiles.append(dm);
     }
     QDir d(path);
-    QFileInfoList lsfi = d.entryInfoList(QDir::AllEntries|QDir::NoDotAndDotDot);
+    QFileInfoList lsfi = d.entryInfoList(QDir::AllEntries|QDir::Hidden|QDir::NoDotAndDotDot);
     for(auto it = lsfi.begin(); it != lsfi.end(); it++) {
         const QFileInfo& fi = *it;        
         if(fi.isDir()) {
-            m_taskLocalPaths.append(fi.absoluteFilePath());
+            if(!fi.isSymLink()) {
+                m_taskLocalPaths.append(fi.absoluteFilePath());
+            }
         }else{
             QString filePath = fi.absoluteFilePath();
             filePath = filePath.replace(0, m_taskRun.local.length(), "./");

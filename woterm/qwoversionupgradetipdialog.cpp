@@ -11,6 +11,7 @@
 
 #include "qwoversionupgradetipdialog.h"
 #include "ui_qwoversionupgradetipdialog.h"
+#include "qwomainwindow.h"
 #include "qwosetting.h"
 #include "qwoutils.h"
 #include "version.h"
@@ -211,6 +212,8 @@ QWoVersionUpgradeTipDialog::QWoVersionUpgradeTipDialog(const QWoUpdatePolicy::Up
     , m_downloadFile(nullptr)
     , m_downloadTimer(new QTimer(this))
     , m_downloading(false)
+    , m_applyingUpdate(false)
+    , m_downloadWriteFailed(false)
     , m_versionSkipped(false)
     , m_recheckRequested(false)
 {
@@ -343,6 +346,10 @@ void QWoVersionUpgradeTipDialog::setDownloadingState(bool downloading)
 
 void QWoVersionUpgradeTipDialog::closeEvent(QCloseEvent *ev)
 {
+    if(m_applyingUpdate) {
+        ev->ignore();
+        return;
+    }
     if(m_downloading) {
         abortDownload();
     }
@@ -437,16 +444,14 @@ bool QWoVersionUpgradeTipDialog::startPackageDownload()
     abortDownload();
 
     const QUrl pkgUrl(m_manifest.packageUrl);
-    QString fileName = QFileInfo(pkgUrl.path()).fileName();
-    if(fileName.isEmpty()) {
-        fileName = QStringLiteral("FOSTerm-v%1-win64-portable.zip").arg(m_manifest.version);
-    }
+    const QString fileName = QStringLiteral("FOSTerm-v%1-win64-portable.zip").arg(m_manifest.version);
 
     const QString tempRoot = QDir(QDir::tempPath()).filePath(
         QStringLiteral("FOSTerm-update-%1").arg(m_manifest.version));
     QDir().mkpath(tempRoot);
     m_downloadPath = QDir(tempRoot).filePath(fileName);
     QFile::remove(m_downloadPath);
+    m_downloadWriteFailed = false;
 
     m_downloadFile = new QFile(m_downloadPath, this);
     if(!m_downloadFile->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -486,7 +491,10 @@ void QWoVersionUpgradeTipDialog::onDownloadReadyRead()
     m_downloadTimer->start(kDownloadIdleTimeoutMs);
     const QByteArray chunk = m_reply->readAll();
     if(!chunk.isEmpty()) {
-        m_downloadFile->write(chunk);
+        if(m_downloadFile->write(chunk) != chunk.size()) {
+            m_downloadWriteFailed = true;
+            m_reply->abort();
+        }
     }
 }
 
@@ -524,12 +532,20 @@ void QWoVersionUpgradeTipDialog::onDownloadFinished()
         return;
     }
 
+    QString diskErr;
     if(m_downloadFile) {
         const QByteArray tail = reply->readAll();
-        if(!tail.isEmpty()) {
-            m_downloadFile->write(tail);
+        if(!tail.isEmpty() && !m_downloadWriteFailed) {
+            if(m_downloadFile->write(tail) != tail.size()) {
+                m_downloadWriteFailed = true;
+            }
         }
-        m_downloadFile->flush();
+        if(!m_downloadFile->flush() || m_downloadFile->error() != QFile::NoError) {
+            m_downloadWriteFailed = true;
+        }
+        if(m_downloadWriteFailed) {
+            diskErr = m_downloadFile->errorString();
+        }
         m_downloadFile->close();
         delete m_downloadFile;
         m_downloadFile = nullptr;
@@ -541,6 +557,16 @@ void QWoVersionUpgradeTipDialog::onDownloadFinished()
     reply->deleteLater();
 
     const QString savedZip = m_downloadPath;
+    if(m_downloadWriteFailed) {
+        QFile::remove(savedZip);
+        m_downloadPath.clear();
+        setDownloadingState(false);
+        QKxMessageBox::warning(
+            this,
+            tr("Version Update"),
+            tr("Failed to write downloaded package to disk: %1").arg(diskErr));
+        return;
+    }
     if(netErr != QNetworkReply::NoError || httpStatus != 200) {
         QFile::remove(savedZip);
         m_downloadPath.clear();
@@ -552,14 +578,23 @@ void QWoVersionUpgradeTipDialog::onDownloadFinished()
         return;
     }
 
+    m_applyingUpdate = true;
+    ui->btnLater->setEnabled(false);
+    QPointer<QWoVersionUpgradeTipDialog> self(this);
+
     if(!m_manifest.sha256.isEmpty()) {
         ui->lblProgressStatus->setText(tr("Verifying SHA-256 checksum..."));
         ui->progressBar->setRange(0, 0);
-        QCoreApplication::processEvents();
+        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+        if(self.isNull()) {
+            return;
+        }
 
         QString hashErr;
         const QString actual = computeFileSha256Hex(savedZip, &hashErr);
         if(actual.isEmpty() || actual != m_manifest.sha256) {
+            m_applyingUpdate = false;
+            ui->btnLater->setEnabled(true);
             QFile::remove(savedZip);
             m_downloadPath.clear();
             setDownloadingState(false);
@@ -574,6 +609,11 @@ void QWoVersionUpgradeTipDialog::onDownloadFinished()
 
     QString applyErr;
     if(!verifyAndApplyWindowsUpdate(savedZip, &applyErr)) {
+        if(self.isNull()) {
+            return;
+        }
+        m_applyingUpdate = false;
+        ui->btnLater->setEnabled(true);
         m_downloadPath.clear();
         setDownloadingState(false);
         const int ret = QKxMessageBox::warning(
@@ -593,6 +633,10 @@ void QWoVersionUpgradeTipDialog::onDownloadFinished()
     // Clear m_downloadPath so destructor does not delete the package needed by the updater script.
     m_downloadPath.clear();
     m_downloading = false;
+    m_applyingUpdate = false;
+    if(QWoMainWindow *mw = QWoMainWindow::instance()) {
+        mw->saveLastState();
+    }
     accept();
     QMetaObject::invokeMethod(QCoreApplication::instance(), "quit", Qt::QueuedConnection);
 }
@@ -608,7 +652,7 @@ bool QWoVersionUpgradeTipDialog::verifyAndApplyWindowsUpdate(const QString &zipP
 #else
     ui->lblProgressStatus->setText(tr("Extracting and verifying package..."));
     ui->progressBar->setRange(0, 0);
-    QCoreApplication::processEvents();
+    QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
 
     const QFileInfo zipInfo(zipPath);
     const QString workDir = zipInfo.absolutePath();
@@ -674,12 +718,20 @@ bool QWoVersionUpgradeTipDialog::verifyAndApplyWindowsUpdate(const QString &zipP
 
     const QString srcNative = escapeBatchValue(QDir::toNativeSeparators(payloadRoot));
     const QString dstNative = escapeBatchValue(QDir::toNativeSeparators(installRoot));
+    const QString binNative = escapeBatchValue(QDir::toNativeSeparators(QDir(installRoot).filePath(QStringLiteral("bin"))));
     const QString exeNative = escapeBatchValue(QDir::toNativeSeparators(targetExe));
     const QString workNative = escapeBatchValue(QDir::toNativeSeparators(workDir));
 
     QString script;
     script += QStringLiteral("@echo off\r\n");
+    script += QStringLiteral("chcp 65001 >nul\r\n");
     script += QStringLiteral("setlocal\r\n");
+    script += QStringLiteral("cd /d \"%TEMP%\" >nul 2>&1\r\n");
+    script += QStringLiteral("set \"SRC_DIR=%1\"\r\n").arg(srcNative);
+    script += QStringLiteral("set \"DST_DIR=%1\"\r\n").arg(dstNative);
+    script += QStringLiteral("set \"BIN_DIR=%1\"\r\n").arg(binNative);
+    script += QStringLiteral("set \"EXE_PATH=%1\"\r\n").arg(exeNative);
+    script += QStringLiteral("set \"WORK_DIR=%1\"\r\n").arg(workNative);
     script += QStringLiteral("title FOSTerm Updater\r\n");
     script += QStringLiteral("echo Waiting for FOSTerm (PID %1) to exit...\r\n").arg(pid);
     script += QStringLiteral("set /a WAIT_COUNT=0\r\n");
@@ -701,27 +753,27 @@ bool QWoVersionUpgradeTipDialog::verifyAndApplyWindowsUpdate(const QString &zipP
     script += QStringLiteral("  goto check_others\r\n");
     script += QStringLiteral(")\r\n");
     script += QStringLiteral("echo Applying FOSTerm update...\r\n");
-    script += QStringLiteral("robocopy \"%1\" \"%2\" /E /R:5 /W:1 /NFL /NDL /NJH /NJS >nul\r\n").arg(srcNative, dstNative);
-    script += QStringLiteral("if errorlevel 8 (\r\n");
-    script += QStringLiteral("  echo.\r\n");
-    script += QStringLiteral("  echo Update failed while copying files. Package is preserved at:\r\n");
-    script += QStringLiteral("  echo %1\r\n").arg(workNative);
-    script += QStringLiteral("  pause\r\n");
-    script += QStringLiteral("  exit /b 1\r\n");
-    script += QStringLiteral(")\r\n");
+    script += QStringLiteral("robocopy \"%SRC_DIR%\" \"%DST_DIR%\" /E /R:5 /W:1 /NFL /NDL /NJH /NJS >nul\r\n");
+    script += QStringLiteral("if errorlevel 8 goto copy_failed\r\n");
     script += QStringLiteral("echo Launching updated FOSTerm...\r\n");
-    script += QStringLiteral("start \"\" \"%1\"\r\n").arg(exeNative);
+    script += QStringLiteral("start \"\" /D \"%BIN_DIR%\" \"%EXE_PATH%\"\r\n");
     script += QStringLiteral("ping 127.0.0.1 -n 2 >nul\r\n");
-    script += QStringLiteral("rmdir /S /Q \"%1\" >nul 2>&1\r\n").arg(workNative);
+    script += QStringLiteral("rmdir /S /Q \"%WORK_DIR%\" >nul 2>&1\r\n");
     script += QStringLiteral("exit /b 0\r\n");
+    script += QStringLiteral(":copy_failed\r\n");
+    script += QStringLiteral("echo.\r\n");
+    script += QStringLiteral("echo Update failed while copying files. Package is preserved at:\r\n");
+    script += QStringLiteral("echo \"%WORK_DIR%\"\r\n");
+    script += QStringLiteral("pause\r\n");
+    script += QStringLiteral("exit /b 1\r\n");
 
-    batFile.write(script.toLocal8Bit());
+    batFile.write(script.toUtf8());
     batFile.close();
 
     const bool launched = QProcess::startDetached(
         QStringLiteral("cmd.exe"),
-        QStringList() << QStringLiteral("/C") << QDir::toNativeSeparators(batPath),
-        workDir);
+        QStringList() << QStringLiteral("/C") << QStringLiteral("call") << QDir::toNativeSeparators(batPath),
+        QDir::tempPath());
     if(!launched) {
         if(errOut) {
             *errOut = tr("Failed to launch updater script (possibly blocked by security software).");

@@ -40,6 +40,7 @@
 #include <QSet>
 #include <QTimer>
 #include <QElapsedTimer>
+#include <vector>
 
 #ifdef Q_OS_WIN
 #include <winsock2.h>
@@ -76,7 +77,7 @@ static int connectToAgent(const QByteArray& host, int port) {
 
     int err = QWoUtils::getAddrInfos(host, port, &ai);
     if(err != 0) {
-        return 0;
+        return -1;
     }
     int sockFd = -1;
     for (itr = ai; itr != nullptr; itr = itr->ai_next) {
@@ -157,22 +158,24 @@ static int handleAuthenticateBySshAgent(ssh_session session, int method) {
             if(addr.isEmpty()) {
                 addr = QWoSetting::sshAuthSockDefault();
             }
-            if(addr[0] == "/") {
-                ssh_options_set(session, SSH_OPTIONS_IDENTITY_AGENT, addr.toLatin1());
-                int err = ssh_userauth_agent(session, nullptr);
-                if(err == SSH_AUTH_SUCCESS) {
-                    return 1;
-                }
-            }else{
-                QString host = QWoLocalSshAgentServer::instance()->host();
-                int port = QWoLocalSshAgentServer::instance()->port();
-                int fd = connectToAgent(host.toUtf8(), port);
-                if(fd > 0) {
-                    ssh_set_agent_socket(session, fd);
+            if(!addr.isEmpty()) {
+                if(addr.startsWith(QLatin1Char('/'))) {
+                    ssh_options_set(session, SSH_OPTIONS_IDENTITY_AGENT, addr.toLatin1());
                     int err = ssh_userauth_agent(session, nullptr);
-                    myclosesocket(fd);
                     if(err == SSH_AUTH_SUCCESS) {
                         return 1;
+                    }
+                }else{
+                    QString host = QWoLocalSshAgentServer::instance()->host();
+                    int port = QWoLocalSshAgentServer::instance()->port();
+                    int fd = connectToAgent(host.toUtf8(), port);
+                    if(fd >= 0) {
+                        ssh_set_agent_socket(session, fd);
+                        int err = ssh_userauth_agent(session, nullptr);
+                        myclosesocket(fd);
+                        if(err == SSH_AUTH_SUCCESS) {
+                            return 1;
+                        }
                     }
                 }
             }
@@ -718,7 +721,9 @@ private:
         QList<QVariant> files;
         while ((attr = sftp_readdir(m_sftp, dir)) != nullptr && !m_abort){
             QByteArray name = attr->name;
-            if(name == "." || name == "..") {
+            if(name.isEmpty() || name == "." || name == ".."
+               || name.contains('/') || name.contains('\\') || name.contains('\0')) {
+                sftp_attributes_free(attr);
                 continue;
             }
             if(attr->type == 2) {
@@ -923,9 +928,13 @@ private:
             return -8;
         }
         QByteArray buf;
-        buf.resize(maxSize);
-        int n = sftp_read(rf, buf.data(), maxSize);
-        if(n > 0) {
+        if(maxSize > 0) {
+            buf.resize(static_cast<int>(maxSize));
+            int n = sftp_read(rf, buf.data(), maxSize);
+            if(n < 0) {
+                sftp_close(rf);
+                return -9;
+            }
             buf.resize(n);
         }
         sftp_close(rf);
@@ -1921,7 +1930,7 @@ private:
                 if(err == SSH_FX_FILE_ALREADY_EXISTS) {
                     continue;
                 }
-                return 1;
+                return -2;
             }
         }
 
@@ -2019,7 +2028,9 @@ private:
         QByteArrayList files;
         while ((attr = sftp_readdir(m_sftp, dir)) != nullptr && !m_abort){
             QByteArray name = attr->name;
-            if(name == "." || name == "..") {
+            if(name.isEmpty() || name == "." || name == ".."
+               || name.contains('/') || name.contains('\\') || name.contains('\0')) {
+                sftp_attributes_free(attr);
                 continue;
             }
             if(attr->type == 2) {
@@ -2334,10 +2345,16 @@ private:
         }else if(type == MT_FTP_UNLINK) {
             QDataStream ds(data);
             QByteArray path;
-            QByteArray name;
             QVariantMap user;
-            ds >> path >> name;
+            ds >> path >> user;
             return runUnlink(path, user);
+        }else if(type == MT_FTP_SYMLINK) {
+            QDataStream ds(data);
+            QByteArray target;
+            QByteArray dest;
+            QVariantMap user;
+            ds >> target >> dest >> user;
+            return runSymlink(target, dest, user);
         }else if(type == MT_FTP_UPLOAD) {
             QDataStream ds(data);
             QByteArray local;
@@ -2687,16 +2704,20 @@ private:
         keepAliveTimer.start();
         while(!m_stopFlag) {
             timeval tm = hasMorePending ? timeval{0, 0} : timeval{3, 0};
-            ssh_channel in[MAX_CHANNEL]={0};
-            ssh_channel out[MAX_CHANNEL]={0};
+            std::vector<ssh_channel> in;
+            {
+                QMutexLocker locker(m_mtx);
+                in.reserve(m_all.size() + 1);
+                for(QMap<ssh_channel, QPointer<QWoSshChannel>>::iterator iter = m_all.begin(); iter != m_all.end(); iter++) {
+                    in.push_back(iter.key());
+                }
+            }
+            in.push_back(nullptr);
+            std::vector<ssh_channel> out(in.size(), nullptr);
             FD_ZERO(&rfds);
             FD_SET(m_msgRead, &rfds);
             int fdmax = m_msgRead;
-            int i = 0;
-            for(QMap<ssh_channel, QPointer<QWoSshChannel>>::iterator iter = m_all.begin(); iter != m_all.end(); iter++) {                
-                in[i++] = iter.key();
-            }            
-            int selRet = ssh_select(in, out, fdmax+1, &rfds, &tm);
+            int selRet = ssh_select(in.data(), out.data(), fdmax+1, &rfds, &tm);
             if(selRet == SSH_ERROR && !ssh_is_connected(m_session)) {
                 return -1;
             }
@@ -2771,17 +2792,24 @@ private:
                     return 0;
                 }
             }
-            for(int i = 0; i < MAX_CHANNEL && out[i] != 0; i++) {
+            for(size_t i = 0; i < out.size() && out[i] != nullptr; i++) {
                 done = true;
-                QWoSshChannel *chn = m_all.value(out[i]);
-                if(chn == nullptr) {
-                    m_all.remove(out[i]);
+                QPointer<QWoSshChannel> chn;
+                {
+                    QMutexLocker locker(m_mtx);
+                    chn = m_all.value(out[i]);
+                    if(chn.isNull()) {
+                        m_all.remove(out[i]);
+                    }
+                }
+                if(chn.isNull()) {
+                    continue;
                 }else if(!chn->handleRead()) {
-                    channelRemove(chn);
+                    channelRemove(chn.data());
                     chn->handleClose(-1);
                 }else{
-                    if(!channelValid(chn)) {
-                        channelRemove(chn);
+                    if(!channelValid(chn.data())) {
+                        channelRemove(chn.data());
                         chn->handleClose(-1);
                     }
                 }

@@ -94,7 +94,7 @@ int QWoTunnelChannel::mygid(const QString &host, int port)
         int count;
     };
     static QMap<QString, SIDData> gids;
-    QString key = host + QString::number(port);
+    QString key = m_sessionName + QLatin1Char('|') + host + QLatin1Char(':') + QString::number(port);
     SIDData sid = gids.take(key);
     if(sid.gid == 0 || sid.count > m_gsMaxSessionMultiplexCount) {
         sid.gid = QWoUtils::gid();
@@ -461,18 +461,19 @@ protected:
             // Domain name.
             quint8 cnt;
             in >> cnt;
+            if(!streamEnough(in)) {
+                return eNotEnoughData;
+            }
             QByteArray domain;
             domain.resize(cnt);
-            in.readRawData(domain.data(), cnt);
-            if(!streamEnough(in)) {
+            if(in.readRawData(domain.data(), cnt) != cnt) {
                 return eNotEnoughData;
             }
             m_hostRemote = domain;
         }else if(atyp == 0x04){
             // IPv6
             quint8 ipv6[16];
-            in.readRawData((char*)ipv6, 16);
-            if(!streamEnough(in)) {
+            if(in.readRawData((char*)ipv6, 16) != 16) {
                 return eNotEnoughData;
             }
             m_hostRemote = QHostAddress(ipv6).toString();

@@ -154,9 +154,9 @@ void QKxScreen::resize(int row, int column)
             }
             m_cursorNow.y -= n;
             m_cursorSave.y -= n;
-        }else if(n < 0 && m_history->lineCount() > 0) {
+        }else if(n < 0 && row > m_rows && m_history->lineCount() > 0) {
             clearSelection();
-            int pull = qMin(-n, m_history->lineCount());
+            int pull = qMin(qMin(-n, row - m_rows), m_history->lineCount());
             for(int i = 0; i < pull; ++i) {
                 TermLine line = m_history->takeLast();
                 m_image.insert(0, line);

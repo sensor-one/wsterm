@@ -121,7 +121,8 @@ inline QString resolveManifestUrl(const QString &sourceUrl)
         trimmed = QStringLiteral("http://") + trimmed;
     }
     QUrl url(trimmed);
-    if(!url.isValid() || url.scheme().isEmpty() || url.host().isEmpty()) {
+    const QString scheme = url.scheme().toLower();
+    if(!url.isValid() || (scheme != QStringLiteral("http") && scheme != QStringLiteral("https")) || url.host().isEmpty()) {
         return QString();
     }
     QString path = url.path();
@@ -144,13 +145,23 @@ inline QString resolvePackageUrl(const QString &manifestUrl, const QString &rawP
     }
     QUrl pkg(trimmed);
     if(pkg.isValid() && !pkg.scheme().isEmpty()) {
-        return pkg.toString();
+        const QString scheme = pkg.scheme().toLower();
+        if(scheme != QStringLiteral("http") && scheme != QStringLiteral("https")) {
+            return QString();
+        }
+        return pkg.host().isEmpty() ? QString() : pkg.toString();
     }
     QUrl base(manifestUrl);
-    if(!base.isValid()) {
+    const QString baseScheme = base.scheme().toLower();
+    if(!base.isValid() || (baseScheme != QStringLiteral("http") && baseScheme != QStringLiteral("https"))) {
         return QString();
     }
-    return base.resolved(QUrl(trimmed)).toString();
+    QUrl resolved = base.resolved(QUrl(trimmed));
+    const QString resScheme = resolved.scheme().toLower();
+    if(!resolved.isValid() || (resScheme != QStringLiteral("http") && resScheme != QStringLiteral("https")) || resolved.host().isEmpty()) {
+        return QString();
+    }
+    return resolved.toString();
 }
 
 inline QString formatChangelogValue(const QJsonValue &val)
@@ -245,6 +256,9 @@ inline bool parseManifestJson(const QByteArray &rawBytes,
                 continue;
             }
             if(!currentVersion.isEmpty() && compareVersions(hv, currentVersion) <= 0) {
+                continue;
+            }
+            if(compareVersions(hv, m.version) > 0) {
                 continue;
             }
             const QString hdate = item.value(QStringLiteral("release_date")).toString().trimmed();

@@ -81,6 +81,7 @@ QWoTunnelDialog::QWoTunnelDialog(QWidget *parent) :
         int cnt = ui->multiplexCount->text().toInt();
         if(cnt > 0) {
             QWoSetting::setTunnelMultipleMaxCount(cnt);
+            QWoTunnelChannel::setSessionMaxReuseCount(cnt);
         }
     });
 
@@ -120,12 +121,12 @@ void QWoTunnelDialog::onRemoveButtonClicked()
         return;
     }
     TunnelInfo ti = idx.data(ROLE_INDEX).value<TunnelInfo>();
-    QWoTunnelServer *server = QWoTunnelFactory::instance()->find(ti.id);
-    if(server != nullptr) {
-        server->stop();
-        server->deleteLater();
-    }
-    if(QKxMessageBox::information(this, tr("Remove warnning"), tr("About to remove the tunnel information:")+ti.sessionName, QMessageBox::Yes|QMessageBox::No) == QMessageBox::Yes) {
+    if(QKxMessageBox::information(this, tr("Remove warning"), tr("About to remove the tunnel information:")+ti.sessionName, QMessageBox::Yes|QMessageBox::No) == QMessageBox::Yes) {
+        QWoTunnelServer *server = QWoTunnelFactory::instance()->find(ti.id);
+        if(server != nullptr) {
+            server->stop();
+            server->deleteLater();
+        }
         m_model->remove(ti.id);
     }
 }

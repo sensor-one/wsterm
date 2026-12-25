@@ -35,6 +35,7 @@ public:
 
     void startCheck(const QString &feedUrl, bool silent);
     void abort();
+    bool isChecking() const { return !m_reply.isNull(); }
 
 signals:
     void updateAvailable(const QWoUpdatePolicy::UpdateManifest &manifest);
@@ -106,6 +107,8 @@ private:
     QTimer *m_downloadTimer;
     QString m_downloadPath;
     bool m_downloading;
+    bool m_applyingUpdate;
+    bool m_downloadWriteFailed;
     bool m_versionSkipped;
     bool m_recheckRequested;
 };

@@ -271,6 +271,63 @@ inline SftpUploadPlanResult resolveUploadBatch(
     return resolveTransferBatch(remoteDir, candidates, remoteEntries, promptFn);
 }
 
+inline bool isSafeSinglePathSegment(const QString &name)
+{
+    if(name.isEmpty() || name == QLatin1String(".") || name == QLatin1String("..")) {
+        return false;
+    }
+    for(int i = 0; i < name.size(); ++i) {
+        const QChar ch = name.at(i);
+        if(ch == QLatin1Char('/') || ch == QLatin1Char('\\') || ch == QLatin1Char('\0') || ch == QLatin1Char(':')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline bool resolvePathWithinDir(const QString &baseDir, const QString &relativePath, QString *resolvedOut)
+{
+    if(baseDir.isEmpty() || relativePath.isEmpty()) {
+        return false;
+    }
+    if(relativePath.contains(QLatin1Char('\\')) || relativePath.contains(QLatin1Char('\0'))) {
+        return false;
+    }
+    if(relativePath.startsWith(QLatin1Char('/'))) {
+        return false;
+    }
+    const QStringList parts = relativePath.split(QLatin1Char('/'), QString::SkipEmptyParts);
+    bool hasRealSegment = false;
+    for(int i = 0; i < parts.size(); ++i) {
+        const QString &seg = parts.at(i);
+        if(seg == QLatin1String(".")) {
+            continue;
+        }
+        if(seg == QLatin1String("..") || seg.contains(QLatin1Char(':'))) {
+            return false;
+        }
+        hasRealSegment = true;
+    }
+    if(!hasRealSegment) {
+        return false;
+    }
+    const QString baseClean = QDir::cleanPath(baseDir);
+    const QString targetClean = QDir::cleanPath(baseClean + QLatin1Char('/') + relativePath);
+    const QString basePrefix = baseClean.endsWith(QLatin1Char('/')) ? baseClean : (baseClean + QLatin1Char('/'));
+#ifdef Q_OS_WIN
+    const Qt::CaseSensitivity cs = Qt::CaseInsensitive;
+#else
+    const Qt::CaseSensitivity cs = Qt::CaseSensitive;
+#endif
+    if(!targetClean.startsWith(basePrefix, cs) || targetClean.size() <= basePrefix.size()) {
+        return false;
+    }
+    if(resolvedOut != nullptr) {
+        *resolvedOut = targetClean;
+    }
+    return true;
+}
+
 inline SftpUploadPlanResult resolveDownloadBatch(
     const QString &remoteDir,
     const QString &localDir,
@@ -279,9 +336,17 @@ inline SftpUploadPlanResult resolveDownloadBatch(
 {
     // Both directions pair local and remote paths by name. For downloads the
     // source metadata comes from the listing and the conflict snapshot is local.
+    QList<SftpUploadCandidate> safeCandidates;
     QHash<QString, SftpRemoteEntry> localEntries;
-    for(auto &source : candidates) {
-        source.localPath = QDir::cleanPath(localDir + QStringLiteral("/") + source.fileName);
+    for(int i = 0; i < candidates.size(); ++i) {
+        SftpUploadCandidate source = candidates.at(i);
+        QString resolvedLocal;
+        if(!isSafeSinglePathSegment(source.fileName)
+           || !resolvePathWithinDir(localDir, source.fileName, &resolvedLocal)) {
+            continue;
+        }
+        source.localPath = resolvedLocal;
+        safeCandidates.append(source);
         const QFileInfo info(source.localPath);
         if(!info.exists()) {
             continue;
@@ -294,6 +359,7 @@ inline SftpUploadPlanResult resolveDownloadBatch(
         entry.modified = info.lastModified();
         localEntries.insert(source.fileName, entry);
     }
+    candidates = safeCandidates;
     return resolveTransferBatch(remoteDir, candidates, localEntries, promptFn);
 }
 

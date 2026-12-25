@@ -396,7 +396,7 @@ void QWoDBMigrateDialog::handleXShellSessionImport(const QString &path, QMap<QSt
             }
             QString key = kvs.value("Protocol");
             HostInfo hi;
-            hi.name = info.baseName();
+            hi.name = info.completeBaseName();
             hi.host = kvs.value("Host");
             hi.user = kvs.value("UserName");
             if(key == "SSH") {

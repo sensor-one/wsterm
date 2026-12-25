@@ -357,7 +357,8 @@ int QMoSshTermWidget::isZmodemCommand(const QByteArray &data)
     // hex way.
     //char zmodem_init_hex[] = {'*','*','\030', 'B', '0', '0', '\0'};
     const char *buf = data.data();
-    for(int i = 0; i < data.length() && i < 100; i++) {
+    int limit = qMin(data.length() - 5, 100);
+    for(int i = 0; i < limit; i++) {
         if(buf[i] == '*' && buf[i+1] == '*' && buf[i+2] == '\030'
                 && buf[i+3] == 'B' && buf[i+4] == '0') {
             if(buf[i+5] == '1') {

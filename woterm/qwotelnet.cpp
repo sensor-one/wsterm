@@ -66,6 +66,10 @@ static const telnet_telopt_t telopts[] = {
 QTelnetClient::QTelnetClient(const TargetInfo& ti, QObject *parent)
     : QThread(parent)
     , m_ti(ti)
+    , m_msgRead(0)
+    , m_msgWrite(0)
+    , m_server(0)
+    , m_port(0)
 {
     m_cacheCount = 0;
     QObject::connect(this, SIGNAL(finished()), this, SLOT(onFinished()));
@@ -225,9 +229,11 @@ private:
 public:
     QTelnetPtyClient(const TargetInfo &ti, QObject *parent)
         : QTelnetClient(ti, parent) {
-        m_fd = -1;
+        m_fd = static_cast<socket_t>(-1);
         m_flagEcho = 1;
         m_flagExit = 0;
+        m_colsLast = 80;
+        m_rowsLast = 24;
         m_telnet = nullptr;
     }
     ~QTelnetPtyClient() {
@@ -359,7 +365,7 @@ private:
             break;
             /* error */
         case TELNET_EV_ERROR:
-            handleError(QByteArray("ERROR: %s") + ev->error.msg);
+            handleError(QByteArray("ERROR: ") + ev->error.msg);
             m_flagExit = 1;
         default:
             /* ignore */
@@ -386,6 +392,7 @@ private:
             return -1;
         }
 
+        bool connected = false;
         for (itr = ai; itr != nullptr; itr = itr->ai_next) {
             /* create socket */
             socket_t fd = socket(itr->ai_family, itr->ai_socktype, itr->ai_protocol);
@@ -395,10 +402,11 @@ private:
                 continue;
             }
             m_fd = fd;
+            connected = true;
             break;
         }
         QWoUtils::freeAddrInfos(ai);
-        if(m_fd < 0) {
+        if(!connected) {
             return -2;
         }
         m_telnet = telnet_init(telopts, _event_handler, 0, this);
@@ -474,6 +482,7 @@ private:
 
 QWoTelnet::QWoTelnet(QObject *parent)
     : QObject(parent)
+    , m_listenSocket(0)
 {
 
 }
@@ -527,7 +536,9 @@ void QWoTelnet::updateSize(int cols, int rows)
 
 void QWoTelnet::sendControl(char c)
 {
-    m_pty->sendControl(c);
+    if(m_pty) {
+        m_pty->sendControl(c);
+    }
 }
 
 void QWoTelnet::onFinished()

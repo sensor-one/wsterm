@@ -11,6 +11,7 @@
 
 #include "qwodbsftpdownsync.h"
 #include "qwossh.h"
+#include "qwoidentify.h"
 #include "qwosshconf.h"
 #include "qwosetting.h"
 #include "qwoutils.h"
@@ -31,7 +32,7 @@ QWoDBSftpDownSync::QWoDBSftpDownSync(QObject *parent)
 
 QWoDBSftpDownSync::~QWoDBSftpDownSync()
 {
-
+    release();
 }
 
 QString QWoDBSftpDownSync::downloadPath() const
@@ -207,7 +208,12 @@ void QWoDBSftpDownSync::onCommandFinish(int type, const QVariantMap &userData)
                 finishAction(-2, tr("Unknow error was found."));
             }
         }else{
-            QString fileName = file.value("content").toString();
+            QString fileName = file.value("content").toString().trimmed();
+            if(fileName.isEmpty() || fileName == QLatin1String(".") || fileName == QLatin1String("..")
+               || fileName.contains(QLatin1Char('/')) || fileName.contains(QLatin1Char('\\'))) {
+                finishAction(-2, tr("Invalid backup file name."));
+                return;
+            }
             download(fileName);
         }
     }else if(type == MT_FTP_DOWNLOAD) {
@@ -271,8 +277,10 @@ void QWoDBSftpDownSync::onDirOpen(const QString &path, const QVariantList &data,
 void QWoDBSftpDownSync::release()
 {
     if(m_sftp) {
-        m_sftp->abort();
-        QWoSshFactory::instance()->release(m_sftp);
+        QWoSshFtp *sftp = m_sftp;
+        m_sftp = nullptr;
+        sftp->abort();
+        QWoSshFactory::instance()->release(sftp);
     }
 }
 
@@ -285,7 +293,6 @@ void QWoDBSftpDownSync::reconnect()
     QObject::connect(m_sftp, SIGNAL(errorArrived(QString,QVariantMap)), this, SLOT(onErrorArrived(QString,QVariantMap)));
     QObject::connect(m_sftp, SIGNAL(finishArrived(int)), this, SLOT(onFinishArrived(int)));
     QObject::connect(m_sftp, SIGNAL(inputArrived(QString,QString,bool)), this, SLOT(onInputArrived(QString,QString,bool)));
-    QObject::connect(m_sftp, SIGNAL(inputArrived(QString,QString,bool)), this, SLOT(onInputArrived(QString,QString,bool)));
     QObject::connect(m_sftp, SIGNAL(commandStart(int,QVariantMap)), this, SLOT(onCommandStart(int,QVariantMap)));
     QObject::connect(m_sftp, SIGNAL(commandFinish(int,QVariantMap)), this, SLOT(onCommandFinish(int,QVariantMap)));
     QObject::connect(m_sftp, SIGNAL(dirOpen(QString,QVariantList,QVariantMap)), this, SLOT(onDirOpen(QString,QVariantList,QVariantMap)));
@@ -296,6 +303,12 @@ void QWoDBSftpDownSync::reconnect()
     hi.user = dm.value("name").toString();
     hi.password = dm.value("password").toString();
     hi.identityFile = dm.value("identity").toString();
+    if(!hi.identityFile.isEmpty()) {
+        IdentifyInfo ii;
+        if(QWoIdentify::infomation(hi.identityFile.toUtf8(), &ii)) {
+            hi.identityContent = ii.prvKey;
+        }
+    }
     hi.port = dm.value("port", 22).toInt();
     m_pathUpload = dm.value("path", "~/woterm_db_backup").toString();
     m_sftp->start(hi, QDateTime::currentSecsSinceEpoch());
@@ -303,6 +316,11 @@ void QWoDBSftpDownSync::reconnect()
 
 void QWoDBSftpDownSync::download(const QString &fileName)
 {
+    if(fileName.isEmpty() || fileName == QLatin1String(".") || fileName == QLatin1String("..")
+       || fileName.contains(QLatin1Char('/')) || fileName.contains(QLatin1Char('\\'))) {
+        finishAction(-2, tr("Invalid backup file name."));
+        return;
+    }
     QString fileRemote = m_pathUpload + "/" + fileName;
     QString fileLocal = m_pathTemp + "/" + fileName;
     QVariantMap dm;

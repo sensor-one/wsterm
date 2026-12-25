@@ -89,7 +89,7 @@ void QWoSessionVNCProperty::setCustom(const QVariantMap &mdata)
         ui->hextile->setChecked(mdata.value("vncHextile", true).toBool());
         ui->rre->setChecked(mdata.value("vncRRE", true).toBool());
         ui->copyrect->setChecked(mdata.value("vncCopyRect", true).toBool());
-        ui->raw->setChecked(/*mdata.value("vncRaw", true).toBool()*/true);
+        ui->raw->setChecked(mdata.value("vncRaw", true).toBool());
         ui->deskresize->setChecked(mdata.value("vncDeskResize", true).toBool());
         ui->viewonly->setChecked(mdata.value("vncViewOnly", false).toBool());
     }
@@ -151,7 +151,7 @@ void QWoSessionVNCProperty::initDefault()
     ui->hextile->setChecked(mdata.value("vncHextile", true).toBool());
     ui->rre->setChecked(mdata.value("vncRRE", true).toBool());
     ui->copyrect->setChecked(mdata.value("vncCopyRect", true).toBool());
-    ui->raw->setChecked(/*mdata.value("vncRaw", true).toBool()*/true);
+    ui->raw->setChecked(mdata.value("vncRaw", true).toBool());
     ui->deskresize->setChecked(mdata.value("vncDeskResize", true).toBool());
     ui->viewonly->setChecked(mdata.value("vncViewOnly", false).toBool());
 }
@@ -185,7 +185,7 @@ QVariantMap QWoSessionVNCProperty::save()
     mvar.insert("vncCopyRect", copyrect);
     bool rre = ui->rre->isChecked();
     mvar.insert("vncRRE", rre);
-    bool raw = ui->rre->isChecked();
+    bool raw = ui->raw->isChecked();
     mvar.insert("vncRaw", raw);
     bool deskresize = ui->deskresize->isChecked();
     mvar.insert("vncDeskResize", deskresize);

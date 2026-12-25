@@ -50,46 +50,62 @@ inline bool parseHexString(const QString &input, QByteArray *outBytes, QString *
     if(outBytes) {
         outBytes->clear();
     }
-    QString digits;
-    digits.reserve(input.size());
+    auto isSep = [](QChar c) -> bool {
+        return c.isSpace() || c == QLatin1Char(',') || c == QLatin1Char(':') || c == QLatin1Char('-');
+    };
+    QByteArray result;
     const int n = input.size();
-    for(int i = 0; i < n; ++i) {
-        const QChar c = input.at(i);
-        if(c.isSpace() || c == QLatin1Char(',') || c == QLatin1Char(':') || c == QLatin1Char('-')) {
-            continue;
-        }
-        // Allow optional "0x" / "0X" prefix
-        if(c == QLatin1Char('0') && i + 1 < n
-           && (input.at(i + 1) == QLatin1Char('x') || input.at(i + 1) == QLatin1Char('X'))) {
+    int i = 0;
+    while(i < n) {
+        while(i < n && isSep(input.at(i))) {
             ++i;
-            continue;
         }
-        if(hexDigitValue(c) < 0) {
+        if(i >= n) {
+            break;
+        }
+        int start = i;
+        while(i < n && !isSep(input.at(i))) {
+            ++i;
+        }
+        QString token = input.mid(start, i - start);
+        if(token.startsWith(QLatin1String("0x"), Qt::CaseInsensitive)) {
+            token = token.mid(2);
+            if(token.isEmpty()) {
+                if(outError) {
+                    *outError = QCoreApplication::translate("WoCommandDispatch", "Empty hex token after 0x");
+                }
+                return false;
+            }
+        }
+        if((token.size() % 2) != 0) {
             if(outError) {
-                *outError = QCoreApplication::translate("WoCommandDispatch", "Invalid hex character '%1'").arg(c);
+                *outError = QCoreApplication::translate("WoCommandDispatch", "Hex payload must have an even number of hex digits");
             }
             return false;
         }
-        digits.append(c);
+        for(int k = 0; k < token.size(); k += 2) {
+            const int hi = hexDigitValue(token.at(k));
+            if(hi < 0) {
+                if(outError) {
+                    *outError = QCoreApplication::translate("WoCommandDispatch", "Invalid hex character '%1'").arg(token.at(k));
+                }
+                return false;
+            }
+            const int lo = hexDigitValue(token.at(k + 1));
+            if(lo < 0) {
+                if(outError) {
+                    *outError = QCoreApplication::translate("WoCommandDispatch", "Invalid hex character '%1'").arg(token.at(k + 1));
+                }
+                return false;
+            }
+            result.append(static_cast<char>((hi << 4) | lo));
+        }
     }
-    if(digits.isEmpty()) {
+    if(result.isEmpty()) {
         if(outError) {
             *outError = QCoreApplication::translate("WoCommandDispatch", "Empty hex payload");
         }
         return false;
-    }
-    if((digits.size() % 2) != 0) {
-        if(outError) {
-            *outError = QCoreApplication::translate("WoCommandDispatch", "Hex payload must have an even number of hex digits");
-        }
-        return false;
-    }
-    QByteArray result;
-    result.reserve(digits.size() / 2);
-    for(int i = 0; i < digits.size(); i += 2) {
-        const int hi = hexDigitValue(digits.at(i));
-        const int lo = hexDigitValue(digits.at(i + 1));
-        result.append(static_cast<char>((hi << 4) | lo));
     }
     if(outBytes) {
         *outBytes = result;

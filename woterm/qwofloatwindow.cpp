@@ -50,27 +50,32 @@ QWoFloatWindow::QWoFloatWindow(QWoShowerWidget *child, QWoShower *shower, EToolT
 
 void QWoFloatWindow::restoreToShower()
 {
+    if(m_child.isNull() || m_shower.isNull()) {
+        return;
+    }
+    QPointer<QWoShowerWidget> child = m_child;
+    m_child = nullptr;
 #ifdef Q_OS_MAC
     // must be show normal or will be black and no response to all operation, why?why?why?
     qDebug() << "restoreShower trigered now: fullscreen:" << isFullScreen();
     if(isFullScreen()) {
         showNormal();
-        QPointer<QWidget> self = this;
+        QPointer<QWoFloatWindow> self = this;
         QTimer::singleShot(100, this, [=](){
             qDebug() << "try delete again after one second";
-            if(self) {
+            if(self && self->m_shower && child) {
                 qDebug() << "still exist and delete again.";
-                m_shower->restoreSession(m_child);
-                close();
+                self->m_shower->restoreSession(child.data());
+                self->close();
             }
         });
     }else{
-        m_shower->restoreSession(m_child);
+        m_shower->restoreSession(child.data());
         hide();
         deleteLater();
     }
 #else
-    m_shower->restoreSession(m_child);
+    m_shower->restoreSession(child.data());
     hide();
     deleteLater();
 #endif
