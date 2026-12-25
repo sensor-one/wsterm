@@ -913,7 +913,7 @@ int main(int argc, char **argv)
                 [](const SftpUploadCandidate &, const SftpRemoteEntry &, int) {
                     return SftpConflictChoice{SftpConflictAction::Overwrite, false};
                 });
-            check(dlRes.tasks.size() == 1 && dlRes.tasks.at(0).fileName == QStringLiteral("ok.txt"),
+            check(dlRes.tasks.size() == 1 && dlRes.tasks.at(0).remotePath == QStringLiteral("/remote/ok.txt"),
                   "resolveDownloadBatch drops path-traversal candidates");
         }
     }
