@@ -37,22 +37,22 @@ void QKxVer::installQSettingCipher()
 
 QKxVer::ELicenseType QKxVer::licenseType() const
 {
-    return EUltimateVersion;
+    return EFreeVersion;
 }
 
 bool QKxVer::isFreeVersion() const
 {
-    return false;
+    return true;
 }
 
 bool QKxVer::isFullFeather() const
 {
-    return true;
+    return false;
 }
 
 bool QKxVer::isUltimateVersion() const
 {
-    return true;
+    return false;
 }
 
 bool QKxVer::isExpired() const

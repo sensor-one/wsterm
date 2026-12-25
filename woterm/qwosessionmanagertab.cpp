@@ -43,6 +43,7 @@
 #include <QMenu>
 #include <QAction>
 #include <QContextMenuEvent>
+#include <QKeyEvent>
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QDateTime>
@@ -555,6 +556,14 @@ bool QWoSessionManagerTab::eventFilter(QObject *obj, QEvent *ev)
     if(obj == m_tree) {
         if(ev->type() == QEvent::ContextMenu) {
             return handleTreeContextMenu(static_cast<QContextMenuEvent*>(ev));
+        }else if(ev->type() == QEvent::KeyPress) {
+            QKeyEvent *ke = static_cast<QKeyEvent*>(ev);
+            const Qt::KeyboardModifiers mods = ke->modifiers()
+                & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+            if(ke->key() == Qt::Key_Delete && mods == Qt::NoModifier) {
+                onDeleteSelected();
+                return true;
+            }
         }else if(ev->type() == QEvent::Show) {
             restoreSessionsExpandState();
         }

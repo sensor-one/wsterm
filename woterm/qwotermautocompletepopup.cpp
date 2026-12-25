@@ -14,7 +14,6 @@
 #include <QApplication>
 #include <QFontDatabase>
 #include <QFontMetrics>
-#include <QLabel>
 #include <QListWidget>
 #include <QPainter>
 #include <QScreen>
@@ -61,24 +60,11 @@ public:
 
         const QString cmd = index.data(kRoleCommand).toString();
         const int prefixLen = qBound(0, index.data(kRolePrefixLen).toInt(), cmd.size());
-        const int count = index.data(kRoleCount).toInt();
-        const bool fromSession = index.data(kRoleFromSession).toBool();
 
         const QRect r = opt.rect.adjusted(8, 0, -8, 0);
         // QSS sets foreground color on QPalette::Text across all 4 skins (black/blue/gold are light text on dark bg)
         const bool darkBg = opt.palette.color(QPalette::Text).lightness() >= 128;
-
-        // Right-aligned frequency / host badge
-        QString badge = QStringLiteral("x%1").arg(qMax(1, count));
-        if(fromSession) {
-            badge.prepend(QStringLiteral("* "));
-        }
-        QFont badgeFont = opt.font;
-        badgeFont.setPointSize(qMax(8, opt.font.pointSize() - 1));
-        QFontMetrics badgeFm(badgeFont);
-        const int badgeW = badgeFm.horizontalAdvance(badge) + 8;
-        const QRect badgeRect(r.right() - badgeW + 1, r.top(), badgeW, r.height());
-        const QRect textRect(r.left(), r.top(), qMax(20, r.width() - badgeW - 6), r.height());
+        const QRect textRect = r;
 
         QColor normalColor = selected
             ? opt.palette.color(QPalette::HighlightedText)
@@ -86,11 +72,6 @@ public:
         QColor matchColor = selected
             ? QColor(darkBg ? QStringLiteral("#7dd3fc") : QStringLiteral("#ffffff"))
             : QColor(darkBg ? QStringLiteral("#4fc1ff") : QStringLiteral("#0066cc"));
-        QColor badgeColor = selected
-            ? (darkBg ? QColor(220, 235, 255, 200) : QColor(255, 255, 255, 210))
-            : (fromSession
-                   ? QColor(darkBg ? QStringLiteral("#34d399") : QStringLiteral("#0f766e"))
-                   : QColor(darkBg ? QStringLiteral("#8b949e") : QStringLiteral("#64748b")));
         if(hovered && !selected) {
             normalColor = opt.palette.color(QPalette::Text);
         }
@@ -119,10 +100,6 @@ public:
             const QString elidedSuffix = normalFm.elidedText(suffix, Qt::ElideRight, suffixRect.width());
             painter->drawText(suffixRect, Qt::AlignLeft | Qt::AlignVCenter, elidedSuffix);
         }
-
-        painter->setFont(badgeFont);
-        painter->setPen(badgeColor);
-        painter->drawText(badgeRect, Qt::AlignRight | Qt::AlignVCenter, badge);
 
         painter->restore();
     }
@@ -156,14 +133,7 @@ QWoTermAutoCompletePopup::QWoTermAutoCompletePopup(QWidget *parent)
     m_list->setItemDelegate(new AutoCompleteItemDelegate(m_list));
     lay->addWidget(m_list);
 
-    m_hintLabel = new QLabel(tr("Right: Complete  Up/Down+Enter: Run  Tab: Shell  Esc: Close"), this);
-    m_hintLabel->setObjectName(QStringLiteral("termAutoCompleteHint"));
-    m_hintLabel->setFocusPolicy(Qt::NoFocus);
-    m_hintLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    lay->addWidget(m_hintLabel);
-
     QObject::connect(m_list, &QListWidget::itemClicked, this, &QWoTermAutoCompletePopup::onItemClicked);
-    QObject::connect(m_list, &QListWidget::itemDoubleClicked, this, &QWoTermAutoCompletePopup::onItemDoubleClicked);
 }
 
 QWoTermAutoCompletePopup::~QWoTermAutoCompletePopup()
@@ -184,7 +154,7 @@ void QWoTermAutoCompletePopup::showSuggestions(const QList<WoCommandSuggestion> 
     m_list->clear();
 
     QFontMetrics fm(m_list->font());
-    int maxTextW = 240;
+    int maxTextW = 180;
     for(int i = 0; i < items.size(); ++i) {
         const WoCommandSuggestion &sug = items.at(i);
         QListWidgetItem *it = new QListWidgetItem(m_list);
@@ -193,21 +163,20 @@ void QWoTermAutoCompletePopup::showSuggestions(const QList<WoCommandSuggestion> 
         it->setData(kRoleCount, sug.count);
         it->setData(kRoleFromSession, sug.fromCurrentSession);
         it->setToolTip(sug.command);
-        const int w = fm.horizontalAdvance(sug.command) + 78;
+        const int w = fm.horizontalAdvance(sug.command) + 28;
         if(w > maxTextW) {
             maxTextW = w;
         }
     }
-    m_list->setCurrentRow(0);
+    m_list->clearSelection();
+    m_list->setCurrentRow(-1);
 
     const int visibleRows = qMin(items.size(), kPopupMaxVisible);
     const int listH = visibleRows * kPopupRowHeight + 4;
-    const int hintH = 22;
-    const int popupW = qBound(280, maxTextW, 560);
-    const int popupH = listH + hintH + 2;
+    const int popupW = qBound(200, maxTextW, 560);
+    const int popupH = listH + 2;
 
     m_list->setFixedHeight(listH);
-    m_hintLabel->setFixedHeight(hintH);
     resize(popupW, popupH);
 
     QRect screenGeom;
@@ -249,8 +218,8 @@ void QWoTermAutoCompletePopup::moveSelection(int delta)
         return;
     }
     int cur = m_list->currentRow();
-    if(cur < 0) {
-        cur = 0;
+    if(!m_explicitSelection || cur < 0) {
+        cur = (delta >= 0) ? 0 : (m_list->count() - 1);
     }else{
         cur = (cur + delta) % m_list->count();
         if(cur < 0) {
@@ -270,6 +239,10 @@ bool QWoTermAutoCompletePopup::hasExplicitSelection() const
 void QWoTermAutoCompletePopup::clearExplicitSelection()
 {
     m_explicitSelection = false;
+    if(m_list) {
+        m_list->clearSelection();
+        m_list->setCurrentRow(-1);
+    }
 }
 
 QString QWoTermAutoCompletePopup::currentCommand() const

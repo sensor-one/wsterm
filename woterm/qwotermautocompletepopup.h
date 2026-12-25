@@ -21,7 +21,6 @@
 
 class QListWidget;
 class QListWidgetItem;
-class QLabel;
 
 class QWoTermAutoCompletePopup : public QFrame
 {
@@ -48,7 +47,6 @@ private slots:
 
 private:
     QPointer<QListWidget> m_list;
-    QPointer<QLabel> m_hintLabel;
     QString m_typedPrefix;
     bool m_explicitSelection;
 };

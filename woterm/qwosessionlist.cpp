@@ -824,13 +824,19 @@ void QWoSessionList::onListViewItemCopyAddress()
 
 void QWoSessionList::onListViewItemDelete()
 {
+    QItemSelectionModel *model = m_tree->selectionModel();
+    if(model == nullptr) {
+        return;
+    }
+    QModelIndexList idxs = model->selectedRows();
+    if(idxs.isEmpty()) {
+        return;
+    }
     QMessageBox::StandardButton btn = QKxMessageBox::warning(
         this, tr("Delete"), tr("Delete all selected item(s)?"), QMessageBox::Ok | QMessageBox::No);
     if(btn == QMessageBox::No) {
         return;
     }
-    QItemSelectionModel *model = m_tree->selectionModel();
-    QModelIndexList idxs = model->selectedRows();
     QStringList favs = QWoSetting::favoriteSessions();
     bool favChanged = false;
     for(int i = 0; i < idxs.length(); i++) {
@@ -838,6 +844,12 @@ void QWoSessionList::onListViewItemDelete()
         QVariant group = idx.data(ROLE_GROUP);
         if(group.isValid()) {
             const GroupInfo& gi = group.value<GroupInfo>();
+            const QList<HostInfo> allHosts = QWoSshConf::instance()->hostList();
+            for(int h = 0; h < allHosts.size(); ++h) {
+                if(allHosts.at(h).group == gi.name && favs.removeAll(allHosts.at(h).name) > 0) {
+                    favChanged = true;
+                }
+            }
             QWoSshConf::instance()->removeServerByGroup(gi.name);
             QWoSshConf::instance()->removeGroup(gi.name);
         }else{
@@ -1420,6 +1432,14 @@ bool QWoSessionList::eventFilter(QObject *obj, QEvent *ev)
     if(obj == m_tree) {
         if(t == QEvent::ContextMenu) {
             return handleListViewContextMenu(dynamic_cast<QContextMenuEvent*>(ev));
+        }else if(t == QEvent::KeyPress) {
+            QKeyEvent *ke = static_cast<QKeyEvent*>(ev);
+            const Qt::KeyboardModifiers mods = ke->modifiers()
+                & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+            if(ke->key() == Qt::Key_Delete && mods == Qt::NoModifier) {
+                onListViewItemDelete();
+                return true;
+            }
         }else if(t == QEvent::Show) {
             tryToRestoreSessionsExpandState();
         }

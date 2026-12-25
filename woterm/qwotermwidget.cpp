@@ -224,10 +224,10 @@ QWoTermWidget::QWoTermWidget(const QString& target, int gid, ETermType ttype, QW
             QString afterCursor;
             const bool gotLine = m_term->currentCursorLineParts(&beforeCursor, &afterCursor);
             if(!m_acEchoTracker.onTerminalContentUpdated(beforeCursor, afterCursor, gotLine)) {
-                // Still waiting for remaining chunked echo(es) or backspace echo to match local input
+                // Still waiting for remaining chunked echo(es) or backspace echo to match local input;
+                // keep popup visible without flicker, just clear explicit selection until echo settles.
                 if(m_acPopup && m_acPopup->isVisible()) {
                     m_acPopup->clearExplicitSelection();
-                    m_acPopup->hide();
                 }
                 return;
             }
@@ -1327,32 +1327,18 @@ bool QWoTermWidget::eventFilter(QObject *obj, QEvent *ev)
                     m_acPopup->moveSelection(1);
                     return true;
                 }
-                if(key == Qt::Key_Right && mods == Qt::NoModifier) {
-                    if(onAutoCompleteAccepted(m_acPopup->currentCommand(), false)) {
-                        return true;
-                    }
-                    // If screen line changed, fall through so shell handles Right normally
-                }
                 if(key == Qt::Key_Tab && mods == Qt::NoModifier) {
-                    if(m_acPopup->hasExplicitSelection()) {
-                        if(onAutoCompleteAccepted(m_acPopup->currentCommand(), false)) {
-                            return true;
-                        }
-                    } else {
-                        // Preserve native shell Tab completion (e.g. Linux path/command completion)
-                        // unless the user explicitly picked a history suggestion with Up/Down.
-                        hideAutoCompletePopup();
-                    }
-                    // Fall through so shell handles Tab normally
+                    // Always pass Tab directly to the shell; never use Tab for history autocomplete.
+                    hideAutoCompletePopup();
                 }
                 if((key == Qt::Key_Return || key == Qt::Key_Enter) && mods == Qt::NoModifier) {
                     if(m_acPopup->hasExplicitSelection()) {
-                        if(onAutoCompleteAccepted(m_acPopup->currentCommand(), true)) {
+                        // Fill the selected suggestion into the command line without sending Enter.
+                        if(onAutoCompleteAccepted(m_acPopup->currentCommand(), false)) {
                             return true;
                         }
                     }else{
-                        // User did not explicitly pick a suggestion with Up/Down:
-                        // never mutate the user's typed command on plain Enter.
+                        // Nothing selected in popup: execute the user's typed command untouched.
                         captureCurrentCommandLine();
                         hideAutoCompletePopup();
                     }
@@ -1382,11 +1368,10 @@ bool QWoTermWidget::eventFilter(QObject *obj, QEvent *ev)
                 && ke->text().at(0).unicode() >= 0x20
                 && ke->text().at(0).unicode() != 0x7F;
             if(key == Qt::Key_Backspace || isPlainPrintable) {
-                // Immediately hide stale popup and record expected local input so chunked or
-                // unrelated terminal updates cannot re-enable autocomplete prematurely.
+                // Keep popup visible while typing to avoid flicker; clear explicit selection
+                // so stale items cannot be accepted, and refresh in place once echo arrives.
                 if(m_acPopup && m_acPopup->isVisible()) {
                     m_acPopup->clearExplicitSelection();
-                    m_acPopup->hide();
                 }
                 QString beforeCursor;
                 QString afterCursor;

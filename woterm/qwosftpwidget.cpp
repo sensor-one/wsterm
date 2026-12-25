@@ -602,11 +602,38 @@ void QWoSftpWidget::handleRemoteDropEvent(QDropEvent *de)
     }
 }
 
+static bool confirmOpenPotentiallyExecutableFile(QWidget *parent, const QString &filePath)
+{
+    const QString ext = QFileInfo(filePath).suffix().toLower();
+    static const QSet<QString> kDangerousExts = {
+        QStringLiteral("exe"), QStringLiteral("msi"), QStringLiteral("msp"),
+        QStringLiteral("bat"), QStringLiteral("cmd"), QStringLiteral("com"),
+        QStringLiteral("ps1"), QStringLiteral("vbs"), QStringLiteral("vbe"),
+        QStringLiteral("js"),  QStringLiteral("jse"), QStringLiteral("wsf"),
+        QStringLiteral("wsh"), QStringLiteral("scr"), QStringLiteral("pif"),
+        QStringLiteral("hta"), QStringLiteral("lnk"), QStringLiteral("reg"),
+        QStringLiteral("cpl"), QStringLiteral("dll"), QStringLiteral("jar")
+    };
+    if(!kDangerousExts.contains(ext)) {
+        return true;
+    }
+    return QKxMessageBox::warning(
+        parent,
+        QObject::tr("Open file"),
+        QObject::tr("The file \"%1\" is an executable or script and may run code on your computer.\n\nDo you really want to open it?")
+            .arg(QFileInfo(filePath).fileName()),
+        QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes;
+}
+
 void QWoSftpWidget::handleView(const QString &fileSave, const QString &fileRemote)
 {
+    Q_UNUSED(fileRemote);
     QFileInfo fi(fileSave);
     if(!fi.exists()) {
         QKxMessageBox::information(this, tr("File error"), tr("The temp file has been lost."));
+        return;
+    }
+    if(!confirmOpenPotentiallyExecutableFile(this, fi.absoluteFilePath())) {
         return;
     }
     if(!QDesktopServices::openUrl(QUrl::fromLocalFile(fi.absoluteFilePath()))){
@@ -1458,7 +1485,10 @@ void QWoSftpWidget::onLocalItemDoubleClicked(const QModelIndex &idx)
         QString path = fi.absoluteFilePath();
         m_localModel->setPath(path);
     }else if(fi.isFile()) {
-        if(QKxVer::instance()->isFullFeather() && QWoSetting::allowSftpToOpenFile()){
+        if(QWoSetting::allowSftpToOpenFile()){
+            if(!confirmOpenPotentiallyExecutableFile(this, fi.absoluteFilePath())) {
+                return;
+            }
             if(!QDesktopServices::openUrl(QUrl::fromLocalFile(fi.absoluteFilePath()))){
                 QKxMessageBox::information(this, tr("Open file"), tr("Failed to open:")+fi.fileName());
             }
@@ -1694,7 +1724,7 @@ void QWoSftpWidget::onRemoteItemDoubleClicked(const QModelIndex &idx)
         QString path = m_remoteModel->path() + "/" + fi.name;
         openDir(path);
     }else if(fi.isFile()) {
-        if(QKxVer::instance()->isFullFeather() && QWoSetting::allowSftpToOpenFile()) {
+        if(QWoSetting::allowSftpToOpenFile()) {
             onRemoteMenuOpenFile();
         }
     }
