@@ -32,6 +32,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProcess>
+#include <QThread>
 #include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
@@ -87,6 +88,139 @@ QString escapeBatchValue(const QString &s)
     return out;
 }
 #endif
+
+class UpdatePrepareThread : public QThread
+{
+public:
+    UpdatePrepareThread(QWoVersionUpgradeTipDialog *dialog,
+                        const QString &zipPath,
+                        const QString &expectedSha256,
+                        const QString &statusVerifyText,
+                        const QString &statusExtractText)
+        : QThread(nullptr)
+        , m_dialog(dialog)
+        , m_zipPath(zipPath)
+        , m_expectedSha256(expectedSha256)
+        , m_statusVerifyText(statusVerifyText)
+        , m_statusExtractText(statusExtractText)
+    {
+    }
+
+protected:
+    void run() override
+    {
+        if(!m_expectedSha256.isEmpty()) {
+            QMetaObject::invokeMethod(m_dialog, "onPrepareStatusChanged", Qt::QueuedConnection,
+                                      Q_ARG(QString, m_statusVerifyText));
+            QString hashErr;
+            const QString actual = computeFileSha256Hex(m_zipPath, &hashErr);
+            if(actual.isEmpty() || actual != m_expectedSha256) {
+                const QString errMsg = QCoreApplication::translate(
+                    "QWoVersionUpgradeTipDialog",
+                    "Package integrity check (SHA-256) failed.\nExpected: %1\nActual: %2")
+                    .arg(m_expectedSha256, actual.isEmpty() ? hashErr : actual);
+                QMetaObject::invokeMethod(m_dialog, "onPrepareFinished", Qt::QueuedConnection,
+                                          Q_ARG(bool, false),
+                                          Q_ARG(bool, true),
+                                          Q_ARG(QString, errMsg),
+                                          Q_ARG(QString, QString()));
+                return;
+            }
+        }
+
+#ifndef Q_OS_WIN
+        const QString errMsg = QCoreApplication::translate(
+            "QWoVersionUpgradeTipDialog",
+            "Automatic in-place upgrade is only supported on Windows.");
+        QMetaObject::invokeMethod(m_dialog, "onPrepareFinished", Qt::QueuedConnection,
+                                  Q_ARG(bool, false),
+                                  Q_ARG(bool, false),
+                                  Q_ARG(QString, errMsg),
+                                  Q_ARG(QString, QString()));
+        return;
+#else
+        QMetaObject::invokeMethod(m_dialog, "onPrepareStatusChanged", Qt::QueuedConnection,
+                                  Q_ARG(QString, m_statusExtractText));
+
+        const QFileInfo zipInfo(m_zipPath);
+        const QString workDir = zipInfo.absolutePath();
+        const QString stageDir = QDir(workDir).filePath(QStringLiteral("staged"));
+        QDir(stageDir).removeRecursively();
+        if(!QDir().mkpath(stageDir)) {
+            const QString errMsg = QCoreApplication::translate(
+                "QWoVersionUpgradeTipDialog",
+                "Failed to create staging directory.");
+            QMetaObject::invokeMethod(m_dialog, "onPrepareFinished", Qt::QueuedConnection,
+                                      Q_ARG(bool, false),
+                                      Q_ARG(bool, false),
+                                      Q_ARG(QString, errMsg),
+                                      Q_ARG(QString, QString()));
+            return;
+        }
+
+        QString tarExe = QStringLiteral("C:/Windows/System32/tar.exe");
+        if(!QFileInfo::exists(tarExe)) {
+            tarExe = QStringLiteral("tar.exe");
+        }
+
+        QProcess extractProc;
+        extractProc.start(tarExe, QStringList()
+                                      << QStringLiteral("-xf")
+                                      << QDir::toNativeSeparators(m_zipPath)
+                                      << QStringLiteral("-C")
+                                      << QDir::toNativeSeparators(stageDir));
+        if(!extractProc.waitForStarted(5000) || !extractProc.waitForFinished(120000)
+           || extractProc.exitStatus() != QProcess::NormalExit
+           || extractProc.exitCode() != 0) {
+            const QString stderrText = QString::fromLocal8Bit(extractProc.readAllStandardError()).trimmed();
+            const QString errMsg = QCoreApplication::translate(
+                "QWoVersionUpgradeTipDialog",
+                "Failed to extract archive with tar.exe: %1")
+                .arg(stderrText.isEmpty() ? extractProc.errorString() : stderrText);
+            QMetaObject::invokeMethod(m_dialog, "onPrepareFinished", Qt::QueuedConnection,
+                                      Q_ARG(bool, false),
+                                      Q_ARG(bool, false),
+                                      Q_ARG(QString, errMsg),
+                                      Q_ARG(QString, QString()));
+            return;
+        }
+
+        // Support both flat archive root (bin/fosterm.exe) and single top-level folder archive.
+        QString payloadRoot = stageDir;
+        if(!QFileInfo::exists(QDir(payloadRoot).filePath(QStringLiteral("bin/fosterm.exe")))) {
+            const QFileInfoList subDirs = QDir(stageDir).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
+            if(subDirs.size() == 1
+               && QFileInfo::exists(QDir(subDirs.at(0).absoluteFilePath()).filePath(QStringLiteral("bin/fosterm.exe")))) {
+                payloadRoot = subDirs.at(0).absoluteFilePath();
+            }
+        }
+        if(!QFileInfo::exists(QDir(payloadRoot).filePath(QStringLiteral("bin/fosterm.exe")))) {
+            const QString errMsg = QCoreApplication::translate(
+                "QWoVersionUpgradeTipDialog",
+                "Archive does not contain bin\\fosterm.exe.");
+            QMetaObject::invokeMethod(m_dialog, "onPrepareFinished", Qt::QueuedConnection,
+                                      Q_ARG(bool, false),
+                                      Q_ARG(bool, false),
+                                      Q_ARG(QString, errMsg),
+                                      Q_ARG(QString, QString()));
+            return;
+        }
+
+        QMetaObject::invokeMethod(m_dialog, "onPrepareFinished", Qt::QueuedConnection,
+                                  Q_ARG(bool, true),
+                                  Q_ARG(bool, false),
+                                  Q_ARG(QString, QString()),
+                                  Q_ARG(QString, payloadRoot));
+#endif
+    }
+
+private:
+    QWoVersionUpgradeTipDialog *m_dialog;
+    QString m_zipPath;
+    QString m_expectedSha256;
+    QString m_statusVerifyText;
+    QString m_statusExtractText;
+};
 
 } // namespace
 
@@ -238,6 +372,9 @@ QWoVersionUpgradeTipDialog::QWoVersionUpgradeTipDialog(const QWoUpdatePolicy::Up
 
 QWoVersionUpgradeTipDialog::~QWoVersionUpgradeTipDialog()
 {
+    if(m_prepareThread && m_prepareThread->isRunning()) {
+        m_prepareThread->wait();
+    }
     abortDownload();
     delete ui;
 }
@@ -354,6 +491,17 @@ void QWoVersionUpgradeTipDialog::closeEvent(QCloseEvent *ev)
         abortDownload();
     }
     QDialog::closeEvent(ev);
+}
+
+void QWoVersionUpgradeTipDialog::reject()
+{
+    if(m_applyingUpdate) {
+        return;
+    }
+    if(m_downloading) {
+        abortDownload();
+    }
+    QDialog::reject();
 }
 
 void QWoVersionUpgradeTipDialog::abortDownload()
@@ -579,39 +727,68 @@ void QWoVersionUpgradeTipDialog::onDownloadFinished()
     }
 
     m_applyingUpdate = true;
+    m_pendingZipPath = savedZip;
     ui->btnLater->setEnabled(false);
-    QPointer<QWoVersionUpgradeTipDialog> self(this);
+    ui->progressBar->setRange(0, 0);
+    ui->lblProgressStatus->setText(
+        m_manifest.sha256.isEmpty()
+            ? tr("Extracting and verifying package...")
+            : tr("Verifying SHA-256 checksum..."));
 
-    if(!m_manifest.sha256.isEmpty()) {
-        ui->lblProgressStatus->setText(tr("Verifying SHA-256 checksum..."));
-        ui->progressBar->setRange(0, 0);
-        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-        if(self.isNull()) {
-            return;
-        }
+    UpdatePrepareThread *worker = new UpdatePrepareThread(
+        this,
+        savedZip,
+        m_manifest.sha256,
+        tr("Verifying SHA-256 checksum..."),
+        tr("Extracting and verifying package..."));
+    m_prepareThread = worker;
+    QObject::connect(worker, SIGNAL(finished()), worker, SLOT(deleteLater()));
+    worker->start();
+}
 
-        QString hashErr;
-        const QString actual = computeFileSha256Hex(savedZip, &hashErr);
-        if(actual.isEmpty() || actual != m_manifest.sha256) {
-            m_applyingUpdate = false;
-            ui->btnLater->setEnabled(true);
+void QWoVersionUpgradeTipDialog::onPrepareStatusChanged(const QString &statusText)
+{
+    if(ui && ui->lblProgressStatus) {
+        ui->lblProgressStatus->setText(statusText);
+    }
+}
+
+void QWoVersionUpgradeTipDialog::onPrepareFinished(bool ok,
+                                                   bool shaFailed,
+                                                   const QString &errorMessage,
+                                                   const QString &payloadRoot)
+{
+    const QString savedZip = m_pendingZipPath;
+    m_pendingZipPath.clear();
+
+    if(!ok) {
+        m_applyingUpdate = false;
+        ui->btnLater->setEnabled(true);
+        if(shaFailed) {
             QFile::remove(savedZip);
             m_downloadPath.clear();
             setDownloadingState(false);
-            QKxMessageBox::warning(
-                this,
-                tr("Version Update"),
-                tr("Package integrity check (SHA-256) failed.\nExpected: %1\nActual: %2")
-                    .arg(m_manifest.sha256, actual.isEmpty() ? hashErr : actual));
+            QKxMessageBox::warning(this, tr("Version Update"), errorMessage);
             return;
         }
+        m_downloadPath.clear();
+        setDownloadingState(false);
+        const int ret = QKxMessageBox::warning(
+            this,
+            tr("Version Update"),
+            tr("Automatic upgrade could not start:\n%1\n\n"
+               "The downloaded package is kept at:\n%2\n\n"
+               "Open the download folder now so you can extract it manually?")
+                .arg(errorMessage, QDir::toNativeSeparators(savedZip)),
+            QMessageBox::Yes | QMessageBox::No);
+        if(ret == QMessageBox::Yes) {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(savedZip).absolutePath()));
+        }
+        return;
     }
 
-    QString applyErr;
-    if(!verifyAndApplyWindowsUpdate(savedZip, &applyErr)) {
-        if(self.isNull()) {
-            return;
-        }
+    QString launchErr;
+    if(!launchWindowsUpdateScript(savedZip, payloadRoot, &launchErr)) {
         m_applyingUpdate = false;
         ui->btnLater->setEnabled(true);
         m_downloadPath.clear();
@@ -622,7 +799,7 @@ void QWoVersionUpgradeTipDialog::onDownloadFinished()
             tr("Automatic upgrade could not start:\n%1\n\n"
                "The downloaded package is kept at:\n%2\n\n"
                "Open the download folder now so you can extract it manually?")
-                .arg(applyErr, QDir::toNativeSeparators(savedZip)),
+                .arg(launchErr, QDir::toNativeSeparators(savedZip)),
             QMessageBox::Yes | QMessageBox::No);
         if(ret == QMessageBox::Yes) {
             QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(savedZip).absolutePath()));
@@ -641,68 +818,20 @@ void QWoVersionUpgradeTipDialog::onDownloadFinished()
     QMetaObject::invokeMethod(QCoreApplication::instance(), "quit", Qt::QueuedConnection);
 }
 
-bool QWoVersionUpgradeTipDialog::verifyAndApplyWindowsUpdate(const QString &zipPath, QString *errOut)
+bool QWoVersionUpgradeTipDialog::launchWindowsUpdateScript(const QString &zipPath,
+                                                           const QString &payloadRoot,
+                                                           QString *errOut)
 {
 #ifndef Q_OS_WIN
     Q_UNUSED(zipPath)
+    Q_UNUSED(payloadRoot)
     if(errOut) {
         *errOut = tr("Automatic in-place upgrade is only supported on Windows.");
     }
     return false;
 #else
-    ui->lblProgressStatus->setText(tr("Extracting and verifying package..."));
-    ui->progressBar->setRange(0, 0);
-    QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-
     const QFileInfo zipInfo(zipPath);
     const QString workDir = zipInfo.absolutePath();
-    const QString stageDir = QDir(workDir).filePath(QStringLiteral("staged"));
-    QDir(stageDir).removeRecursively();
-    if(!QDir().mkpath(stageDir)) {
-        if(errOut) {
-            *errOut = tr("Failed to create staging directory.");
-        }
-        return false;
-    }
-
-    QString tarExe = QStringLiteral("C:/Windows/System32/tar.exe");
-    if(!QFileInfo::exists(tarExe)) {
-        tarExe = QStringLiteral("tar.exe");
-    }
-
-    QProcess extractProc;
-    extractProc.start(tarExe, QStringList()
-                                  << QStringLiteral("-xf")
-                                  << QDir::toNativeSeparators(zipPath)
-                                  << QStringLiteral("-C")
-                                  << QDir::toNativeSeparators(stageDir));
-    if(!extractProc.waitForStarted(5000) || !extractProc.waitForFinished(120000)
-       || extractProc.exitStatus() != QProcess::NormalExit
-       || extractProc.exitCode() != 0) {
-        if(errOut) {
-            const QString stderrText = QString::fromLocal8Bit(extractProc.readAllStandardError()).trimmed();
-            *errOut = tr("Failed to extract archive with tar.exe: %1")
-                          .arg(stderrText.isEmpty() ? extractProc.errorString() : stderrText);
-        }
-        return false;
-    }
-
-    // Support both flat archive root (bin/fosterm.exe) and single top-level folder archive.
-    QString payloadRoot = stageDir;
-    if(!QFileInfo::exists(QDir(payloadRoot).filePath(QStringLiteral("bin/fosterm.exe")))) {
-        const QFileInfoList subDirs = QDir(stageDir).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
-        if(subDirs.size() == 1
-           && QFileInfo::exists(QDir(subDirs.at(0).absoluteFilePath()).filePath(QStringLiteral("bin/fosterm.exe")))) {
-            payloadRoot = subDirs.at(0).absoluteFilePath();
-        }
-    }
-    if(!QFileInfo::exists(QDir(payloadRoot).filePath(QStringLiteral("bin/fosterm.exe")))) {
-        if(errOut) {
-            *errOut = tr("Archive does not contain bin\\fosterm.exe.");
-        }
-        return false;
-    }
-
     const QString installRoot = resolveInstallRoot();
     const QString targetExe = QDir(installRoot).filePath(QStringLiteral("bin/fosterm.exe"));
     const QString batPath = QDir(workDir).filePath(QStringLiteral("apply_update.bat"));

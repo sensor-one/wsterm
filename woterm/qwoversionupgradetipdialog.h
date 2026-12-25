@@ -21,6 +21,7 @@ class QNetworkAccessManager;
 class QNetworkReply;
 class QFile;
 class QTimer;
+class QThread;
 
 namespace Ui {
 class QWoVersionUpgradeTipDialog;
@@ -75,6 +76,7 @@ public:
 
 protected:
     void closeEvent(QCloseEvent *ev) override;
+    void reject() override;
 
 private slots:
     void onSkipButtonClicked();
@@ -87,13 +89,15 @@ private slots:
     void onDownloadProgress(qint64 bytesReceived, qint64 bytesTotal);
     void onDownloadFinished();
     void onDownloadTimeout();
+    void onPrepareStatusChanged(const QString &statusText);
+    void onPrepareFinished(bool ok, bool shaFailed, const QString &errorMessage, const QString &payloadRoot);
 
 private:
     void populateUi();
     void setDownloadingState(bool downloading);
     void abortDownload();
     bool startPackageDownload();
-    bool verifyAndApplyWindowsUpdate(const QString &zipPath, QString *errOut);
+    bool launchWindowsUpdateScript(const QString &zipPath, const QString &payloadRoot, QString *errOut);
     static QString resolveInstallRoot();
     static bool isDirectoryWritable(const QString &dirPath);
     static QString formatSize(qint64 bytes);
@@ -103,9 +107,11 @@ private:
     QWoUpdatePolicy::UpdateManifest m_manifest;
     QNetworkAccessManager *m_nam;
     QPointer<QNetworkReply> m_reply;
+    QPointer<QThread> m_prepareThread;
     QFile *m_downloadFile;
     QTimer *m_downloadTimer;
     QString m_downloadPath;
+    QString m_pendingZipPath;
     bool m_downloading;
     bool m_applyingUpdate;
     bool m_downloadWriteFailed;
