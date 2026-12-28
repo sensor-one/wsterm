@@ -1402,6 +1402,9 @@ bool QWoTermWidget::eventFilter(QObject *obj, QEvent *ev)
             m_gsTermWidget = this;
             if(m_implementWidget) {
                 m_implementWidget->setLastFocusWidget(this);
+                if(auto *termImpl = qobject_cast<QWoTermWidgetImpl*>(m_implementWidget.data())) {
+                    termImpl->updateSplitPaneFocusVisuals();
+                }
             }
             if(QWoMainWindow *mw = QWoMainWindow::instance()) {
                 mw->onActiveTermFocusChanged();

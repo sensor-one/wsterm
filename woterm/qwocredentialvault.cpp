@@ -377,7 +377,7 @@ QToolButton *QWoCredentialVault::createUsernamePickerButton(QLineEdit *userEdit,
     btn->setToolTip(trVault("Select or save common username"));
     btn->setPopupMode(QToolButton::InstantPopup);
     btn->setCursor(Qt::PointingHandCursor);
-    btn->setFixedSize(26, 24);
+    btn->setFixedSize(28, 26);
     btn->setFocusPolicy(Qt::NoFocus);
 
     QMenu *menu = new QMenu(btn);
@@ -452,7 +452,7 @@ QToolButton *QWoCredentialVault::createComboPickerButton(QLineEdit *userEdit, QL
     btn->setToolTip(trVault("Select saved account combo (auto-fills username and password)"));
     btn->setPopupMode(QToolButton::InstantPopup);
     btn->setCursor(Qt::PointingHandCursor);
-    btn->setFixedHeight(24);
+    btn->setFixedHeight(26);
     btn->setFocusPolicy(Qt::NoFocus);
 
     QMenu *menu = new QMenu(btn);
@@ -522,7 +522,7 @@ QToolButton *QWoCredentialVault::createPasswordPickerButton(QLineEdit *passEdit,
     btn->setToolTip(trVault("Select or save common password"));
     btn->setPopupMode(QToolButton::InstantPopup);
     btn->setCursor(Qt::PointingHandCursor);
-    btn->setFixedSize(26, 24);
+    btn->setFixedSize(28, 26);
     btn->setFocusPolicy(Qt::NoFocus);
 
     QMenu *menu = new QMenu(btn);

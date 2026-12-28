@@ -37,11 +37,11 @@ QWoSideDockContainer::QWoSideDockContainer(bool isRightSide, QWidget *parent)
     m_btnSelectPanels->setObjectName("sessionToolBtn");
     m_btnSelectPanels->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_btnSelectPanels->setIcon(QIcon("../private/skins/black/layout.png"));
-    m_btnSelectPanels->setIconSize(QSize(14, 14));
+    m_btnSelectPanels->setIconSize(QSize(15, 15));
     m_btnSelectPanels->setText(tr("Panels"));
     m_btnSelectPanels->setToolTip(tr("Choose which panels are shown in this sidebar"));
     m_btnSelectPanels->setPopupMode(QToolButton::InstantPopup);
-    m_btnSelectPanels->setFixedHeight(22);
+    m_btnSelectPanels->setFixedHeight(26);
 
     m_panelMenu = new QMenu(m_btnSelectPanels);
     QObject::connect(m_panelMenu, SIGNAL(aboutToShow()), this, SLOT(onMenuAboutToShow()));
@@ -50,8 +50,8 @@ QWoSideDockContainer::QWoSideDockContainer(bool isRightSide, QWidget *parent)
     m_btnMoveOpposite = new QToolButton(this);
     m_btnMoveOpposite->setObjectName("sessionToolBtn");
     m_btnMoveOpposite->setIcon(QIcon(m_isRightSide ? "../private/skins/black/back.png" : "../private/skins/black/forward.png"));
-    m_btnMoveOpposite->setIconSize(QSize(13, 13));
-    m_btnMoveOpposite->setFixedSize(22, 22);
+    m_btnMoveOpposite->setIconSize(QSize(14, 14));
+    m_btnMoveOpposite->setFixedSize(26, 26);
     m_btnMoveOpposite->setToolTip(m_isRightSide ? tr("Move current panel to Left Sidebar") : tr("Move current panel to Right Sidebar"));
     m_btnMoveOpposite->setEnabled(false);
 

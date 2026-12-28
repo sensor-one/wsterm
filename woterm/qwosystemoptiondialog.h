@@ -71,6 +71,7 @@ private:
     QPointer<QCheckBox> m_chkRestoreTabs;
     QPointer<QComboBox> m_cmbAppIcon;
     QPointer<QLabel> m_lblAppIconPreview;
+    QPointer<QComboBox> m_cmbUiFontSize;
     QPointer<QDoubleSpinBox> m_spinTabHoverSec;
     QPointer<QSpinBox> m_spinQuickCmdBtnWidth;
     QPointer<QCheckBox> m_chkQuickCmdBtnFixed;

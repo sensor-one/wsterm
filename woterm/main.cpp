@@ -120,6 +120,16 @@ void test()
 }
 
 
+static void configureHighDpiAttributes()
+{
+    QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
+    QApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+    QGuiApplication::setHighDpiScaleFactorRoundingPolicy(
+        Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
+#endif
+}
+
 int main_pc_tunnel(int argc, char *argv[])
 {
 #ifdef QT_DEBUG
@@ -129,7 +139,7 @@ int main_pc_tunnel(int argc, char *argv[])
 #endif
     QApplication::setOrganizationName("FOSTerm");
     QApplication::setOrganizationDomain("fosterm.org");
-    QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
+    configureHighDpiAttributes();
     QApplication::setAttribute(Qt::AA_DontUseNativeMenuBar);
     QApplication::setAttribute(Qt::AA_DisableWindowContextHelpButton);
     QApplication::setAttribute(Qt::AA_MacDontSwapCtrlAndMeta);
@@ -152,6 +162,7 @@ int main_pc_tunnel(int argc, char *argv[])
     setDebugMessageToFile("tunnel.log", true);
 
     QWoTheme::instance();
+    QWoApplication::applyDefaultUiFont(false);
 
     QTranslator qtTranslator;
     if(QWoSetting::isChineseLanguageFile()) {
@@ -178,7 +189,7 @@ int main_pc_main(int argc, char *argv[])
 #endif
     QApplication::setOrganizationName("FOSTerm");
     QApplication::setOrganizationDomain("fosterm.org");
-    QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
+    configureHighDpiAttributes();
     QApplication::setAttribute(Qt::AA_DontUseNativeMenuBar);
     QApplication::setAttribute(Qt::AA_DisableWindowContextHelpButton);
     QApplication::setAttribute(Qt::AA_MacDontSwapCtrlAndMeta);
@@ -201,6 +212,7 @@ int main_pc_main(int argc, char *argv[])
     setDebugMessageToFile("trace.log", true);
 
     QWoTheme::instance();
+    QWoApplication::applyDefaultUiFont(false);
 
     QTranslator qtTranslator;
     if(QWoSetting::isChineseLanguageFile()) {
@@ -247,7 +259,7 @@ int main_qml(int argc, char *argv[])
 #endif
     QApplication::setOrganizationName("FOSTerm");
     QApplication::setOrganizationDomain("fosterm.org");
-    QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
+    configureHighDpiAttributes();
     QApplication::setAttribute(Qt::AA_DisableWindowContextHelpButton);
 #ifdef Q_OS_WIN
     static QMoApplication app(argc, argv);

@@ -29,6 +29,9 @@ public:
 public:
     explicit QWoApplication(int &argc, char **argv);
     static QWoApplication *instance();
+    static void applyDefaultUiFont(bool refreshWidgets = false);
+    static void applyWindowsDarkTitleBar(QWidget *w, bool force = false);
+    static void refreshAllTopLevelTitleBars();
     virtual QWidget *mainWindow() = 0;
     virtual EAppType type() = 0;
 protected:

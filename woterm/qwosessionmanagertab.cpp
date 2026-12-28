@@ -111,9 +111,9 @@ void QWoSessionManagerTab::buildUi()
             btn->setCheckable(true);
             btn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
             btn->setIcon(QIcon(iconPath));
-            btn->setIconSize(QSize(14, 14));
+            btn->setIconSize(QSize(15, 15));
             btn->setText(text);
-            btn->setMinimumHeight(26);
+            btn->setMinimumHeight(28);
             m_viewModeGroup->addButton(btn, id);
             return btn;
         };
@@ -160,12 +160,13 @@ void QWoSessionManagerTab::buildUi()
             QToolButton *btn = new QToolButton(leftPane);
             btn->setObjectName("sessionToolBtn");
             btn->setIcon(QIcon(iconPath));
-            btn->setIconSize(QSize(15, 15));
+            btn->setIconSize(QSize(16, 16));
             if(!text.isEmpty()) {
                 btn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
                 btn->setText(text);
+                btn->setMinimumHeight(28);
             }else{
-                btn->setFixedSize(26, 24);
+                btn->setFixedSize(28, 28);
             }
             btn->setToolTip(tip);
             return btn;
@@ -173,7 +174,7 @@ void QWoSessionManagerTab::buildUi()
 
         QToolButton *btnConnect = makeTool(tr("Connect"), tr("Connect selected session(s)"), "../private/skins/black/connect.png");
         btnConnect->setObjectName("btnSessionConnectPrimary");
-        btnConnect->setMinimumHeight(25);
+        btnConnect->setMinimumHeight(28);
         QToolButton *btnNew = makeTool(tr("New"), tr("Create new session"), "../private/skins/black/add2.png");
         QToolButton *btnNewGrp = makeTool(tr("Group"), tr("Create new group"), "../private/skins/black/mkdir.png");
         QToolButton *btnEdit = makeTool(tr("Edit"), tr("Edit selected session or group"), "../private/skins/black/edit.png");
@@ -430,8 +431,8 @@ void QWoSessionManagerTab::buildUi()
         QToolButton *btnCloseQuick = new QToolButton(hdr);
         btnCloseQuick->setObjectName("btnCloseQuickPane");
         btnCloseQuick->setIcon(QIcon("../private/skins/black/tabclose.png"));
-        btnCloseQuick->setIconSize(QSize(12, 12));
-        btnCloseQuick->setFixedSize(22, 22);
+        btnCloseQuick->setIconSize(QSize(13, 13));
+        btnCloseQuick->setFixedSize(26, 26);
         btnCloseQuick->setToolTip(tr("Close Quick Connect"));
         QObject::connect(btnCloseQuick, &QToolButton::clicked, this, [=]() {
             if(m_btnToggleQuick) {

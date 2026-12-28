@@ -79,7 +79,7 @@ void QKxLoadingBarWidget::paintEvent(QPaintEvent *ev)
 
     if(!m_message.isEmpty()) {
         QFont ft = p.font();
-        ft.setPixelSize(m_txtSize);
+        ft.setPointSize(qMax(9, m_txtSize * 3 / 4));
         ft.setBold(true);
         p.setFont(ft);
         QPen pen = p.pen();

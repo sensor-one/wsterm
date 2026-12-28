@@ -536,7 +536,7 @@ void QWoWebBrowserWidget::buildUi()
         b->setObjectName(QStringLiteral("webBrowserToolBtn"));
         b->setText(text);
         b->setToolTip(tip);
-        b->setFixedHeight(26);
+        b->setFixedHeight(28);
         if(w > 0) {
             b->setFixedWidth(w);
         }
@@ -552,7 +552,7 @@ void QWoWebBrowserWidget::buildUi()
 
     m_editUrl = new QLineEdit(bar);
     m_editUrl->setObjectName(QStringLiteral("webBrowserUrlEdit"));
-    m_editUrl->setFixedHeight(26);
+    m_editUrl->setFixedHeight(28);
     m_editUrl->setPlaceholderText(tr("Enter URL (e.g. https://10.0.0.1:8006 or http://192.168.1.1)"));
 
     m_btnIgnoreCert = makeBtn(tr("Certificate exception"), tr("Review a failed HTTPS certificate for this tab"), 0);

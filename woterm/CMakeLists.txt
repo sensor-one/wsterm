@@ -594,7 +594,10 @@ if(WIN32)
     configure_file(${CMAKE_CURRENT_SOURCE_DIR}/versioninfo.rc.in versioninfo.rc @ONLY)
     add_executable(${PROJECT_NAME} WIN32 ${SOURCE_FILES} ${HEADER_FILES} ${OTHER_FILES} ${QM_FILES})
     set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME "fosterm")
-    target_sources(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/versioninfo.rc")
+    target_sources(${PROJECT_NAME} PRIVATE
+        "${CMAKE_CURRENT_BINARY_DIR}/versioninfo.rc"
+        "${CMAKE_CURRENT_SOURCE_DIR}/fosterm.manifest"
+    )
 
     add_custom_command(TARGET ${PROJECT_NAME}
         PRE_BUILD

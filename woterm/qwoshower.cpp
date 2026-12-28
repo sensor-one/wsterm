@@ -1066,25 +1066,25 @@ void QWoShower::paintEvent(QPaintEvent *event)
     // Subtle WindTerm-style empty canvas branding & keyboard shortcut hints
     int cy = height() / 2;
     QFont titleFont = p.font();
-    titleFont.setPixelSize(34);
+    titleFont.setPointSize(26);
     titleFont.setBold(true);
     p.setFont(titleFont);
     p.setPen(QColor(82, 86, 94));
-    p.drawText(QRect(0, cy - 86, width(), 44), Qt::AlignCenter, QStringLiteral("FOSTerm"));
+    p.drawText(QRect(0, cy - 92, width(), 52), Qt::AlignCenter, QStringLiteral("FOSTerm"));
 
     QFont subFont = p.font();
-    subFont.setPixelSize(13);
+    subFont.setPointSize(10);
     subFont.setBold(false);
     p.setFont(subFont);
     p.setPen(QColor(125, 130, 140));
-    p.drawText(QRect(0, cy - 34, width(), 24), Qt::AlignCenter,
+    p.drawText(QRect(0, cy - 34, width(), 28), Qt::AlignCenter,
                tr("Alt+S  Session Manager    •    Alt+Q  Quick Connect    •    Double-Click  Open Sessions"));
 
     QFont tipFont = p.font();
-    tipFont.setPixelSize(12);
+    tipFont.setPointSize(9);
     p.setFont(tipFont);
     p.setPen(QColor(92, 97, 106));
-    p.drawText(QRect(0, cy + 4, width(), 22), Qt::AlignCenter,
+    p.drawText(QRect(0, cy + 4, width(), 26), Qt::AlignCenter,
                tr("Tip: Use the '+' button on the tab bar or the left Session Manager panel to connect."));
 }
 

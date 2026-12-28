@@ -117,7 +117,7 @@ void QWoCommandInputWidget::buildUi()
         b->setToolTip(tip);
         b->setCheckable(true);
         b->setAutoRaise(false);
-        b->setFixedHeight(26);
+        b->setFixedHeight(28);
         b->setCursor(Qt::PointingHandCursor);
         return b;
     };
@@ -176,7 +176,7 @@ void QWoCommandInputWidget::buildUi()
     m_spinIntervalSec->setSingleStep(1.0);
     m_spinIntervalSec->setDecimals(1);
     m_spinIntervalSec->setSuffix(QStringLiteral("s"));
-    m_spinIntervalSec->setFixedHeight(26);
+    m_spinIntervalSec->setFixedHeight(28);
     m_spinIntervalSec->setMinimumWidth(64);
     m_spinIntervalSec->setToolTip(tr("Interval between repeated sends (seconds)"));
 
@@ -185,7 +185,7 @@ void QWoCommandInputWidget::buildUi()
     m_spinRepeatCount->setRange(0, 99999);
     m_spinRepeatCount->setPrefix(QStringLiteral("x"));
     m_spinRepeatCount->setSpecialValueText(QString::fromUtf8("\xE2\x88\x9E"));
-    m_spinRepeatCount->setFixedHeight(26);
+    m_spinRepeatCount->setFixedHeight(28);
     m_spinRepeatCount->setMinimumWidth(52);
     m_spinRepeatCount->setToolTip(tr("Repeat count (0 = infinite)"));
 
@@ -194,7 +194,7 @@ void QWoCommandInputWidget::buildUi()
     m_btnTimedSend->setText(tr("Timed Send"));
     m_btnTimedSend->setToolTip(tr("Start or stop periodic timed sending"));
     m_btnTimedSend->setCheckable(true);
-    m_btnTimedSend->setFixedHeight(26);
+    m_btnTimedSend->setFixedHeight(28);
     m_btnTimedSend->setCursor(Qt::PointingHandCursor);
 
     timedLay->addWidget(m_spinIntervalSec);
@@ -204,16 +204,16 @@ void QWoCommandInputWidget::buildUi()
 
     hlay->addStretch(1);
 
-    // 4. Right actions (all comfortable 26px height)
+    // 4. Right actions (all comfortable 28px height)
     m_btnHistory = new QToolButton(header);
     m_btnHistory->setObjectName(QStringLiteral("commandInputActionBtn"));
     m_btnHistory->setIcon(QIcon("../private/skins/black/history.png"));
-    m_btnHistory->setIconSize(QSize(13, 13));
+    m_btnHistory->setIconSize(QSize(14, 14));
     m_btnHistory->setText(tr("History"));
     m_btnHistory->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_btnHistory->setToolTip(tr("Recent sent commands (Alt+Up / Alt+Down in editor)"));
     m_btnHistory->setPopupMode(QToolButton::InstantPopup);
-    m_btnHistory->setFixedHeight(26);
+    m_btnHistory->setFixedHeight(28);
     m_historyMenu = new QMenu(m_btnHistory);
     QObject::connect(m_historyMenu, SIGNAL(aboutToShow()), this, SLOT(onHistoryMenuAboutToShow()));
     m_btnHistory->setMenu(m_historyMenu);
@@ -223,18 +223,18 @@ void QWoCommandInputWidget::buildUi()
     m_btnClear->setObjectName(QStringLiteral("commandInputActionBtn"));
     m_btnClear->setText(tr("Clear"));
     m_btnClear->setToolTip(tr("Clear draft text"));
-    m_btnClear->setFixedHeight(26);
+    m_btnClear->setFixedHeight(28);
     hlay->addWidget(m_btnClear);
 
     m_btnOptions = new QToolButton(header);
     m_btnOptions->setObjectName(QStringLiteral("commandInputActionBtn"));
     m_btnOptions->setIcon(QIcon("../private/skins/black/setting.png"));
-    m_btnOptions->setIconSize(QSize(13, 13));
+    m_btnOptions->setIconSize(QSize(14, 14));
     m_btnOptions->setText(tr("Options"));
     m_btnOptions->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_btnOptions->setToolTip(tr("Configure send shortcut, line ending, line delay, escapes, and quick commands"));
     m_btnOptions->setPopupMode(QToolButton::InstantPopup);
-    m_btnOptions->setFixedHeight(26);
+    m_btnOptions->setFixedHeight(28);
     m_optionsMenu = new QMenu(m_btnOptions);
     QObject::connect(m_optionsMenu, SIGNAL(aboutToShow()), this, SLOT(onOptionsMenuAboutToShow()));
     m_btnOptions->setMenu(m_optionsMenu);
@@ -242,16 +242,16 @@ void QWoCommandInputWidget::buildUi()
 
     m_btnSend = new QPushButton(tr("Send"), header);
     m_btnSend->setObjectName(QStringLiteral("commandInputSendBtn"));
-    m_btnSend->setFixedHeight(26);
+    m_btnSend->setFixedHeight(28);
     m_btnSend->setCursor(Qt::PointingHandCursor);
     hlay->addWidget(m_btnSend);
 
     m_btnClose = new QToolButton(header);
     m_btnClose->setObjectName(QStringLiteral("commandInputActionBtn"));
     m_btnClose->setIcon(QIcon("../private/skins/black/tabclose.png"));
-    m_btnClose->setIconSize(QSize(12, 12));
+    m_btnClose->setIconSize(QSize(13, 13));
     m_btnClose->setToolTip(tr("Hide Command Input Window"));
-    m_btnClose->setFixedSize(26, 26);
+    m_btnClose->setFixedSize(28, 28);
     hlay->addWidget(m_btnClose);
 
     root->addWidget(header);
@@ -271,7 +271,7 @@ void QWoCommandInputWidget::buildUi()
     m_btnStopActive = new QToolButton(m_statusBanner);
     m_btnStopActive->setObjectName(QStringLiteral("commandInputStopBtn"));
     m_btnStopActive->setText(tr("Stop"));
-    m_btnStopActive->setFixedHeight(20);
+    m_btnStopActive->setFixedHeight(24);
     m_btnStopActive->setCursor(Qt::PointingHandCursor);
     sbLay->addWidget(m_btnStopActive);
     root->addWidget(m_statusBanner);

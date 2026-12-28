@@ -12772,6 +12772,30 @@ Make sure the corresponding SSH session is open and at a shell prompt.</source>
         <translation>保存后立即更新窗口、任务栏与托盘图标。</translation>
     </message>
     <message>
+        <source>Interface Font Size</source>
+        <translation>界面字号</translation>
+    </message>
+    <message>
+        <source>9 pt (Default)</source>
+        <translation>9 pt（默认）</translation>
+    </message>
+    <message>
+        <source>10 pt (Medium)</source>
+        <translation>10 pt（中）</translation>
+    </message>
+    <message>
+        <source>11 pt (Large)</source>
+        <translation>11 pt（大）</translation>
+    </message>
+    <message>
+        <source>12 pt (Extra Large)</source>
+        <translation>12 pt（特大）</translation>
+    </message>
+    <message>
+        <source>Adjusts menu bar, toolbar, tabs, sidebar, status bar, and dialogs immediately.</source>
+        <translation>保存后立即调整菜单栏、工具栏、标签页、侧边栏、状态栏与对话框字体大小。</translation>
+    </message>
+    <message>
         <source>Ocean Blue (Default)</source>
         <translation>典雅海蓝（默认）</translation>
     </message>
@@ -13445,6 +13469,10 @@ Tip: Setting Terminal Copy to Ctrl+C smartly copies when text is selected and se
     <message>
         <source>Restore to separate tabs</source>
         <translation>还原为独立标签页</translation>
+    </message>
+    <message>
+        <source>Split panes: %1</source>
+        <translation>分屏窗格数: %1</translation>
     </message>
 </context>
 <context>

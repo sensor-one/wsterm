@@ -397,6 +397,9 @@ private:
     QPointer<QScreen> m_connectedScreen;
     QPointer<QWindow> m_connectedWindow;
     QPointer<QTimer> m_displayRefreshTimer;
+    int m_lastDisplayDpiX;
+    int m_lastDisplayDpiY;
+    qreal m_lastDisplayDpr;
 #ifdef Q_OS_WIN
     void *m_winBgBrush;
     QColor m_winBgBrushColor;

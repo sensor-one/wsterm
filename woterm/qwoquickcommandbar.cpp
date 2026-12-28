@@ -148,7 +148,7 @@ QWoQuickCommandBar::QWoQuickCommandBar(QWidget *parent)
     , m_lastOverflowHideMs(0)
 {
     setObjectName("quickCommandBar");
-    setFixedHeight(28);
+    setFixedHeight(32);
     buildUi();
     reload();
 
@@ -204,7 +204,7 @@ void QWoQuickCommandBar::buildUi()
     m_scrollArea->setWidgetResizable(true);
     m_scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_scrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_scrollArea->setFixedHeight(22);
+    m_scrollArea->setFixedHeight(26);
     m_scrollArea->viewport()->installEventFilter(this);
     QObject::connect(m_scrollArea->horizontalScrollBar(), &QScrollBar::valueChanged, this, [this]() {
         updateOverflowButton();
@@ -224,9 +224,9 @@ void QWoQuickCommandBar::buildUi()
         QToolButton *b = new QToolButton(this);
         b->setObjectName(objName);
         b->setIcon(QIcon(iconPath));
-        b->setIconSize(QSize(13, 13));
+        b->setIconSize(QSize(14, 14));
         b->setToolTip(tip);
-        b->setFixedSize(22, 22);
+        b->setFixedSize(26, 26);
         return b;
     };
 
@@ -234,7 +234,7 @@ void QWoQuickCommandBar::buildUi()
     m_btnOverflow->setObjectName("quickCmdOverflowBtn");
     m_btnOverflow->setText(QString::fromUtf8("\xC2\xBB"));
     m_btnOverflow->setToolTip(tr("Show hidden quick commands"));
-    m_btnOverflow->setFixedSize(22, 21);
+    m_btnOverflow->setFixedSize(26, 25);
     m_btnOverflow->setVisible(false);
 
     m_btnAdd = makeIconBtn("../private/skins/black/add2.png", tr("Add Custom Quick Command"), "quickCmdActionBtn");
@@ -505,7 +505,7 @@ QToolButton *QWoQuickCommandBar::createCommandButton(const QuickCommandItem &it,
     btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
     btn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     btn->setProperty("quickCmdId", it.id);
-    btn->setFixedHeight(21);
+    btn->setFixedHeight(25);
     btn->setContextMenuPolicy(Qt::CustomContextMenu);
 
     if(!it.color.isEmpty()) {
@@ -1105,7 +1105,7 @@ bool QWoQuickCommandBar::showEditDialog(QuickCommandItem *item, bool isNew)
 
     QLabel *lblDelayHint = new QLabel(tr("Syntax: \"@delay 2\" on its own line, or \"@delay(1.5) cmd\" at line start (supports decimals & ms).\nNote: Quick commands are stored in plain settings; avoid saving sensitive passwords."), cmdBox);
     lblDelayHint->setWordWrap(true);
-    lblDelayHint->setStyleSheet("color: #8e949e; font-size: 11px;");
+    lblDelayHint->setStyleSheet("color: #8e949e; font-size: 8.5pt;");
     cmdBoxLayout->addWidget(lblDelayHint);
 
     auto formatSec = [](double sec) -> QString {

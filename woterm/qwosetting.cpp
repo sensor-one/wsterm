@@ -1037,6 +1037,16 @@ void QWoSetting::setAppIconStyle(const QString &style)
     QWoSetting::setValue("ui/appIconStyle", style.trimmed().isEmpty() ? QStringLiteral("default") : style.trimmed());
 }
 
+int QWoSetting::uiFontSize()
+{
+    return qBound(8, QWoSetting::value("ui/fontSizePt", 9).toInt(), 14);
+}
+
+void QWoSetting::setUiFontSize(int pt)
+{
+    QWoSetting::setValue("ui/fontSizePt", qBound(8, pt, 14));
+}
+
 QString QWoSetting::appIconResourcePath(const QString &style)
 {
     const QString key = style.trimmed().isEmpty() ? appIconStyle() : style.trimmed();

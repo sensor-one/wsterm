@@ -67,13 +67,11 @@ QToolBar {
     border-top: 0;
     border-bottom: 1px solid rgb(0,17,38);
     spacing: 3px; /* spacing between items in the tool bar */
-    max-height: 26px;
-    min-height: 26px;
+    min-height: 36px;
 }
 
 QToolBar QPushButton {
-    max-height: 24px;
-    min-height: 24px;
+    min-height: 28px;
     padding-left: 4px;
     padding-right: 4px;
     padding-top: 0px;
@@ -81,18 +79,15 @@ QToolBar QPushButton {
 }
 
 QToolBar QPushButton#btnOpen{
-    max-height: 24px;
-    min-height: 24px;
+    min-height: 28px;
     padding-left: 4px;
     padding-right: 20px;
     padding-top: 0px;
     padding-bottom: 0px;
-    max-width: 50px;
 }
 
 QToolBar QPushButton#btnHistory{
-    max-height: 24px;
-    min-height: 24px;
+    min-height: 28px;
     padding-left: 0px;
     padding-right: 0px;
     padding-top: 0px;
@@ -102,21 +97,18 @@ QToolBar QPushButton#btnHistory{
 
 QToolBar QPushButton:hover {
     background-color: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 rgba(128,128,128,128), stop: 0.5 rgba(158,158,158,128), stop: 1 rgba(128,128,128,128));
-    max-height: 24px;
     border: 1px solid gray;
     border-radius: 3px;
 }
 
 QToolBar QToolButton {
-    max-height: 20px;
-    min-height: 20px;
+    min-height: 26px;
     background: transparent;
     border: 0px;
 }
 
 QToolBar QToolButton:hover {
     background-color: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 rgba(128,128,128,128), stop: 0.5 rgba(158,158,158,128), stop: 1 rgba(128,128,128,128));
-    max-height: 24px;
     border: 1px solid gray;
     border-radius: 3px;
 }
@@ -124,8 +116,7 @@ QToolBar QToolButton:hover {
 QToolBar QLineEdit {
     border: 1px solid gray;
     border-radius: 3px;
-    min-height: 22px;
-    max-height: 22px;
+    min-height: 26px;
 }
 
 QToolBar QLineEdit:hover {
@@ -161,8 +152,7 @@ QLineEdit {
     border: 1px solid rgb(100,100,100);
     border-radius: 3px;
     selection-background-color: rgba(0, 46, 128, 200);
-    min-height: 22px;
-    max-height: 22px;
+    min-height: 26px;
 }
 
 QLineEdit:hover {
@@ -174,8 +164,7 @@ QLineEdit[readOnly="false"]{
 }
 
 QPushButton {
-    max-height: 26px;
-    min-height: 26px;
+    min-height: 28px;
 }
 
 QPushButton:disabled {
@@ -184,8 +173,7 @@ QPushButton:disabled {
 }
 
 QComboBox {
-    max-height: 24px;
-    min-height: 24px;
+    min-height: 26px;
 }
 
 QComboBox QAbstractItemView {
@@ -217,8 +205,7 @@ QTabBar {
 
 QTabBar::tab {
     min-width:8px;
-    max-height: 30px;
-    min-height: 20px;
+    min-height: 28px;
     padding-left: 8px;
     padding-right: 4px;
     padding-top: 3px;
@@ -259,8 +246,7 @@ QTabBar::close-button:hover {
 
 QTabWidget > QTabBar::tab {
     min-width:8px;
-    max-height: 30px;
-    min-height: 20px;
+    min-height: 26px;
     padding-left: 6px;
     padding-right: 6px;
     padding-top: 3px;
@@ -378,8 +364,8 @@ QCheckBox {
 }
 
 QCheckBox::indicator {
-    width: 15px;
-    height: 15px;
+    width: 16px;
+    height: 16px;
     border-radius: 3px;
     border: 1px solid #4c7aa8;
     background-color: #001b3d;
@@ -409,7 +395,7 @@ QWoPasswordInput {
 
 QWoPasswordInput QLabel#title {
     color: #ffffff;
-    font-size: 13px;
+    font-size: 10pt;
     font-weight: bold;
 }
 
@@ -420,7 +406,6 @@ QWoPasswordInput QFrame#line {
 
 QWoPasswordInput QLabel#tip {
     color: #b8d2ec;
-    font-size: 12px;
 }
 
 QWoPasswordInput QLineEdit#password {
@@ -506,8 +491,7 @@ QKxBubbleSyncWidget {
 
 /* WindTerm-aligned Session Manager & Quick Connect styles */
 QToolBar QPushButton#btnQuickConnect {
-    max-height: 24px;
-    min-height: 24px;
+    min-height: 28px;
     padding-left: 4px;
     padding-right: 24px;
     padding-top: 0px;
@@ -657,8 +641,7 @@ QComboBox#quickCmdGroupCombo {
     border: 1px solid rgb(45,85,145);
     border-radius: 3px;
     padding: 0px 6px;
-    min-height: 22px;
-    max-height: 22px;
+    min-height: 24px;
     color: rgb(225,235,250);
 }
 
@@ -669,7 +652,6 @@ QToolButton#quickCmdBtn {
     padding: 0px 4px;
     min-width: 0px;
     color: rgb(235,242,255);
-    font-size: 12px;
 }
 
 QToolButton#quickCmdBtn:hover {
@@ -695,7 +677,7 @@ QToolButton#quickCmdOverflowBtn {
     border: 1px solid rgb(55,105,175);
     border-radius: 3px;
     color: rgb(235,242,255);
-    font-size: 13px;
+    font-size: 10pt;
     font-weight: bold;
     padding: 0px 2px 1px 2px;
 }
@@ -779,7 +761,6 @@ QToolButton#commandInputSegBtn {
     border: 1px solid rgb(55, 105, 175);
     padding: 0px 10px;
     color: rgb(225, 235, 250);
-    font-size: 12px;
 }
 
 QToolButton#commandInputSegBtn[segPos="left"] {
@@ -823,7 +804,6 @@ QSpinBox#commandInputSpin {
     border-radius: 4px;
     padding: 0px 5px;
     color: rgb(225, 235, 250);
-    font-size: 12px;
 }
 
 QToolButton#commandInputTimedBtn {
@@ -832,7 +812,6 @@ QToolButton#commandInputTimedBtn {
     border-radius: 4px;
     padding: 0px 9px;
     color: rgb(225, 235, 250);
-    font-size: 12px;
 }
 
 QToolButton#commandInputTimedBtn:checked {
@@ -848,7 +827,6 @@ QToolButton#commandInputActionBtn {
     border-radius: 4px;
     padding: 0px 8px;
     color: rgb(225, 235, 250);
-    font-size: 12px;
 }
 
 QToolButton#commandInputActionBtn:hover {
@@ -862,7 +840,6 @@ QPushButton#commandInputSendBtn {
     border-radius: 4px;
     padding: 0px 14px;
     color: #ffffff;
-    font-size: 12px;
     font-weight: 600;
 }
 
@@ -879,7 +856,6 @@ QWidget#commandInputStatusBanner {
 QLabel#commandInputStatusLabel {
     background: transparent;
     color: #f0c446;
-    font-size: 12px;
     font-weight: 600;
 }
 
@@ -889,7 +865,7 @@ QToolButton#commandInputStopBtn {
     border-radius: 3px;
     padding: 0px 8px;
     color: #ffffff;
-    font-size: 11px;
+    font-size: 8.5pt;
     font-weight: 600;
 }
 
@@ -948,5 +924,14 @@ QLabel#termAutoCompleteHint {
     color: #93c5fd;
     border-top: 1px solid rgb(35,72,126);
     padding: 0px 8px;
-    font-size: 11px;
+    font-size: 8.5pt;
+}
+
+/* ===== Split-Pane Active Focus Indicator ===== */
+QWoTermWidget[splitFocusState="active"] {
+    border: 2px solid #3b82f6;
+}
+
+QWoTermWidget[splitFocusState="inactive"] {
+    border: 2px solid #102a54;
 }

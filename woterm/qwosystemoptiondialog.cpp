@@ -211,6 +211,25 @@ QWoSystemOptionDialog::QWoSystemOptionDialog(QWidget *parent) :
         iconLay->addWidget(lblAppIconHint, 1);
         lay->addWidget(grpAppIcon);
 
+        QGroupBox *grpUiFont = new QGroupBox(tr("Interface Font Size"), tabGeneral);
+        QHBoxLayout *uiFontLay = new QHBoxLayout(grpUiFont);
+        uiFontLay->setSpacing(10);
+        m_cmbUiFontSize = new QComboBox(grpUiFont);
+        m_cmbUiFontSize->setMinimumWidth(200);
+        m_cmbUiFontSize->addItem(tr("9 pt (Default)"), 9);
+        m_cmbUiFontSize->addItem(tr("10 pt (Medium)"), 10);
+        m_cmbUiFontSize->addItem(tr("11 pt (Large)"), 11);
+        m_cmbUiFontSize->addItem(tr("12 pt (Extra Large)"), 12);
+        int curUiPt = QWoSetting::uiFontSize();
+        int uiPtIdx = m_cmbUiFontSize->findData(curUiPt);
+        m_cmbUiFontSize->setCurrentIndex(uiPtIdx >= 0 ? uiPtIdx : 0);
+        QLabel *lblUiFontHint = new QLabel(
+            tr("Adjusts menu bar, toolbar, tabs, sidebar, status bar, and dialogs immediately."), grpUiFont);
+        lblUiFontHint->setWordWrap(true);
+        uiFontLay->addWidget(m_cmbUiFontSize);
+        uiFontLay->addWidget(lblUiFontHint, 1);
+        lay->addWidget(grpUiFont);
+
         QGroupBox *grpQuickImport = new QGroupBox(tr("Import & Migration"), tabGeneral);
         QVBoxLayout *qiLay = new QVBoxLayout(grpQuickImport);
         qiLay->setSpacing(6);
@@ -779,6 +798,9 @@ void QWoSystemOptionDialog::onButtonSaveClicked()
     }
     if(m_cmbAppIcon) {
         QWoSetting::setAppIconStyle(m_cmbAppIcon->currentData().toString());
+    }
+    if(m_cmbUiFontSize) {
+        QWoSetting::setUiFontSize(m_cmbUiFontSize->currentData().toInt());
     }
     for(auto it = m_shortcutEdits.constBegin(); it != m_shortcutEdits.constEnd(); ++it) {
         if(it.value()) {

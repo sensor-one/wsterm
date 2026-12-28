@@ -206,6 +206,8 @@ public:
     static void setRestoreTabsOnStartup(bool on);
     static QString appIconStyle();
     static void setAppIconStyle(const QString& style);
+    static int uiFontSize();
+    static void setUiFontSize(int pt);
     static QString appIconResourcePath(const QString& style = QString());
     static QString appIconIcoResourcePath(const QString& style = QString());
     static QString ensureAppIconIcoFile(const QString& style = QString());

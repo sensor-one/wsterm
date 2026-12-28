@@ -44,6 +44,18 @@
 #include <QProcess>
 #include <QComboBox>
 #include <QStyledItemDelegate>
+#include <QFontDatabase>
+#include <QLocale>
+#include <QLayout>
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
+#endif
 
 QWoApplication::QWoApplication(int &argc, char **argv)
     : QApplication(argc, argv)
@@ -64,6 +76,142 @@ QWoApplication::QWoApplication(int &argc, char **argv)
 QWoApplication *QWoApplication::instance()
 {
     return qobject_cast<QWoApplication*>(QCoreApplication::instance());
+}
+
+void QWoApplication::applyDefaultUiFont(bool refreshWidgets)
+{
+    const int pt = QWoSetting::uiFontSize();
+#ifdef Q_OS_WIN
+    const QStringList families = QFontDatabase().families();
+    const bool preferZh = QWoSetting::isChineseLanguageFile()
+        || QLocale::system().language() == QLocale::Chinese;
+    QString primary;
+    if(preferZh) {
+        if(families.contains(QStringLiteral("Microsoft YaHei UI"))) {
+            primary = QStringLiteral("Microsoft YaHei UI");
+        } else if(families.contains(QStringLiteral("Microsoft YaHei"))) {
+            primary = QStringLiteral("Microsoft YaHei");
+        } else if(families.contains(QStringLiteral("Segoe UI"))) {
+            primary = QStringLiteral("Segoe UI");
+        }
+    } else {
+        if(families.contains(QStringLiteral("Segoe UI"))) {
+            primary = QStringLiteral("Segoe UI");
+        } else if(families.contains(QStringLiteral("Microsoft YaHei UI"))) {
+            primary = QStringLiteral("Microsoft YaHei UI");
+        } else if(families.contains(QStringLiteral("Microsoft YaHei"))) {
+            primary = QStringLiteral("Microsoft YaHei");
+        }
+    }
+    if(!primary.isEmpty()) {
+        if(primary == QLatin1String("Segoe UI")) {
+            QStringList fallbacks;
+            if(families.contains(QStringLiteral("Microsoft YaHei UI"))) {
+                fallbacks << QStringLiteral("Microsoft YaHei UI");
+            }
+            if(families.contains(QStringLiteral("Microsoft YaHei"))) {
+                fallbacks << QStringLiteral("Microsoft YaHei");
+            }
+            if(!fallbacks.isEmpty()) {
+                QFont::insertSubstitutions(primary, fallbacks);
+            }
+        }
+        QFont uiFont(primary, pt);
+        uiFont.setStyleStrategy(QFont::PreferAntialias);
+        QApplication::setFont(uiFont);
+        QApplication::setFont(uiFont, "QMenuBar");
+        QApplication::setFont(uiFont, "QMenu");
+        QApplication::setFont(uiFont, "QStatusBar");
+        QApplication::setFont(uiFont, "QToolBar");
+        QApplication::setFont(uiFont, "QToolButton");
+        QApplication::setFont(uiFont, "QPushButton");
+        QApplication::setFont(uiFont, "QTabBar");
+    }
+#else
+    QFont uiFont = QApplication::font();
+    uiFont.setPointSize(pt);
+    QApplication::setFont(uiFont);
+#endif
+    if(refreshWidgets && qApp != nullptr) {
+        const QString curQss = qApp->styleSheet();
+        if(!curQss.isEmpty()) {
+            qApp->setStyleSheet(curQss);
+        }
+        const QWidgetList tops = QApplication::topLevelWidgets();
+        for(QWidget *tw : tops) {
+            if(tw == nullptr) {
+                continue;
+            }
+            if(QStyle *st = tw->style()) {
+                st->unpolish(tw);
+                st->polish(tw);
+            }
+            const QList<QLayout*> layouts = tw->findChildren<QLayout*>();
+            for(QLayout *lay : layouts) {
+                if(lay != nullptr) {
+                    lay->invalidate();
+                }
+            }
+            tw->updateGeometry();
+            tw->update();
+        }
+    }
+}
+
+void QWoApplication::applyWindowsDarkTitleBar(QWidget *w, bool force)
+{
+#ifdef Q_OS_WIN
+    if(w == nullptr || !w->isWindow() || !w->testAttribute(Qt::WA_WState_Created)) {
+        return;
+    }
+    const Qt::WindowFlags flags = w->windowFlags();
+    const Qt::WindowType winType = static_cast<Qt::WindowType>(flags & Qt::WindowType_Mask);
+    if(winType == Qt::Popup || winType == Qt::ToolTip || winType == Qt::SplashScreen
+       || (flags & Qt::FramelessWindowHint)) {
+        return;
+    }
+    const int wantDark = QWoTheme::instance()->isDarkSkin() ? 1 : 0;
+    const QVariant prev = w->property("_woDwmDarkMode");
+    if(!force && prev.isValid() && prev.toInt() == wantDark) {
+        return;
+    }
+    HWND hwnd = reinterpret_cast<HWND>(w->winId());
+    if(hwnd == nullptr) {
+        return;
+    }
+    typedef HRESULT (WINAPI *DwmSetWindowAttributeFn)(HWND, DWORD, LPCVOID, DWORD);
+    static DwmSetWindowAttributeFn s_setAttr = nullptr;
+    static bool s_resolved = false;
+    if(!s_resolved) {
+        s_resolved = true;
+        QLibrary dwm(QStringLiteral("dwmapi"));
+        s_setAttr = reinterpret_cast<DwmSetWindowAttributeFn>(dwm.resolve("DwmSetWindowAttribute"));
+    }
+    if(s_setAttr != nullptr) {
+        BOOL useDark = (wantDark != 0) ? TRUE : FALSE;
+        const DWORD kDwmwaUseImmersiveDarkMode = 20;
+        const DWORD kDwmwaUseImmersiveDarkModeBefore20H1 = 19;
+        if(FAILED(s_setAttr(hwnd, kDwmwaUseImmersiveDarkMode, &useDark, sizeof(useDark)))) {
+            s_setAttr(hwnd, kDwmwaUseImmersiveDarkModeBefore20H1, &useDark, sizeof(useDark));
+        }
+        ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                       SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+    w->setProperty("_woDwmDarkMode", wantDark);
+#else
+    Q_UNUSED(w);
+    Q_UNUSED(force);
+#endif
+}
+
+void QWoApplication::refreshAllTopLevelTitleBars()
+{
+#ifdef Q_OS_WIN
+    const QWidgetList tops = QApplication::topLevelWidgets();
+    for(QWidget *tw : tops) {
+        applyWindowsDarkTitleBar(tw, true);
+    }
+#endif
 }
 
 void QWoApplication::setWindowOpacity(QWidget *w)
@@ -87,7 +235,26 @@ bool QWoApplication::notify(QObject *receiver, QEvent *ev)
             }
         }
     }
-    return QApplication::notify(receiver, ev);
+#ifdef Q_OS_WIN
+    if(ev && (ev->type() == QEvent::Show || ev->type() == QEvent::WinIdChange)) {
+        if(QWidget *w = qobject_cast<QWidget*>(receiver)) {
+            if(w->isWindow()) {
+                applyWindowsDarkTitleBar(w);
+            }
+        }
+    }
+#endif
+    const bool handled = QApplication::notify(receiver, ev);
+#ifdef Q_OS_WIN
+    if(ev && ev->type() == QEvent::Show) {
+        if(QWidget *w = qobject_cast<QWidget*>(receiver)) {
+            if(w->isWindow()) {
+                applyWindowsDarkTitleBar(w);
+            }
+        }
+    }
+#endif
+    return handled;
 }
 
 QWoMainApplication::QWoMainApplication(int &argc, char **argv)

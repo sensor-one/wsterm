@@ -32,6 +32,7 @@
 #include <QTabBar>
 #include <QVBoxLayout>
 #include <QSplitter>
+#include <QStyle>
 
 
 QWoTermWidgetImpl::QWoTermWidgetImpl(const QString& target, int gid, QTabBar *tab, QWidget *parent)
@@ -197,6 +198,7 @@ void QWoTermWidgetImpl::adoptPanesFrom(QWoTermWidgetImpl *source)
         }
     }
     setLastFocusWidget(m_terms.value(0));
+    updateSplitPaneFocusVisuals();
     m_termRoot->show();
     if(m_terms.size() > 1 && source->m_input) {
         openInput();
@@ -217,6 +219,7 @@ void QWoTermWidgetImpl::setForCreated(QWoTermWidget *term)
     term->setUpdatesEnabled(true);
     addToList(term);
     setLastFocusWidget(term);
+    updateSplitPaneFocusVisuals();
     if(QKxTermItem *ti = term->termItem()) {
         ti->updateTermSize();
     }
@@ -246,6 +249,32 @@ void QWoTermWidgetImpl::closeInput()
 {
     if(m_input) {
         m_input->deleteLater();
+    }
+}
+
+void QWoTermWidgetImpl::updateSplitPaneFocusVisuals()
+{
+    const bool multiPane = (m_terms.size() > 1);
+    QWidget *focused = lastFocusWidget();
+    if(multiPane && focused == nullptr && !m_terms.isEmpty()) {
+        focused = m_terms.first().data();
+    }
+    for(int i = 0; i < m_terms.size(); ++i) {
+        QWoTermWidget *pane = m_terms.at(i).data();
+        if(pane == nullptr) {
+            continue;
+        }
+        const QString wantState = multiPane
+            ? ((pane == focused) ? QStringLiteral("active") : QStringLiteral("inactive"))
+            : QString();
+        if(pane->property("splitFocusState").toString() != wantState) {
+            pane->setProperty("splitFocusState", wantState);
+            if(QStyle *st = pane->style()) {
+                st->unpolish(pane);
+                st->polish(pane);
+            }
+            pane->update();
+        }
     }
 }
 
@@ -551,6 +580,7 @@ void QWoTermWidgetImpl::addToList(QWoTermWidget *w)
     m_terms.append(w);
     onTermAttached(w);
     resetTabText();
+    updateSplitPaneFocusVisuals();
     if(QWoMainWindow *mw = QWoMainWindow::instance()) {
         mw->refreshTabVisualState(this);
         mw->updateStatusBarInfo();
@@ -561,6 +591,7 @@ void QWoTermWidgetImpl::removeFromList(QWoTermWidget *w)
 {
     m_terms.removeOne(w);
     resetTabText();
+    updateSplitPaneFocusVisuals();
 
     if(m_terms.length() <= 1 && m_input) {
         m_input->deleteLater();
@@ -576,11 +607,49 @@ void QWoTermWidgetImpl::resetTabText()
     if(m_terms.isEmpty()) {
         return;
     }
-    QString title = m_terms.at(0)->target();
+    const QString primaryTarget = m_terms.at(0)->target();
+    QString title = primaryTarget;
     if(m_terms.length() > 1) {
         title.append("*");
     }
     setTabText(title);
+
+    QString tip = primaryTarget;
+    const HostInfo hi = QWoSshConf::instance()->find(primaryTarget);
+    if(hi.isValid() && !hi.host.isEmpty()) {
+        QString proto;
+        switch(hi.type) {
+        case SshWithSftp: proto = QStringLiteral("SSH"); break;
+        case SftpOnly:    proto = QStringLiteral("SFTP"); break;
+        case Telnet:      proto = QStringLiteral("Telnet"); break;
+        case RLogin:      proto = QStringLiteral("RLogin"); break;
+        case Mstsc:       proto = QStringLiteral("RDP"); break;
+        case Vnc:         proto = QStringLiteral("VNC"); break;
+        case SerialPort:  proto = QStringLiteral("Serial"); break;
+        case WebBrowser:  proto = QStringLiteral("Web"); break;
+        default: break;
+        }
+        QString endpoint = hi.host;
+        if(!hi.user.isEmpty()) {
+            endpoint = hi.user + QLatin1Char('@') + endpoint;
+        }
+        if(hi.port > 0) {
+            endpoint += QLatin1Char(':') + QString::number(hi.port);
+        }
+        tip = proto.isEmpty() ? primaryTarget : QStringLiteral("%1 (%2)").arg(primaryTarget, proto);
+        tip += QLatin1Char('\n') + endpoint;
+    }
+    if(m_terms.length() > 1) {
+        tip += QLatin1Char('\n') + tr("Split panes: %1").arg(m_terms.length());
+    }
+    if(m_tab) {
+        for(int i = 0; i < m_tab->count(); ++i) {
+            QVariant data = m_tab->tabData(i);
+            if(data.value<QWoTermWidgetImpl*>() == this) {
+                m_tab->setTabToolTip(i, tip);
+            }
+        }
+    }
 }
 
 void QWoTermWidgetImpl::setTabText(const QString &title)

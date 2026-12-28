@@ -102,9 +102,9 @@ void QWoSessionList::buildUi()
             QToolButton *btn = new QToolButton(this);
             btn->setObjectName("sessionToolBtn");
             btn->setIcon(QIcon(iconPath));
-            btn->setIconSize(QSize(15, 15));
+            btn->setIconSize(QSize(16, 16));
             btn->setToolTip(tip);
-            btn->setFixedSize(24, 24);
+            btn->setFixedSize(28, 28);
             return btn;
         };
 
@@ -328,7 +328,7 @@ void QWoSessionList::buildUi()
         btnLocal->setText(tr("Local"));
         btnLocal->setToolTip(tr("Open local shell (Alt+L) — click arrow for PowerShell / CMD / WSL"));
         btnLocal->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        btnLocal->setMinimumHeight(24);
+        btnLocal->setMinimumHeight(28);
         btnLocal->setPopupMode(QToolButton::MenuButtonPopup);
         QMenu *localMenu = new QMenu(btnLocal);
         QObject::connect(localMenu, &QMenu::aboutToShow, this, [=]() {
@@ -369,7 +369,7 @@ void QWoSessionList::buildUi()
         btnSerial->setText(tr("Serial"));
         btnSerial->setToolTip(tr("Open serialport session"));
         btnSerial->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        btnSerial->setMinimumHeight(24);
+        btnSerial->setMinimumHeight(28);
 
         footRow->addWidget(btnLocal);
         footRow->addWidget(btnSerial);

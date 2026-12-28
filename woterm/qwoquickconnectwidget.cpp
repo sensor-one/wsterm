@@ -89,7 +89,7 @@ void QWoQuickConnectWidget::buildUi()
         btnParse->setObjectName("sessionToolBtn");
         btnParse->setIcon(QIcon("../private/skins/black/enter.png"));
         btnParse->setToolTip(tr("Parse URI and fill fields"));
-        btnParse->setFixedSize(26, 24);
+        btnParse->setFixedSize(28, 26);
         uriRow->addWidget(m_editQuickUri, 1);
         uriRow->addWidget(btnParse);
         outerLayout->addLayout(uriRow);
@@ -109,7 +109,7 @@ void QWoQuickConnectWidget::buildUi()
         m_btnClearHistory->setObjectName("sessionToolBtn");
         m_btnClearHistory->setIcon(QIcon("../private/skins/black/removeall.png"));
         m_btnClearHistory->setToolTip(tr("Clear quick connect history"));
-        m_btnClearHistory->setFixedSize(26, 24);
+        m_btnClearHistory->setFixedSize(28, 26);
         histRow->addWidget(lblHist);
         histRow->addWidget(m_comboHistory, 1);
         histRow->addWidget(m_btnClearHistory);
@@ -157,10 +157,10 @@ void QWoQuickConnectWidget::buildUi()
             btn->setCheckable(true);
             btn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
             btn->setIcon(QIcon(defs[i].icon));
-            btn->setIconSize(QSize(15, 15));
+            btn->setIconSize(QSize(16, 16));
             btn->setText(defs[i].name);
             btn->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-            btn->setMinimumHeight(26);
+            btn->setMinimumHeight(28);
             m_protoGroup->addButton(btn, defs[i].openType);
             m_protoButtons.insert(defs[i].openType, btn);
             protoGrid->addWidget(btn, i / cols, i % cols);
@@ -249,7 +249,7 @@ void QWoQuickConnectWidget::buildUi()
         m_btnEye->setObjectName("sessionToolBtn");
         m_btnEye->setIcon(QIcon("../private/skins/black/eye.png"));
         m_btnEye->setToolTip(tr("Show / Hide password"));
-        m_btnEye->setFixedSize(26, 24);
+        m_btnEye->setFixedSize(28, 26);
         pwdRow->addWidget(lblPwd);
         pwdRow->addWidget(m_editPassword, 1);
         pwdRow->addWidget(QWoCredentialVault::createPasswordPickerButton(m_editPassword, m_rowPassword, false));
@@ -274,7 +274,7 @@ void QWoQuickConnectWidget::buildUi()
         m_btnIdentityBrowse->setObjectName("sessionToolBtn");
         m_btnIdentityBrowse->setIcon(QIcon("../private/skins/black/keyset.png"));
         m_btnIdentityBrowse->setToolTip(tr("Browse SSH identity keys"));
-        m_btnIdentityBrowse->setFixedSize(26, 24);
+        m_btnIdentityBrowse->setFixedSize(28, 26);
         idRow->addWidget(lblId);
         idRow->addWidget(m_editIdentity, 1);
         idRow->addWidget(m_btnIdentityBrowse);
@@ -295,7 +295,7 @@ void QWoQuickConnectWidget::buildUi()
         m_btnProxyBrowse->setObjectName("sessionToolBtn");
         m_btnProxyBrowse->setIcon(QIcon("../private/skins/black/proxy.png"));
         m_btnProxyBrowse->setToolTip(tr("Choose jump host from saved sessions"));
-        m_btnProxyBrowse->setFixedSize(26, 24);
+        m_btnProxyBrowse->setFixedSize(28, 26);
         proxyRow->addWidget(lblProxy);
         proxyRow->addWidget(m_editProxyJump, 1);
         proxyRow->addWidget(m_btnProxyBrowse);
@@ -326,7 +326,7 @@ void QWoQuickConnectWidget::buildUi()
         btnRefPort->setObjectName("sessionToolBtn");
         btnRefPort->setIcon(QIcon("../private/skins/black/reload.png"));
         btnRefPort->setToolTip(tr("Refresh serial ports"));
-        btnRefPort->setFixedSize(26, 24);
+        btnRefPort->setFixedSize(28, 26);
         portRow->addWidget(m_comboSerialPort, 1);
         portRow->addWidget(btnRefPort);
         serialForm->addRow(tr("Port:"), portRow);
@@ -380,7 +380,7 @@ void QWoQuickConnectWidget::buildUi()
         btnRefreshSh->setObjectName("sessionToolBtn");
         btnRefreshSh->setIcon(QIcon("../private/skins/black/reload.png"));
         btnRefreshSh->setToolTip(tr("Refresh local shells and WSL distributions"));
-        btnRefreshSh->setFixedSize(26, 24);
+        btnRefreshSh->setFixedSize(28, 26);
         shRow->addWidget(m_comboLocalShell, 1);
         shRow->addWidget(btnRefreshSh);
         localForm->addRow(tr("Shell / WSL:"), shRow);
@@ -474,7 +474,7 @@ void QWoQuickConnectWidget::buildUi()
         m_btnAddGroup->setObjectName("sessionToolBtn");
         m_btnAddGroup->setIcon(QIcon("../private/skins/black/add.png"));
         m_btnAddGroup->setToolTip(tr("New group"));
-        m_btnAddGroup->setFixedSize(26, 24);
+        m_btnAddGroup->setFixedSize(28, 26);
         grpRow->addWidget(lblGrp);
         grpRow->addWidget(m_comboGroup, 1);
         grpRow->addWidget(m_btnAddGroup);

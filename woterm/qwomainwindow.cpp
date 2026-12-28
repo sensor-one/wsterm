@@ -218,7 +218,11 @@ public:
         , m_lastDpiY(-1)
         , m_lastDpr(0.0)
         , m_dpiRefreshPending(false)
+        , m_hoverTabIndex(-1)
     {
+        QObject::connect(this, &QTabBar::currentChanged, this, [this](int) {
+            updateCloseButtons();
+        });
     }
 
     void scheduleLayoutRefresh()
@@ -265,6 +269,65 @@ private:
     }
 
 protected:
+    bool eventFilter(QObject *obj, QEvent *ev) override
+    {
+        if(ev != nullptr) {
+            const QEvent::Type t = ev->type();
+            if(t == QEvent::Paint || t == QEvent::Enter) {
+                const int n = count();
+                for(int i = 0; i < n; ++i) {
+                    if(tabButton(i, QTabBar::RightSide) == obj || tabButton(i, QTabBar::LeftSide) == obj) {
+                        if(t == QEvent::Enter) {
+                            if(m_hoverTabIndex != i) {
+                                m_hoverTabIndex = i;
+                                updateCloseButtons();
+                            }
+                        } else if(i != currentIndex() && i != m_hoverTabIndex) {
+                            return true;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        return QTabBar::eventFilter(obj, ev);
+    }
+
+    void tabInserted(int index) override
+    {
+        QTabBar::tabInserted(index);
+        installCloseButtonFilters();
+        updateCloseButtons();
+    }
+
+    void tabRemoved(int index) override
+    {
+        QTabBar::tabRemoved(index);
+        if(m_hoverTabIndex >= count()) {
+            m_hoverTabIndex = -1;
+        }
+        updateCloseButtons();
+    }
+
+    void mouseMoveEvent(QMouseEvent *ev) override
+    {
+        const int idx = ev ? tabAt(ev->pos()) : -1;
+        if(idx != m_hoverTabIndex) {
+            m_hoverTabIndex = idx;
+            updateCloseButtons();
+        }
+        QTabBar::mouseMoveEvent(ev);
+    }
+
+    void leaveEvent(QEvent *ev) override
+    {
+        if(m_hoverTabIndex != -1) {
+            m_hoverTabIndex = -1;
+            updateCloseButtons();
+        }
+        QTabBar::leaveEvent(ev);
+    }
+
     bool event(QEvent *ev) override
     {
         if(ev != nullptr && ev->type() == QEvent::ScreenChangeInternal) {
@@ -434,10 +497,42 @@ protected:
     }
 
 private:
+    void installCloseButtonFilters()
+    {
+        const int n = count();
+        for(int i = 0; i < n; ++i) {
+            QWidget *rb = tabButton(i, QTabBar::RightSide);
+            if(rb != nullptr && !rb->property("_woHoverCloseFilter").toBool()) {
+                rb->setProperty("_woHoverCloseFilter", true);
+                rb->installEventFilter(this);
+            }
+            QWidget *lb = tabButton(i, QTabBar::LeftSide);
+            if(lb != nullptr && !lb->property("_woHoverCloseFilter").toBool()) {
+                lb->setProperty("_woHoverCloseFilter", true);
+                lb->installEventFilter(this);
+            }
+        }
+    }
+
+    void updateCloseButtons()
+    {
+        installCloseButtonFilters();
+        const int n = count();
+        for(int i = 0; i < n; ++i) {
+            if(QWidget *rb = tabButton(i, QTabBar::RightSide)) {
+                rb->update();
+            }
+            if(QWidget *lb = tabButton(i, QTabBar::LeftSide)) {
+                lb->update();
+            }
+        }
+    }
+
     int m_lastDpiX;
     int m_lastDpiY;
     qreal m_lastDpr;
     bool m_dpiRefreshPending;
+    int m_hoverTabIndex;
 };
 
 struct StatusQuickButtonDef {
@@ -510,6 +605,9 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     , m_tabActivityHighlightEnabled(true)
     , m_lastTrayNotifyMs(0)
     , m_quickSeqToken(0)
+    , m_lastDisplayDpiX(-1)
+    , m_lastDisplayDpiY(-1)
+    , m_lastDisplayDpr(0.0)
 #ifdef Q_OS_WIN
     , m_winBgBrush(nullptr)
     , m_lastDwmDarkMode(-1)
@@ -579,7 +677,7 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
 
     QWidget *tabBarStrip = new QWidget(central);
     tabBarStrip->setObjectName("tabBarStrip");
-    tabBarStrip->setFixedHeight(34);
+    tabBarStrip->setFixedHeight(36);
     QHBoxLayout *tabBarLayout = new QHBoxLayout(tabBarStrip);
     tabBarLayout->setContentsMargins(6, 2, 6, 0);
     tabBarLayout->setSpacing(4);
@@ -631,10 +729,10 @@ QWoMainWindow::QWoMainWindow(QWidget *parent)
     m_btnNewTab->setFocusPolicy(Qt::NoFocus);
     m_btnNewTab->setObjectName("btnNewTab");
     m_btnNewTab->setIcon(QIcon("../private/skins/black/add2.png"));
-    m_btnNewTab->setIconSize(QSize(13, 13));
+    m_btnNewTab->setIconSize(QSize(14, 14));
     m_btnNewTab->setToolTip(tr("Session Manager Tab / Quick Connect (Alt+S / Alt+Q)"));
     m_btnNewTab->setPopupMode(QToolButton::MenuButtonPopup);
-    m_btnNewTab->setFixedHeight(25);
+    m_btnNewTab->setFixedHeight(28);
     m_newTabMenu = new QMenu(m_btnNewTab);
     QObject::connect(m_newTabMenu, SIGNAL(aboutToShow()), this, SLOT(onNewTabMenuAboutToShow()));
     m_btnNewTab->setMenu(m_newTabMenu);
@@ -864,6 +962,7 @@ void QWoMainWindow::applyThemeWindowSurface()
                 m_lastDwmDarkMode = wantDark;
             }
         }
+        QWoApplication::refreshAllTopLevelTitleBars();
     }
 #endif
 }
@@ -871,6 +970,11 @@ void QWoMainWindow::applyThemeWindowSurface()
 void QWoMainWindow::showEvent(QShowEvent *event)
 {
     QMainWindow::showEvent(event);
+    if(m_lastDisplayDpiX <= 0) {
+        m_lastDisplayDpiX = logicalDpiX();
+        m_lastDisplayDpiY = logicalDpiY();
+        m_lastDisplayDpr = devicePixelRatioF();
+    }
     applyThemeWindowSurface();
     applyWindowsAppIcon();
     bindScreenChangeSignals();
@@ -920,6 +1024,59 @@ void QWoMainWindow::scheduleDisplayRefresh(int delayMs)
 
 void QWoMainWindow::onDisplayMetricsChanged()
 {
+    const int curDpiX = logicalDpiX();
+    const int curDpiY = logicalDpiY();
+    const qreal curDpr = devicePixelRatioF();
+    const bool dpiChanged = (m_lastDisplayDpiX > 0)
+        && (curDpiX != m_lastDisplayDpiX
+            || curDpiY != m_lastDisplayDpiY
+            || !qFuzzyCompare(curDpr, m_lastDisplayDpr));
+    m_lastDisplayDpiX = curDpiX;
+    m_lastDisplayDpiY = curDpiY;
+    m_lastDisplayDpr = curDpr;
+
+    if(dpiChanged) {
+        // Flush Qt 5 QStyleSheetStyle cached font & geometry metrics across all widgets
+        // (menu bar, toolbar, buttons, status bar, sidebars, and open dialogs).
+        const QString curQss = qApp->styleSheet();
+        if(!curQss.isEmpty()) {
+            qApp->setStyleSheet(curQss);
+        }
+        const QWidgetList topWidgets = QApplication::topLevelWidgets();
+        for(QWidget *tw : topWidgets) {
+            if(tw == nullptr) {
+                continue;
+            }
+            if(QStyle *st = tw->style()) {
+                st->unpolish(tw);
+                st->polish(tw);
+            }
+            const QList<QLayout*> layouts = tw->findChildren<QLayout*>();
+            for(QLayout *lay : layouts) {
+                if(lay != nullptr) {
+                    lay->invalidate();
+                }
+            }
+            tw->updateGeometry();
+            tw->update();
+        }
+        if(ui->menuBar != nullptr) {
+            ui->menuBar->adjustSize();
+        }
+        if(ui->mainToolBar != nullptr) {
+            ui->mainToolBar->updateGeometry();
+        }
+        if(ui->statusBar != nullptr) {
+            ui->statusBar->updateGeometry();
+        }
+        if(m_btnUpdateBadge != nullptr && m_btnUpdateBadge->isVisible()) {
+            refreshUpdateBadgeUi();
+        }
+#ifdef Q_OS_WIN
+        applyWindowsAppIcon(true);
+#endif
+    }
+
     if(auto *mainTab = dynamic_cast<QWoMainTabBar*>(m_tab.data())) {
         mainTab->scheduleLayoutRefresh();
     }
@@ -2804,10 +2961,17 @@ void QWoMainWindow::onActionSystemOptionsTriggered()
 {
     QWoSystemOptionDialog dlg(this);
     if(dlg.exec() == QDialog::Accepted) {
-        // Apply mouse, copy/paste, output highlighting, quick command bar, and custom shortcut changes immediately
+        // Apply mouse, copy/paste, output highlighting, UI font size, quick command bar, and custom shortcut changes immediately
+        QWoApplication::applyDefaultUiFont(true);
         applyGlobalInputPreferences();
         applyCustomShortcuts();
         reloadQuickCommandBar(false);
+        if(auto *mainTab = dynamic_cast<QWoMainTabBar*>(m_tab.data())) {
+            mainTab->scheduleLayoutRefresh();
+        }
+        if(m_quickCmdBar != nullptr) {
+            m_quickCmdBar->refreshDisplayMetrics();
+        }
 
         QString lang = dlg.language();
         QString skin = dlg.skin();
@@ -3677,9 +3841,9 @@ void QWoMainWindow::refreshUpdateBadgeUi()
             "  color: #b45309;"
             "  border: 1px solid rgba(217, 119, 6, 115);"
             "  border-radius: 9px;"
-            "  padding: 1px 10px;"
+            "  padding: 2px 10px;"
             "  margin: 2px 6px 2px 4px;"
-            "  font-size: 11px;"
+            "  font-size: 8.5pt;"
             "  font-weight: 600;"
             "}"
             "QPushButton#updateBadgeBtn:hover {"
@@ -3691,9 +3855,9 @@ void QWoMainWindow::refreshUpdateBadgeUi()
             "  color: #fbbf24;"
             "  border: 1px solid rgba(245, 158, 11, 120);"
             "  border-radius: 9px;"
-            "  padding: 1px 10px;"
+            "  padding: 2px 10px;"
             "  margin: 2px 6px 2px 4px;"
-            "  font-size: 11px;"
+            "  font-size: 8.5pt;"
             "  font-weight: 600;"
             "}"
             "QPushButton#updateBadgeBtn:hover {"
@@ -3922,7 +4086,7 @@ void QWoMainWindow::initToolBar()
     QToolBar *tool = ui->mainToolBar;
     tool->setWindowTitle(tr("Toolbar"));
     tool->setMovable(false);
-    tool->setIconSize(QSize(15, 15));
+    tool->setIconSize(QSize(16, 16));
     if(QAction *actToggle = tool->toggleViewAction()) {
         QObject::connect(actToggle, &QAction::triggered, this, [this](bool checked) {
             QWoSetting::setValue("toolbar/visible", checked);
@@ -4791,7 +4955,7 @@ void QWoMainWindow::initStatusBar()
     }
     bar->setObjectName("windStatusBar");
     bar->setSizeGripEnabled(true);
-    bar->setFixedHeight(25);
+    bar->setFixedHeight(28);
     bar->setContextMenuPolicy(Qt::CustomContextMenu);
     QObject::connect(bar, &QWidget::customContextMenuRequested, this, [=](const QPoint& pos) {
         QMenu menu(this);
@@ -4805,12 +4969,12 @@ void QWoMainWindow::initStatusBar()
         b->setToolButtonStyle(text.isEmpty() ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
         if(!iconPath.isEmpty()) {
             b->setIcon(QIcon(iconPath));
-            b->setIconSize(QSize(13, 13));
+            b->setIconSize(QSize(14, 14));
         }
         b->setText(text);
         b->setToolTip(tip);
         b->setCheckable(checkable);
-        b->setFixedHeight(20);
+        b->setFixedHeight(24);
         return b;
     };
 

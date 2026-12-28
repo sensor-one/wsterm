@@ -39,8 +39,8 @@ QWoSftpSidePanel::QWoSftpSidePanel(QWidget *parent)
     m_btnPopout = new QToolButton(this);
     m_btnPopout->setObjectName("sessionToolBtn");
     m_btnPopout->setIcon(QIcon("../private/skins/black/sftp.png"));
-    m_btnPopout->setIconSize(QSize(14, 14));
-    m_btnPopout->setFixedSize(22, 22);
+    m_btnPopout->setIconSize(QSize(15, 15));
+    m_btnPopout->setFixedSize(26, 26);
     m_btnPopout->setToolTip(tr("Open in standalone SFTP tab"));
     m_btnPopout->setEnabled(false);
 
