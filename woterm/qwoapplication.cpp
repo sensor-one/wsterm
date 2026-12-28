@@ -165,7 +165,7 @@ void QWoApplication::applyWindowsDarkTitleBar(QWidget *w, bool force)
         return;
     }
     const Qt::WindowFlags flags = w->windowFlags();
-    const Qt::WindowType winType = static_cast<Qt::WindowType>(flags & Qt::WindowType_Mask);
+    const Qt::WindowType winType = w->windowType();
     if(winType == Qt::Popup || winType == Qt::ToolTip || winType == Qt::SplashScreen
        || (flags & Qt::FramelessWindowHint)) {
         return;
