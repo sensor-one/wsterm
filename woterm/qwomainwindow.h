@@ -374,7 +374,7 @@ private:
     QMap<QString, QList<QPointer<QToolButton>>> m_statusQuickButtons;
     QPointer<QLabel> m_lblStatusTab;
     QPointer<QLabel> m_lblStatusCount;
-    QPointer<QPushButton> m_btnUpdateBadge;
+    QPointer<QToolButton> m_btnUpdateBadge;
     QPointer<QWoUpdateChecker> m_updateChecker;
     QWoUpdatePolicy::UpdateManifest m_pendingUpdateManifest;
     bool m_updateCheckIsManual = false;

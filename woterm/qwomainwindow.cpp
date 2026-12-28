@@ -2972,6 +2972,10 @@ void QWoMainWindow::onActionSystemOptionsTriggered()
         if(m_quickCmdBar != nullptr) {
             m_quickCmdBar->refreshDisplayMetrics();
         }
+        if(ui->menuBar != nullptr) {
+            ui->menuBar->updateGeometry();
+            ui->menuBar->adjustSize();
+        }
 
         QString lang = dlg.language();
         QString skin = dlg.skin();
@@ -3807,16 +3811,16 @@ void QWoMainWindow::initUpdateBadge()
     }
     m_icoUpdateDot = QIcon(pm);
 
-    QPushButton *btn = new QPushButton(ui->menuBar);
+    QToolButton *btn = new QToolButton(ui->menuBar);
     btn->setObjectName(QStringLiteral("updateBadgeBtn"));
     btn->setFocusPolicy(Qt::NoFocus);
     btn->setCursor(Qt::PointingHandCursor);
+    btn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    btn->setAutoRaise(true);
     btn->setIcon(m_icoUpdateDot);
     btn->setIconSize(QSize(10, 10));
-    btn->setFlat(true);
     btn->hide();
     QObject::connect(btn, SIGNAL(clicked()), this, SLOT(onUpdateBadgeClicked()));
-    ui->menuBar->setCornerWidget(btn, Qt::TopRightCorner);
     m_btnUpdateBadge = btn;
     refreshUpdateBadgeUi();
 }
@@ -3829,38 +3833,47 @@ void QWoMainWindow::refreshUpdateBadgeUi()
     const bool showBadge = m_pendingUpdateManifest.isValid()
         && !QWoSetting::isVersionSkipped(m_pendingUpdateManifest.version);
     if(!showBadge) {
+        if(ui->menuBar && ui->menuBar->cornerWidget(Qt::TopRightCorner) == m_btnUpdateBadge) {
+            ui->menuBar->setCornerWidget(nullptr, Qt::TopRightCorner);
+        }
         m_btnUpdateBadge->hide();
+        if(ui->menuBar) {
+            ui->menuBar->updateGeometry();
+            ui->menuBar->adjustSize();
+        }
         return;
     }
 
     const bool isLightSkin = (QWoTheme::instance()->skinUniqueName() == QLatin1String("light"));
     const QString style = isLightSkin
         ? QStringLiteral(
-            "QPushButton#updateBadgeBtn {"
+            "QToolButton#updateBadgeBtn {"
             "  background-color: rgba(217, 119, 6, 30);"
             "  color: #b45309;"
             "  border: 1px solid rgba(217, 119, 6, 115);"
             "  border-radius: 9px;"
-            "  padding: 2px 10px;"
-            "  margin: 2px 6px 2px 4px;"
+            "  padding: 1px 8px;"
+            "  margin: 1px 6px 1px 4px;"
+            "  min-height: 0px;"
             "  font-size: 8.5pt;"
             "  font-weight: 600;"
             "}"
-            "QPushButton#updateBadgeBtn:hover {"
+            "QToolButton#updateBadgeBtn:hover {"
             "  background-color: rgba(217, 119, 6, 56);"
             "}")
         : QStringLiteral(
-            "QPushButton#updateBadgeBtn {"
+            "QToolButton#updateBadgeBtn {"
             "  background-color: rgba(245, 158, 11, 42);"
             "  color: #fbbf24;"
             "  border: 1px solid rgba(245, 158, 11, 120);"
             "  border-radius: 9px;"
-            "  padding: 2px 10px;"
-            "  margin: 2px 6px 2px 4px;"
+            "  padding: 1px 8px;"
+            "  margin: 1px 6px 1px 4px;"
+            "  min-height: 0px;"
             "  font-size: 8.5pt;"
             "  font-weight: 600;"
             "}"
-            "QPushButton#updateBadgeBtn:hover {"
+            "QToolButton#updateBadgeBtn:hover {"
             "  background-color: rgba(245, 158, 11, 74);"
             "}");
     m_btnUpdateBadge->setStyleSheet(style);
@@ -3868,8 +3881,12 @@ void QWoMainWindow::refreshUpdateBadgeUi()
     m_btnUpdateBadge->setToolTip(tr("FOSTerm v%1 is available. Click to view release notes and upgrade.")
                                      .arg(m_pendingUpdateManifest.version));
     m_btnUpdateBadge->adjustSize();
+    if(ui->menuBar && ui->menuBar->cornerWidget(Qt::TopRightCorner) != m_btnUpdateBadge) {
+        ui->menuBar->setCornerWidget(m_btnUpdateBadge, Qt::TopRightCorner);
+    }
     m_btnUpdateBadge->show();
     if(ui->menuBar) {
+        ui->menuBar->updateGeometry();
         ui->menuBar->adjustSize();
     }
 }

@@ -41,15 +41,15 @@ QMenuBar {
     background-color: #181d27;
     color: #c2ccdc;
     border-bottom: 1px solid #0f1218;
-    padding: 2px 4px;
+    padding: 0px 4px;
 }
 
 QMenuBar::item {
     spacing: 4px;
-    padding: 4px 10px;
+    padding: 2px 8px;
     background: transparent;
     border-radius: 4px;
-    margin: 0px 1px;
+    margin: 1px 1px;
     color: #c2ccdc;
 }
 
