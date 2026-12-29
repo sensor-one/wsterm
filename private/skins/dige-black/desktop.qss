@@ -19,7 +19,7 @@ QMainWindow {
 }
 
 QMainWindow::separator {
-    background-color: #242424;
+    background-color: #383838;
     width: 1px;
     height: 1px;
 }
@@ -29,7 +29,7 @@ QMainWindow::separator:hover {
 }
 
 QSplitter::handle {
-    background-color: #242424;
+    background-color: #383838;
 }
 
 QSplitter::handle:hover {
@@ -40,7 +40,7 @@ QSplitter::handle:hover {
 QMenuBar {
     background-color: #1d1d1d;
     color: #c4c7cc;
-    border-bottom: 1px solid #141414;
+    border-bottom: 1px solid #343434;
     padding: 0px 4px;
 }
 
@@ -65,7 +65,7 @@ QMenuBar::item:pressed {
 
 QMenu {
     background-color: #171717;
-    border: 1px solid #2f2f2f;
+    border: 1px solid #525252;
     padding: 4px 0px;
     margin: 2px;
 }
@@ -89,7 +89,7 @@ QMenu::item:disabled {
 
 QMenu::separator {
     height: 1px;
-    background-color: #282828;
+    background-color: #343434;
     margin: 4px 8px;
 }
 
@@ -100,8 +100,8 @@ QLabel:disabled, QLineEdit:disabled, QCheckBox:disabled {
 /* ==================== Top Toolbar ==================== */
 QToolBar {
     background-color: #1d1d1d;
-    border-top: 1px solid #262626;
-    border-bottom: 1px solid #141414;
+    border-top: 1px solid #343434;
+    border-bottom: 1px solid #383838;
     spacing: 4px;
     padding: 2px 6px;
     min-height: 36px;
@@ -109,7 +109,7 @@ QToolBar {
 
 QToolBar::separator {
     width: 1px;
-    background-color: #2d2d2d;
+    background-color: #464646;
     margin: 4px 4px;
 }
 
@@ -139,7 +139,7 @@ QToolBar QPushButton#btnHistory {
 
 QToolBar QPushButton:hover {
     background-color: #282828;
-    border: 1px solid #363636;
+    border: 1px solid #5a5a5a;
     border-radius: 4px;
     color: #ffffff;
 }
@@ -158,13 +158,13 @@ QToolBar QToolButton {
 
 QToolBar QToolButton:hover {
     background-color: #282828;
-    border: 1px solid #363636;
+    border: 1px solid #5a5a5a;
     border-radius: 3px;
 }
 
 QToolBar QLineEdit {
     background-color: #141414;
-    border: 1px solid #282828;
+    border: 1px solid #424242;
     border-radius: 4px;
     padding: 0px 8px;
     min-height: 26px;
@@ -172,7 +172,7 @@ QToolBar QLineEdit {
 }
 
 QToolBar QLineEdit:hover {
-    border: 1px solid #3c3c3c;
+    border: 1px solid #565656;
 }
 
 QToolBar QLineEdit:focus {
@@ -192,7 +192,7 @@ QDockWidget::title {
     color: #bbbbbb;
     font-weight: bold;
     padding: 6px 8px;
-    border-bottom: 1px solid #242424;
+    border-bottom: 1px solid #343434;
     text-align: left;
 }
 
@@ -203,7 +203,7 @@ QWidget#sessionListPanel {
 /* ==================== Tree / List Views & Headers ==================== */
 QTreeView, QTreeWidget, QListView, QListWidget {
     background-color: #141414;
-    border: 1px solid #242424;
+    border: 1px solid #383838;
     border-radius: 4px;
     color: #d6d6d6;
     show-decoration-selected: 1;
@@ -247,8 +247,8 @@ QHeaderView::section {
     padding: 4px 8px;
     min-height: 22px;
     border: 0px;
-    border-right: 1px solid #242424;
-    border-bottom: 1px solid #242424;
+    border-right: 1px solid #343434;
+    border-bottom: 1px solid #343434;
 }
 
 QHeaderView::section:hover {
@@ -259,7 +259,7 @@ QHeaderView::section:hover {
 /* ==================== Inputs, Buttons & ComboBox ==================== */
 QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox {
     background-color: #141414;
-    border: 1px solid #282828;
+    border: 1px solid #424242;
     border-radius: 4px;
     padding: 1px 6px;
     selection-background-color: #1e3a5f;
@@ -271,7 +271,7 @@ QLineEdit {
 }
 
 QLineEdit:hover, QPlainTextEdit:hover, QComboBox:hover {
-    border: 1px solid #404040;
+    border: 1px solid #565656;
 }
 
 QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus {
@@ -285,7 +285,7 @@ QLineEdit[readOnly="true"] {
 
 QPushButton {
     background-color: #242424;
-    border: 1px solid #313131;
+    border: 1px solid #464646;
     border-radius: 4px;
     padding: 3px 14px;
     min-height: 28px;
@@ -294,7 +294,7 @@ QPushButton {
 
 QPushButton:hover {
     background-color: #2a2a2a;
-    border: 1px solid #424242;
+    border: 1px solid #5a5a5a;
     color: #ffffff;
 }
 
@@ -311,7 +311,7 @@ QPushButton:disabled {
 
 QComboBox {
     background-color: #141414;
-    border: 1px solid #282828;
+    border: 1px solid #424242;
     border-radius: 4px;
     padding: 1px 8px;
     min-height: 26px;
@@ -325,7 +325,7 @@ QComboBox::drop-down {
 
 QComboBox QAbstractItemView {
     background-color: #171717;
-    border: 1px solid #2f2f2f;
+    border: 1px solid #525252;
     selection-background-color: #1e3a5f;
     selection-color: #ffffff;
     outline: 0;
@@ -388,7 +388,7 @@ QScrollArea {
 /* ==================== WindTerm TabBar Strip ==================== */
 QWidget#tabBarStrip {
     background-color: #121212;
-    border-bottom: 1px solid #292929;
+    border-bottom: 1px solid #3c3c3c;
 }
 
 QTabBar {
@@ -403,7 +403,7 @@ QTabBar::tab {
     min-height: 28px;
     padding: 2px 8px 2px 10px;
     margin-right: 4px;
-    border: 1px solid #2f2f2f;
+    border: 1px solid #3e3e3e;
     border-bottom: 0px;
     border-top-left-radius: 5px;
     border-top-right-radius: 5px;
@@ -414,8 +414,8 @@ QTabBar#mainTabBar::tab {
     padding: 2px 9px 2px 10px;
     background-color: #1e1e1e;
     color: #adb3bc;
-    border: 1px solid #313131;
-    border-bottom: 1px solid #292929;
+    border: 1px solid #3e3e3e;
+    border-bottom: 1px solid #3c3c3c;
 }
 
 QTabBar::tab:hover,
@@ -466,7 +466,7 @@ QTabWidget {
 }
 
 QTabWidget::pane {
-    border: 1px solid #242424;
+    border: 1px solid #383838;
     background-color: #171717;
 }
 
@@ -477,7 +477,7 @@ QTabWidget > QTabBar::tab {
     margin-right: 2px;
     background-color: #1d1d1d;
     color: #aaaaaa;
-    border: 1px solid #262626;
+    border: 1px solid #3e3e3e;
     border-bottom: 0px;
     border-top-left-radius: 4px;
     border-top-right-radius: 4px;
@@ -491,7 +491,7 @@ QTabWidget > QTabBar::tab:selected {
 
 QTabWidget#sessionSideTabs::pane {
     border: 0px;
-    border-top: 1px solid #242424;
+    border-top: 1px solid #343434;
 }
 
 QTabWidget#sessionSideTabs > QWidget {
@@ -502,7 +502,7 @@ QTabWidget#sessionSideTabs > QWidget {
 QKxTermItem > QLabel {
     background-color: #171717;
     color: #c4c7cc;
-    border: 1px solid #282828;
+    border: 1px solid #464646;
     border-radius: 4px;
 }
 
@@ -523,13 +523,13 @@ QScrollBar:vertical {
 }
 
 QScrollBar::handle:vertical {
-    background: #313131;
+    background: #444444;
     min-height: 28px;
     border-radius: 4px;
 }
 
 QScrollBar::handle:vertical:hover {
-    background: #484848;
+    background: #5c5c5c;
 }
 
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
@@ -549,13 +549,13 @@ QScrollBar:horizontal {
 }
 
 QScrollBar::handle:horizontal {
-    background: #313131;
+    background: #444444;
     min-width: 28px;
     border-radius: 4px;
 }
 
 QScrollBar::handle:horizontal:hover {
-    background: #484848;
+    background: #5c5c5c;
 }
 
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
@@ -605,13 +605,13 @@ QSlider::sub-page:horizontal:disabled {
 QWoVncFtpWidget {
     background-color: #171717;
     padding: 6px;
-    border: 1px solid #2f2f2f;
+    border: 1px solid #525252;
     border-radius: 5px;
 }
 
 QWoPasswordInput {
     background-color: #171717;
-    border: 1px solid #383838;
+    border: 1px solid #525252;
     border-radius: 8px;
 }
 
@@ -622,7 +622,7 @@ QWoPasswordInput QLabel#title {
 }
 
 QWoPasswordInput QFrame#line {
-    background-color: #282828;
+    background-color: #343434;
     border: none;
 }
 
@@ -633,7 +633,7 @@ QWoPasswordInput QLabel#tip {
 QWoPasswordInput QLineEdit#password {
     background-color: #121212;
     color: #f0f0f0;
-    border: 1px solid #363636;
+    border: 1px solid #424242;
     border-radius: 4px;
     padding: 4px 10px;
     font-size: 10pt;
@@ -729,7 +729,7 @@ QWidget#sessionManagerLeftPane {
 
 QToolButton#btnNewTab {
     background-color: #1d1d1d;
-    border: 1px solid #2b2b2b;
+    border: 1px solid #464646;
     border-radius: 4px;
     padding: 2px 15px 2px 6px;
     margin-bottom: 2px;
@@ -741,7 +741,7 @@ QToolButton#btnNewTab:hover {
 }
 
 QToolButton#btnNewTab::menu-button {
-    border-left: 1px solid #2e2e2e;
+    border-left: 1px solid #464646;
     width: 14px;
 }
 
@@ -755,7 +755,7 @@ QToolButton#sessionToolBtn {
 
 QToolButton#sessionToolBtn:hover {
     background-color: #242424;
-    border: 1px solid #343434;
+    border: 1px solid #5a5a5a;
     color: #ffffff;
 }
 
@@ -781,7 +781,7 @@ QToolButton#btnSessionConnectPrimary:hover {
 
 QToolButton#sessionFilterPill {
     background-color: #1e1e1e;
-    border: 1px solid #282828;
+    border: 1px solid #464646;
     border-radius: 4px;
     padding: 3px 10px;
     color: #bcbcbc;
@@ -789,7 +789,7 @@ QToolButton#sessionFilterPill {
 
 QToolButton#sessionFilterPill:hover {
     background-color: #262626;
-    border: 1px solid #3a3a3a;
+    border: 1px solid #5a5a5a;
     color: #ffffff;
 }
 
@@ -802,7 +802,7 @@ QToolButton#sessionFilterPill:checked {
 
 QToolButton#quickProtoBtn {
     background-color: #1f1f1f;
-    border: 1px solid #282828;
+    border: 1px solid #464646;
     border-radius: 4px;
     padding: 3px 6px;
     color: #c8c8c8;
@@ -810,7 +810,7 @@ QToolButton#quickProtoBtn {
 
 QToolButton#quickProtoBtn:hover {
     background-color: #262626;
-    border: 1px solid #3d3d3d;
+    border: 1px solid #5a5a5a;
     color: #ffffff;
 }
 
@@ -841,7 +841,7 @@ QPushButton#btnQuickConnectPrimary:pressed {
 
 QWidget#sessionManagerQuickPane {
     background-color: #171717;
-    border-left: 1px solid #242424;
+    border-left: 1px solid #383838;
 }
 
 QWidget#sessionManagerQuickPane QScrollArea,
@@ -852,7 +852,7 @@ QWidget#quickConnectWidget {
 
 QWidget#quickConnectHeader {
     background-color: #1d1d1d;
-    border-bottom: 1px solid #262626;
+    border-bottom: 1px solid #343434;
 }
 
 QToolButton#btnCloseQuickPane {
@@ -879,7 +879,7 @@ QLabel#quickSectionTitle {
 QStatusBar#windStatusBar {
     background-color: #171717;
     color: #c4c7cc;
-    border-top: 1px solid #242424;
+    border-top: 1px solid #383838;
 }
 
 QStatusBar#windStatusBar::item {
@@ -921,7 +921,7 @@ QStatusBar#windStatusBar QToolButton#statusBarBtn::menu-indicator {
 /* ==================== WindTerm Bottom Quick Command Bar ==================== */
 QWidget#quickCommandBar {
     background-color: #171717;
-    border-top: 1px solid #242424;
+    border-top: 1px solid #383838;
 }
 
 QScrollArea#quickCmdScroll,
@@ -932,7 +932,7 @@ QWidget#quickCmdContainer {
 
 QComboBox#quickCmdGroupCombo {
     background-color: #141414;
-    border: 1px solid #282828;
+    border: 1px solid #424242;
     border-radius: 3px;
     padding: 0px 6px;
     min-height: 24px;
@@ -941,7 +941,7 @@ QComboBox#quickCmdGroupCombo {
 
 QToolButton#quickCmdBtn {
     background-color: #222222;
-    border: 1px solid #2f2f2f;
+    border: 1px solid #464646;
     border-radius: 2px;
     padding: 0px 4px;
     min-width: 0px;
@@ -968,12 +968,12 @@ QToolButton#quickCmdActionBtn {
 
 QToolButton#quickCmdActionBtn:hover {
     background-color: #262626;
-    border: 1px solid #363636;
+    border: 1px solid #5a5a5a;
 }
 
 QToolButton#quickCmdOverflowBtn {
     background-color: #222222;
-    border: 1px solid #2f2f2f;
+    border: 1px solid #464646;
     border-radius: 3px;
     color: #e4e4e7;
     font-size: 10pt;
@@ -989,7 +989,7 @@ QToolButton#quickCmdOverflowBtn:hover {
 
 QFrame#quickCmdOverflowPopup {
     background-color: #171717;
-    border: 1px solid #2f2f2f;
+    border: 1px solid #525252;
     border-radius: 4px;
 }
 
@@ -1007,7 +1007,7 @@ QLabel#quickCmdEmptyHint {
 /* ==================== SecureCRT-style Session Options ==================== */
 QTreeWidget#sessionOptionsTree {
     background-color: #171717;
-    border: 1px solid #282828;
+    border: 1px solid #383838;
     border-radius: 4px;
     color: #d6d6d6;
     outline: 0;
@@ -1029,7 +1029,7 @@ QTreeWidget#sessionOptionsTree::item:selected {
 
 QLabel#mappedKeyHint {
     background-color: #121212;
-    border: 1px solid #282828;
+    border: 1px solid #424242;
     border-radius: 4px;
     padding: 6px 10px;
     color: #4ec9b0;
@@ -1073,7 +1073,7 @@ QFrame#commandInputTimedGroup {
 
 QToolButton#commandInputSegBtn {
     background-color: #1d1d1d;
-    border: 1px solid #2d2d2d;
+    border: 1px solid #464646;
     padding: 0px 10px;
     color: #c4c7cc;
 }
@@ -1121,7 +1121,7 @@ QToolButton#commandInputSegBtn[scopeLevel="all"]:checked {
 QDoubleSpinBox#commandInputSpin,
 QSpinBox#commandInputSpin {
     background-color: #141414;
-    border: 1px solid #282828;
+    border: 1px solid #424242;
     border-radius: 4px;
     padding: 0px 5px;
     color: #e4e4e7;
@@ -1129,7 +1129,7 @@ QSpinBox#commandInputSpin {
 
 QToolButton#commandInputTimedBtn {
     background-color: #222222;
-    border: 1px solid #303030;
+    border: 1px solid #464646;
     border-radius: 4px;
     padding: 0px 9px;
     color: #d6d6d6;
@@ -1150,7 +1150,7 @@ QToolButton#commandInputTimedBtn:checked {
 
 QToolButton#commandInputActionBtn {
     background-color: #222222;
-    border: 1px solid #2f2f2f;
+    border: 1px solid #464646;
     border-radius: 4px;
     padding: 0px 8px;
     color: #d6d6d6;
@@ -1158,7 +1158,7 @@ QToolButton#commandInputActionBtn {
 
 QToolButton#commandInputActionBtn:hover {
     background-color: #2b2b2b;
-    border-color: #424242;
+    border-color: #5a5a5a;
     color: #ffffff;
 }
 
@@ -1204,7 +1204,7 @@ QToolButton#commandInputStopBtn:hover {
 QPlainTextEdit#commandInputEditor {
     background-color: #121212;
     color: #e6e6e6;
-    border: 1px solid #282828;
+    border: 1px solid #424242;
     border-radius: 3px;
     padding: 4px 6px;
     selection-background-color: #1e3a5f;
@@ -1226,7 +1226,7 @@ QPlainTextEdit#commandInputEditor[broadcastMode="all"] {
 /* ===== Terminal Command Auto-Completion Popup ===== */
 QFrame#termAutoCompletePopup {
     background-color: #171717;
-    border: 1px solid #2f2f2f;
+    border: 1px solid #525252;
     border-radius: 5px;
 }
 
@@ -1255,7 +1255,7 @@ QListWidget#termAutoCompleteList::item:selected {
 QLabel#termAutoCompleteHint {
     background-color: #141414;
     color: #8b949e;
-    border-top: 1px solid #242424;
+    border-top: 1px solid #343434;
     padding: 0px 8px;
     font-size: 8.5pt;
 }
@@ -1303,5 +1303,22 @@ QWoTermWidget[splitFocusState="active"] {
 }
 
 QWoTermWidget[splitFocusState="inactive"] {
-    border: 2px solid #222222;
+    border: 2px solid #333333;
+}
+
+/* ===== Settings & Dialog Group Boxes ===== */
+QGroupBox {
+    border: 1px solid #3a3a3a;
+    border-radius: 5px;
+    margin-top: 10px;
+    padding-top: 8px;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 10px;
+    padding: 0px 6px;
+    color: #d6d6d6;
+    font-weight: 600;
 }
