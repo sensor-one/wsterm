@@ -151,6 +151,7 @@ private:
 
     QPointer<QKxLabelAssist> m_progressLabel;
     double m_lastSpeed;
+    double m_emaSpeed;
 };
 
 #endif // QWOSFTPTRANSFERWIDGET_H

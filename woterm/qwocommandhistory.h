@@ -375,7 +375,7 @@ inline QList<WoCommandSuggestion> filterAndRankSuggestions(const QList<WoCommand
                                                            const QString &typedPrefix,
                                                            const QString &sessionKey,
                                                            qint64 nowEpochSecs,
-                                                           int maxResults = 8)
+                                                           int maxResults = 5)
 {
     QList<WoCommandSuggestion> out;
     if(typedPrefix.size() < 2 || maxResults <= 0) {
@@ -434,7 +434,7 @@ public:
     void recordCommand(const QString &rawCommand, const QString &sessionKey);
     QList<WoCommandSuggestion> suggest(const QString &typedPrefix,
                                        const QString &sessionKey,
-                                       int maxResults = 8) const;
+                                       int maxResults = 5) const;
     int entryCount() const;
     void clear();
     void flushNow();

@@ -684,16 +684,53 @@ inline QString formatTransferSpeed(double bytesPerSec)
     return QString::number(bytesPerSec, 'f', 0) + QStringLiteral(" B/s");
 }
 
+inline double updateSmoothedSpeed(double prevEmaBytesPerSec, double sampleBytesPerSec)
+{
+    if(sampleBytesPerSec < 0.0) {
+        return prevEmaBytesPerSec;
+    }
+    if(prevEmaBytesPerSec <= 0.0) {
+        return sampleBytesPerSec;
+    }
+    const double alpha = 0.25;
+    return alpha * sampleBytesPerSec + (1.0 - alpha) * prevEmaBytesPerSec;
+}
+
+inline QString formatTransferEta(qint64 remainingBytes, double speedBytesPerSec)
+{
+    if(remainingBytes <= 0 || speedBytesPerSec <= 1.0) {
+        return QString();
+    }
+    const double rawSecs = double(remainingBytes) / speedBytesPerSec;
+    if(rawSecs >= 100.0 * 3600.0) {
+        return QStringLiteral(">99h");
+    }
+    const qint64 secs = qMax<qint64>(1, qRound64(rawSecs));
+    if(secs < 60) {
+        return QString::number(secs) + QStringLiteral("s");
+    }
+    if(secs < 3600) {
+        const qint64 mins = secs / 60;
+        const qint64 remSecs = secs % 60;
+        return QStringLiteral("%1m %2s").arg(mins).arg(remSecs, 2, 10, QLatin1Char('0'));
+    }
+    const qint64 hours = secs / 3600;
+    const qint64 remMins = (secs % 3600) / 60;
+    return QStringLiteral("%1h %2m").arg(hours).arg(remMins, 2, 10, QLatin1Char('0'));
+}
+
 inline QString formatTransferProgressText(int percent,
                                           qint64 transferred,
                                           qint64 total,
                                           double speedBytesPerSec,
-                                          bool compact = false)
+                                          bool compact = false,
+                                          double etaSpeedBytesPerSec = -1.0)
 {
     const QString speedText = formatTransferSpeed(speedBytesPerSec);
     QStringList parts;
+    int clamped = 0;
     if(total >= 0) {
-        const int clamped = qBound(0, percent, 100);
+        clamped = qBound(0, percent, 100);
         parts.append(QString::number(clamped) + QStringLiteral("%"));
         if(!compact && transferred >= 0 && total > 0) {
             parts.append(formatByteSize(transferred) + QStringLiteral(" / ") + formatByteSize(total));
@@ -703,6 +740,13 @@ inline QString formatTransferProgressText(int percent,
     }
     if(!speedText.isEmpty()) {
         parts.append(speedText);
+    }
+    if(total > 0 && transferred >= 0 && transferred < total && clamped < 100) {
+        const double etaSpeed = (etaSpeedBytesPerSec >= 0.0) ? etaSpeedBytesPerSec : speedBytesPerSec;
+        const QString etaText = formatTransferEta(total - transferred, etaSpeed);
+        if(!etaText.isEmpty()) {
+            parts.append(QStringLiteral("ETA ") + etaText);
+        }
     }
     return parts.join(QStringLiteral("  "));
 }

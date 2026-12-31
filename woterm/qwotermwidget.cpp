@@ -1238,7 +1238,7 @@ void QWoTermWidget::onAutoCompleteTimeout()
         hideAutoCompletePopup();
         return;
     }
-    const QList<WoCommandSuggestion> items = QWoCommandHistory::instance()->suggest(typed, m_target, 8);
+    const QList<WoCommandSuggestion> items = QWoCommandHistory::instance()->suggest(typed, m_target, 5);
     if(items.isEmpty()) {
         hideAutoCompletePopup();
         return;

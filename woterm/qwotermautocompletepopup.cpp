@@ -27,7 +27,7 @@ static const int kRolePrefixLen     = Qt::UserRole + 2;
 static const int kRoleCount         = Qt::UserRole + 3;
 static const int kRoleFromSession   = Qt::UserRole + 4;
 static const int kPopupRowHeight    = 26;
-static const int kPopupMaxVisible   = 8;
+static const int kPopupMaxVisible   = 5;
 
 class AutoCompleteItemDelegate : public QStyledItemDelegate
 {

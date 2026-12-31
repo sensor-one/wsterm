@@ -821,8 +821,33 @@ int main(int argc, char **argv)
                 45, 5 * 1024 * 1024, 10 * 1024 * 1024, 2.5 * 1024.0 * 1024.0, false);
             check(fullWithSpeed.contains(QStringLiteral("45%"))
                       && fullWithSpeed.contains(QStringLiteral("5.00 MB / 10.0 MB"))
-                      && fullWithSpeed.contains(QStringLiteral("2.5 MB/s")),
-                  "Progress text includes percentage, transferred/total bytes, and speed");
+                      && fullWithSpeed.contains(QStringLiteral("2.5 MB/s"))
+                      && fullWithSpeed.contains(QStringLiteral("ETA 2s")),
+                  "Progress text includes percentage, transferred/total bytes, speed, and ETA");
+
+            const QString compactWithEta = SftpUploadPolicy::formatTransferProgressText(
+                50, 50 * 1024 * 1024, 100 * 1024 * 1024, 512.0 * 1024.0, true, 1024.0 * 1024.0);
+            check(compactWithEta.contains(QStringLiteral("50%"))
+                      && compactWithEta.contains(QStringLiteral("512.0 KB/s"))
+                      && compactWithEta.contains(QStringLiteral("ETA 50s")),
+                  "Compact progress text uses smoothed ETA speed when supplied");
+
+            check(SftpUploadPolicy::formatTransferEta(65 * 1024, 1024.0) == QStringLiteral("1m 05s")
+                      && SftpUploadPolicy::formatTransferEta(7380 * 1024, 1024.0) == QStringLiteral("2h 03m")
+                      && SftpUploadPolicy::formatTransferEta(100LL * 3600LL * 1024LL, 1024.0) == QStringLiteral(">99h")
+                      && SftpUploadPolicy::formatTransferEta(0, 1024.0).isEmpty()
+                      && SftpUploadPolicy::formatTransferEta(1024, 0.0).isEmpty(),
+                  "ETA formatting handles seconds, minutes, hours, overflow cap, and zero/stalled edge cases");
+
+            const double ema1 = SftpUploadPolicy::updateSmoothedSpeed(-1.0, 4000.0);
+            const double ema2 = SftpUploadPolicy::updateSmoothedSpeed(ema1, 2000.0);
+            check(ema1 == 4000.0 && ema2 == 3500.0,
+                  "EMA speed smoothing initializes from first sample and dampens subsequent spikes");
+
+            const QString finishedNoEta = SftpUploadPolicy::formatTransferProgressText(
+                100, 10 * 1024 * 1024, 10 * 1024 * 1024, 2.5 * 1024.0 * 1024.0, false);
+            check(!finishedNoEta.contains(QStringLiteral("ETA")),
+                  "Completed transfer omits ETA");
 
             const QString compactNoSpeed = SftpUploadPolicy::formatTransferProgressText(
                 12, 1024, 8192, -1.0, true);
@@ -832,9 +857,10 @@ int main(int argc, char **argv)
             const QString unknownTotal = SftpUploadPolicy::formatTransferProgressText(
                 0, 3 * 1024 * 1024, -1, 512.0 * 1024.0, false);
             check(!unknownTotal.contains(QStringLiteral("%"))
+                      && !unknownTotal.contains(QStringLiteral("ETA"))
                       && unknownTotal.contains(QStringLiteral("3.00 MB"))
                       && unknownTotal.contains(QStringLiteral("512.0 KB/s")),
-                  "Unknown-size download displays transferred bytes and speed without bogus 0%");
+                  "Unknown-size download displays transferred bytes and speed without bogus 0% or ETA");
 
             const QString clamped = SftpUploadPolicy::formatTransferProgressText(
                 150, -1, 0, -1.0, false);

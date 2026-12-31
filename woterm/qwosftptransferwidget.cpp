@@ -162,6 +162,7 @@ QWoSftpTransferWidget::QWoSftpTransferWidget(const QString &target, int gid, boo
     , m_queueMode(queueMode)
     , m_abortExpected(EAbortNone)
     , m_lastSpeed(-1.0)
+    , m_emaSpeed(-1.0)
 {
     ui->setupUi(this);
     if(queueMode) {
@@ -393,6 +394,7 @@ void QWoSftpTransferWidget::onTransferProgress(int type, int v, const QVariantMa
     const qint64 transferred = userData.contains("transferred") ? userData.value("transferred").toLongLong() : -1;
     if(userData.contains("speed")) {
         m_lastSpeed = userData.value("speed").toDouble();
+        m_emaSpeed = SftpUploadPolicy::updateSmoothedSpeed(m_emaSpeed, m_lastSpeed);
     }
     if(total < 0) {
         if(ui->fileProgress->maximum() != 0 || ui->fileProgress->minimum() != 0) {
@@ -405,8 +407,8 @@ void QWoSftpTransferWidget::onTransferProgress(int type, int v, const QVariantMa
         ui->fileProgress->setValue(qBound(0, v, 100));
     }
     if(m_progressLabel) {
-        const bool compact = (ui->fileProgress->width() > 0 && ui->fileProgress->width() < 260);
-        const QString text = SftpUploadPolicy::formatTransferProgressText(v, transferred, total, m_lastSpeed, compact);
+        const bool compact = (ui->fileProgress->width() > 0 && ui->fileProgress->width() < 320);
+        const QString text = SftpUploadPolicy::formatTransferProgressText(v, transferred, total, m_lastSpeed, compact, m_emaSpeed);
         m_progressLabel->setText(text.isEmpty() ? QStringLiteral("0%") : text);
         m_progressLabel->setVisible(true);
     }
@@ -649,6 +651,7 @@ bool QWoSftpTransferWidget::uploadDir(const QString &_local, const QString &_rem
     m_abortExpected = EAbortNone;
     m_lastError.clear();
     m_lastSpeed = -1.0;
+    m_emaSpeed = -1.0;
     ui->fileProgress->setRange(0, 100);
     ui->fileProgress->setValue(0);
     if(m_progressLabel) {
@@ -675,6 +678,7 @@ bool QWoSftpTransferWidget::uploadFile(const QString &_local, const QString &_re
     m_abortExpected = EAbortNone;
     m_lastError.clear();
     m_lastSpeed = -1.0;
+    m_emaSpeed = -1.0;
     ui->fileProgress->setRange(0, 100);
     ui->fileProgress->setValue(0);
     if(m_progressLabel) {
@@ -712,6 +716,7 @@ bool QWoSftpTransferWidget::downloadDir(const QString &_remote, const QString &_
     m_abortExpected = EAbortNone;
     m_lastError.clear();
     m_lastSpeed = -1.0;
+    m_emaSpeed = -1.0;
     ui->fileProgress->setRange(0, 0);
     ui->dirProgress->setRange(0, 100);
     ui->dirProgress->setValue(0);
@@ -745,6 +750,7 @@ bool QWoSftpTransferWidget::downloadFile(const QString &_remote, const QString &
     m_abortExpected = EAbortNone;
     m_lastError.clear();
     m_lastSpeed = -1.0;
+    m_emaSpeed = -1.0;
     ui->fileProgress->setRange(0, 100);
     ui->fileProgress->setValue(0);
     if(m_progressLabel) {
