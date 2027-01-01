@@ -18,7 +18,7 @@ use fosterm_net::sftp::SftpClientHandle;
 use fosterm_net::{RemoteDirEntry, TransferProgressUpdate, TransportEvent, TransportHandle};
 use fosterm_term::{
     GridCell, PaneInputState, SearchMatch, StreamDecoder,
-    TerminalEngine, TerminalSnapshot, TextEncoding,
+    TerminalEngine, TerminalSnapshot,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -271,7 +271,7 @@ mod tests {
             status: TabStatus::Connected,
             status_text: String::new(),
             engine: TerminalEngine::new(80, 24, 1000),
-            decoder: StreamDecoder::new(TextEncoding::Utf8),
+            decoder: StreamDecoder::new(fosterm_term::TextEncoding::Utf8),
             input: PaneInputState::new(),
             input_overrides: SessionInputOverrides::default(),
             selection: PaneSelection::default(),
