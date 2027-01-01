@@ -30,6 +30,8 @@ pub enum StorageError {
     Io(#[from] std::io::Error),
     #[error("session name '{0}' already exists")]
     DuplicateSessionName(String),
+    #[error("会话仍被 {0} 用作跳板机，无法删除")]
+    JumpInUse(String),
     #[error("session not found: {0}")]
     NotFound(String),
 }
@@ -210,7 +212,8 @@ impl Storage {
             let input_json: String = row.get(16)?;
             let updated_str: String = row.get(18)?;
             let ext_str: String = row.get(19)?;
-            let ext: SessionExtJson = serde_json::from_str(&ext_str).unwrap_or_default();
+            let ext: SessionExtJson = serde_json::from_str(&ext_str).map_err(|e|
+                rusqlite::Error::FromSqlConversionFailure(19, rusqlite::types::Type::Text, Box::new(e)))?;
             Ok(SessionConfig {
                 id: row.get(0)?,
                 name: row.get(1)?,
@@ -354,8 +357,23 @@ impl Storage {
         Ok(())
     }
 
+    pub fn import_sessions(&self, batch: &[SessionConfig]) -> Result<(), StorageError> {
+        let tx = self.conn.unchecked_transaction()?;
+        for session in batch {
+            self.upsert_session(session)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn delete_session(&self, id: &str) -> Result<(), StorageError> {
-        self.conn.execute("DELETE FROM sessions WHERE id = ?1", params![id])?;
+        let tx = self.conn.unchecked_transaction()?;
+        if let Some(user) = self.list_sessions()?.into_iter()
+            .find(|s| s.id != id && s.jump_session_id.as_deref() == Some(id)) {
+            return Err(StorageError::JumpInUse(user.name));
+        }
+        tx.execute("DELETE FROM sessions WHERE id = ?1", params![id])?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -649,6 +667,20 @@ pub fn is_sensitive_command(cmd: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn batch_rollback_and_jump_references() {
+        let db = Storage::open_in_memory().unwrap();
+        let gateway = SessionConfig::new_ssh("gateway", "gw", 22, "me");
+        let mut host = SessionConfig::new_ssh("host", "server", 22, "me");
+        host.jump_session_id = Some(gateway.id.clone());
+        let duplicate = SessionConfig::new_ssh("host", "other", 22, "me");
+        assert!(db.import_sessions(&[host.clone(), duplicate]).is_err());
+        assert!(db.list_sessions().unwrap().is_empty());
+        db.import_sessions(&[gateway.clone(), host]).unwrap();
+        assert!(matches!(db.delete_session(&gateway.id), Err(StorageError::JumpInUse(_))));
+        assert_eq!(db.list_sessions().unwrap().len(), 2);
+    }
 
     #[test]
     fn session_crud_and_rename_collision_protection() {

@@ -35,6 +35,7 @@ pub struct LegacyImportPreview {
     pub unsupported_items: Vec<UnsupportedLegacyItem>,
     pub credentials_needing_reentry: Vec<String>,
     pub source_label: String,
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -68,7 +69,18 @@ pub fn preview_legacy_server_db(db_path: &Path) -> Result<LegacyImportPreview, S
 
     let result = read_legacy_db_copy(&tmp_db, &db_path.display().to_string());
     let _ = std::fs::remove_dir_all(&tmp_dir);
-    result
+    let mut preview = result?;
+    match crate::qt_settings::groups(db_path) {
+        Ok(groups) => {
+            for sess in &mut preview.sessions {
+                if let Some(group) = groups.get(&format!("session:{}", sess.name)) {
+                    sess.quick_cmd_group = Some(group.clone());
+                }
+            }
+        }
+        Err(e) => preview.warnings.push(e),
+    }
+    Ok(preview)
 }
 
 fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImportPreview, String> {
@@ -110,7 +122,7 @@ fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImp
 
     let sql = format!(
         "SELECT
-            {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+            {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
          FROM servers
          WHERE {} = 0
          ORDER BY {} COLLATE NOCASE ASC",
@@ -129,6 +141,7 @@ fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImp
         col_or("parity", "'None'"),
         col_or("stopBits", "'1'"),
         col_or("flowControl", "'None'"),
+        col_or("proxyJump", "''"),
         col_or("delFlag", "0"),
         col_or("name", "''"),
     );
@@ -160,12 +173,13 @@ fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImp
                 r.get::<_, String>(12)?,
                 r.get::<_, String>(13)?,
                 r.get::<_, String>(14)?,
+                r.get::<_, String>(15)?,
             ))
         })
         .map_err(|e| format!("读取旧版会话记录失败: {e}"))?;
 
     for row_res in rows {
-        let Ok((
+        let (
             host_type,
             name,
             host,
@@ -181,10 +195,8 @@ fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImp
             parity,
             stop_bits,
             flow_control,
-        )) = row_res
-        else {
-            continue;
-        };
+            proxy_jump,
+        ) = row_res.map_err(|e| format!("会话字段读取失败 {e}"))?;
 
         let clean_name = name.trim().to_string();
         if clean_name.is_empty() {
@@ -195,14 +207,16 @@ fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImp
             if g.is_empty() { "Default".to_string() } else { g.to_string() }
         };
 
-        // Parse optional legacy JSON `property` blob for `termType` / `quickCommandGroup`.
         let prop_val: serde_json::Value =
             serde_json::from_str(&property_json).unwrap_or(serde_json::Value::Null);
-        let term_type = prop_val
-            .get("termType")
-            .and_then(|v| v.as_str())
+        let qt = crate::qt_settings::terminal(&property_json);
+        if property_json.starts_with("1:") && qt.is_none() {
+            preview.warnings.push(format!("{clean_name} 的 Qt 属性无法解析，请检查 TERM"));
+        }
+        let term_type = qt.as_ref().and_then(|m| m.get("termType").map(String::as_str))
+            .or_else(|| prop_val.get("termType").and_then(|v| v.as_str()))
             .map(normalize_term_type)
-            .unwrap_or_else(|| "xterm-256color".to_string());
+            .unwrap_or_else(|| if host_type == 4 { "xterm" } else { "xterm-256color" }.to_string());
         let quick_group = prop_val
             .get("quickCommandGroup")
             .and_then(|v| v.as_str())
@@ -219,6 +233,9 @@ fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImp
                     p,
                     login_name.trim(),
                 );
+                if !proxy_jump.trim().is_empty() {
+                    sess.jump_session_id = Some(proxy_jump.trim().to_string());
+                }
                 sess.group = clean_group;
                 sess.term_type = term_type;
                 sess.quick_cmd_group = quick_group;
@@ -308,6 +325,23 @@ fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImp
         }
     }
 
+    // Resolve by original name before duplicate handling. Never bind by name to
+    // an unrelated session already present in the destination database.
+    let mut gateways = std::collections::HashMap::new();
+    for s in &preview.sessions {
+        if s.protocol == fosterm_core::Protocol::Ssh {
+            gateways.entry(s.name.clone()).and_modify(|id| *id = None).or_insert(Some(s.id.clone()));
+        }
+    }
+    for s in &mut preview.sessions {
+        if let Some(name) = s.jump_session_id.take() {
+            let id = gateways.get(&name).cloned().flatten().filter(|_| !name.contains(';'));
+            s.jump_session_id = Some(id.unwrap_or_else(|| {
+                preview.warnings.push(format!("{} 跳板机 {name} 需重新选择，连接已阻止", s.name));
+                format!("unresolved:{name}")
+            }));
+        }
+    }
     Ok(preview)
 }
 
@@ -346,7 +380,7 @@ pub fn resolve_import_duplicates(
                 };
                 taken.insert(renamed.to_ascii_lowercase());
                 let mut cloned = orig.clone();
-                cloned.id = Uuid::new_v4().to_string();
+                // IDs were freshly assigned during preview. Keep inbound jump references intact.
                 plan.renamed_duplicates.push((orig.name.clone(), renamed.clone()));
                 cloned.name = renamed;
                 plan.to_insert.push(cloned);
@@ -361,6 +395,31 @@ pub fn resolve_import_duplicates(
 mod tests {
     use super::*;
     use fosterm_core::Protocol;
+
+    #[test]
+    fn qt_database_preserves_jump_references_across_rename() {
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("server.db");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch("CREATE TABLE servers(type INTEGER, name TEXT, property TEXT, proxyJump TEXT);
+            INSERT INTO servers VALUES (1, 'test', '1:AAAAAQAAABYAVwBpAG4AdABlAHIAbQBpAG4AYQBsAAAABAAAABIAdABlAHgAdABjAG8AZABlAGMAAAAKAAAAAAoAVQBUAEYALQA4AAAAEAB0AGUAcgBtAFQAeQBwAGUAAAAKAAAAAAoAdgB0ADEAMAAwAAAAEABmAG8AbgB0AFMAaQB6AGUAAAACAAAAAAwAAAASAGQAcgBhAGcAUABhAHMAdABlAAAAAQAB', 'gateway');
+            INSERT INTO servers VALUES (1, 'gateway', '', '');
+            INSERT INTO servers VALUES (1, 'orphan', '', 'missing');").unwrap();
+        drop(db);
+        std::fs::write(dir.join("FOSTerm.cfg"), r"[quickCommandBar]
+sessionGroups=@Variant(\0\0\0\b\0\0\0\x2\0\0\0\x18\0s\0\x65\0s\0s\0i\0o\0n\0:\0t\0\x65\0s\0t\0\0\0\n\0\0\0\n\0L\0i\0n\0u\0x\0\0\0\x16\0s\0\x65\0s\0s\0i\0o\0n\0:\0\x61\0\x62\0\x63\0\0\0\n\0\0\0\x2~\xc4)").unwrap();
+        let preview = preview_legacy_server_db(&path).unwrap();
+        let plan = resolve_import_duplicates(&preview.sessions, &HashSet::from(["gateway".into()]), DuplicatePolicy::Rename);
+        let host = plan.to_insert.iter().find(|s| s.name == "test").unwrap();
+        let jump = plan.to_insert.iter().find(|s| s.name == "gateway (2)").unwrap();
+        assert_eq!(host.jump_session_id.as_ref(), Some(&jump.id));
+        assert_eq!(host.term_type, "vt100");
+        assert_eq!(host.quick_cmd_group.as_deref(), Some("Linux"));
+        assert_eq!(preview.warnings.len(), 1);
+        assert!(plan.to_insert.iter().find(|s| s.name == "orphan").unwrap().jump_session_id.is_some());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn imports_legacy_server_db_readonly_and_handles_duplicates_idempotently() {

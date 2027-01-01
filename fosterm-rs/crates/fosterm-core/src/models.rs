@@ -55,7 +55,11 @@ pub fn normalize_term_type(raw: &str) -> String {
             return known.to_string();
         }
     }
-    DEFAULT_TERM_TYPE.to_string()
+    if trimmed.len() <= 64 && trimmed.bytes().all(|c| c.is_ascii_alphanumeric() || b"._+-".contains(&c)) {
+        trimmed.to_string()
+    } else {
+        DEFAULT_TERM_TYPE.to_string()
+    }
 }
 
 /// Authentication method for SSH sessions.
@@ -307,6 +311,22 @@ pub struct SessionConfig {
 }
 
 impl SessionConfig {
+    /// Validate the entire route before credentials are read or a socket is opened.
+    pub fn ssh_route<'a>(&'a self, sessions: &'a [Self]) -> Result<Vec<&'a Self>, String> {
+        let mut chain = vec![self];
+        let mut current = self;
+        while let Some(id) = current.jump_session_id.as_deref() {
+            if chain.iter().any(|s| s.id == id) {
+                return Err(format!("跳板机循环引用 {}", current.name));
+            }
+            let gateway = sessions.iter().find(|s| s.id == id && s.protocol == Protocol::Ssh)
+                .ok_or_else(|| format!("{} 的跳板机无效或不存在，请编辑会话重新选择 ({id})", current.name))?;
+            chain.push(gateway);
+            current = gateway;
+        }
+        Ok(chain)
+    }
+
     pub fn new_ssh(name: impl Into<String>, host: impl Into<String>, port: u16, username: impl Into<String>) -> Self {
         Self {
             id: Uuid::new_v4().to_string(),
@@ -809,9 +829,24 @@ mod tests {
     }
 
     #[test]
+    fn configured_route_cannot_degrade_to_direct() {
+        let mut host = SessionConfig::new_ssh("target", "h", 22, "user");
+        let mut gateway = SessionConfig::new_ssh("jump", "gw", 22, "user");
+        host.jump_session_id = Some(gateway.id.clone());
+        assert!(host.ssh_route(&[]).is_err());
+        assert_eq!(host.ssh_route(&[gateway.clone()]).unwrap().len(), 2);
+        gateway.protocol = Protocol::Telnet;
+        assert!(host.ssh_route(&[gateway.clone()]).is_err());
+        gateway.protocol = Protocol::Ssh;
+        gateway.jump_session_id = Some(host.id.clone());
+        assert!(host.ssh_route(&[gateway]).is_err());
+    }
+
+    #[test]
     fn term_type_normalization() {
         assert_eq!(normalize_term_type("VT100"), "vt100");
         assert_eq!(normalize_term_type("  "), "xterm-256color");
-        assert_eq!(normalize_term_type("unknown-term"), "xterm-256color");
+        assert_eq!(normalize_term_type("MyTerm"), "MyTerm");
+        assert_eq!(normalize_term_type("bad term"), DEFAULT_TERM_TYPE);
     }
 }

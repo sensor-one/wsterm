@@ -1,5 +1,6 @@
 //! Importers for legacy FOSTerm databases, SecureCRT (sessions & button bars), and WindTerm sessions.
 
+mod qt_settings;
 pub mod legacy;
 
 use fosterm_core::{

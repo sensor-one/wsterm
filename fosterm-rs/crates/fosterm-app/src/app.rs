@@ -2648,9 +2648,8 @@ impl MainApp {
         cols: u16,
         rows: u16,
         force_auto_sftp: bool,
-        visited: &mut HashSet<String>,
+        jump_host: Option<Box<SshConnectParams>>,
     ) -> SshConnectParams {
-        visited.insert(session.id.clone());
         let port = if session.port == 0 { 22 } else { session.port };
         let expected_host_fingerprint = self
             .storage
@@ -2671,22 +2670,6 @@ impl MainApp {
             .as_deref()
             .and_then(|ct| unprotect_secret(ct).ok())
             .filter(|p| !p.is_empty());
-
-        let jump_host = session
-            .jump_session_id
-            .as_deref()
-            .filter(|jid| !visited.contains(*jid))
-            .and_then(|jid| self.sessions.iter().find(|s| s.id == jid && s.protocol == Protocol::Ssh))
-            .map(|jump_sess| {
-                Box::new(self.build_ssh_connect_params(
-                    jump_sess,
-                    None,
-                    cols,
-                    rows,
-                    false,
-                    visited,
-                ))
-            });
 
         SshConnectParams {
             host: session.host.clone(),
@@ -2793,14 +2776,18 @@ impl MainApp {
                 )
             }
             Protocol::Ssh => {
-                let mut visited = HashSet::new();
+                let route = match session.ssh_route(&self.sessions) {
+                    Ok(route) => route,
+                    Err(e) => return (None, None, TabStatus::Disconnected, e),
+                };
+                let mut jump_host = None;
+                for gateway in route.into_iter().skip(1).rev() {
+                    jump_host = Some(Box::new(self.build_ssh_connect_params(
+                        gateway, None, cols, rows, false, jump_host,
+                    )));
+                }
                 let params = self.build_ssh_connect_params(
-                    session,
-                    override_password,
-                    cols,
-                    rows,
-                    force_auto_sftp,
-                    &mut visited,
+                    session, override_password, cols, rows, force_auto_sftp, jump_host,
                 );
                 let via = if params.jump_host.is_some() { " (经跳板机)" } else { "" };
                 let status_line = format!(
@@ -4672,17 +4659,25 @@ impl MainApp {
                                 let existing_names: HashSet<String> =
                                     self.sessions.iter().map(|s| s.name.clone()).collect();
                                 let plan = resolve_import_duplicates(&preview.sessions, &existing_names, policy);
-                                let mut imported = 0usize;
-                                for s in &plan.to_insert {
-                                    if self.storage.upsert_session(s).is_ok() {
-                                        imported += 1;
-                                    }
+                                if let Err(e) = self.storage.import_sessions(&plan.to_insert) {
+                                    self.toast_msg = format!("旧版迁移失败，已回滚本批会话 ({e})");
+                                    self.update_status_bar();
+                                    return;
                                 }
-                                self.sessions = self.storage.list_sessions().unwrap_or_default();
+                                self.sessions = match self.storage.list_sessions() {
+                                    Ok(s) => s,
+                                    Err(e) => {
+                                        self.toast_msg = format!("迁移已写入，会话刷新失败 ({e})");
+                                        self.update_status_bar();
+                                        return;
+                                    }
+                                };
+                                let blocked = plan.to_insert.iter()
+                                    .filter(|s| s.ssh_route(&self.sessions).is_err()).count();
                                 self.refresh_session_tree();
                                 self.toast_msg = format!(
-                                    "旧版迁移完成：导入 {} 个，跳过同名 {} 个，重命名 {} 个，暂不支持 {} 个",
-                                    imported,
+                                    "旧版迁移完成：导入 {} 个，跳过同名 {} 个，重命名 {} 个，暂不支持 {} 个，跳板机需重新配置 {blocked} 个",
+                                    plan.to_insert.len(),
                                     plan.skipped_duplicates.len(),
                                     plan.renamed_duplicates.len(),
                                     preview.unsupported_items.len(),
@@ -5302,7 +5297,11 @@ impl MainApp {
                                     let msg = to_wide(&format!("确定删除会话「{}」吗？", s.name));
                                     let ttl = to_wide("确认删除会话");
                                     if MessageBoxW(self.hwnd, msg.as_ptr(), ttl.as_ptr(), MB_YESNO | MB_ICONWARNING) == IDYES {
-                                        let _ = self.storage.delete_session(&sid);
+                                        if let Err(e) = self.storage.delete_session(&sid) {
+                                            self.toast_msg = format!("删除失败 ({e})");
+                                            self.update_status_bar();
+                                            return;
+                                        }
                                         // Detach deleted SessionId from open tabs so a later same-name session won't bind!
                                         for p in &mut self.panes {
                                             if p.session_id.as_deref() == Some(&sid) {

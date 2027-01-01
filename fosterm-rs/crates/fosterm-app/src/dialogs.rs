@@ -418,6 +418,17 @@ pub fn show_session_editor_dialog(
             jump_labels.push(format!("{} ({}@{}:{})", s.name, s.username, s.host, s.port));
         }
     }
+    if let Some(id) = &initial.jump_session_id {
+        if !jump_ids.iter().any(|entry| entry.as_ref() == Some(id)) {
+            jump_ids.push(Some(id.clone()));
+            jump_labels.push(format!("跳板机不可用，请重新选择 ({id})"));
+        }
+    }
+    let mut term_names = SUPPORTED_TERM_TYPES.to_vec();
+    if !term_names.iter().any(|name| name.eq_ignore_ascii_case(&initial.term_type)) {
+        term_names.push(initial.term_type.as_str());
+    }
+    let term_names_for_save: Vec<String> = term_names.iter().map(|s| s.to_string()).collect();
     let jump_idx = initial
         .jump_session_id
         .as_ref()
@@ -514,11 +525,11 @@ pub fn show_session_editor_dialog(
 
             let y7 = row(&mut y, "终端类型 / 编码:");
             let h_term = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(128), s(y7), s(174), s(200), ID_TERM);
-            let term_idx = SUPPORTED_TERM_TYPES
+            let term_idx = term_names
                 .iter()
                 .position(|&t| t.eq_ignore_ascii_case(&initial.term_type))
                 .unwrap_or(0);
-            add_combo_items(h_term, SUPPORTED_TERM_TYPES, term_idx);
+            add_combo_items(h_term, &term_names, term_idx);
 
             let h_enc = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(308), s(y7), s(120), s(100), 221);
             let enc_idx = if initial.encoding.eq_ignore_ascii_case("GBK") { 1 } else { 0 };
@@ -672,7 +683,7 @@ pub fn show_session_editor_dialog(
                     }
                     let term_idx = unsafe { SendMessageW(cs[8], CB_GETCURSEL, 0, 0) }.max(0) as usize;
                     out_session.term_type = normalize_term_type(
-                        SUPPORTED_TERM_TYPES.get(term_idx).copied().unwrap_or("xterm-256color"),
+                        term_names_for_save.get(term_idx).map(String::as_str).unwrap_or("xterm-256color"),
                     );
                     let com_idx = unsafe { SendMessageW(cs[9], CB_GETCURSEL, 0, 0) }.max(0) as usize;
                     if let Some(p) = com_labels_cmd.borrow().get(com_idx) {
@@ -1488,7 +1499,7 @@ pub fn show_import_preview_dialog(
 
     let mut summary = format!(
         "来源文件：{}\r\n\
-         可导入会话：{} 个（SSH / 串口）\r\n\
+         可导入会话：{} 个\r\n\
          暂不支持协议：{} 个\r\n\
          需重新填写密码：{} 个\r\n\r\n",
         preview.source_label,
@@ -1496,6 +1507,9 @@ pub fn show_import_preview_dialog(
         preview.unsupported_items.len(),
         preview.credentials_needing_reentry.len(),
     );
+    for warning in &preview.warnings {
+        summary.push_str(&format!("• {warning}\r\n"));
+    }
     if !preview.unsupported_items.is_empty() {
         summary.push_str("【暂未迁移的项目（原文件保持不变）】\r\n");
         for item in preview.unsupported_items.iter().take(12) {
