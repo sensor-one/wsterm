@@ -15,8 +15,8 @@ use fosterm_core::sftp_policy::{
     format_byte_size, ConflictAction, ConflictChoice, TransferDirection,
 };
 use fosterm_core::{
-    format_tunnel_rules, normalize_term_type, parse_tunnel_rules, AppSettings, AppTheme,
-    AuthMethod, InputSettings, Protocol, QuickCommand, SerialFlowControl, SerialParity,
+    format_tunnel_rules, normalize_term_type, parse_tunnel_rules, AppLanguage, AppSettings,
+    AppTheme, AuthMethod, InputSettings, Protocol, QuickCommand, SerialFlowControl, SerialParity,
     SessionConfig, TuiRightClickMode, SUPPORTED_TERM_TYPES,
 };
 use fosterm_import::legacy::{DuplicatePolicy, LegacyImportPreview};
@@ -1582,7 +1582,7 @@ pub fn show_settings_dialog(
     const ID_HERDR_PRESET: u16 = 403;
 
     let mut draft = current.clone();
-    let ctrls = std::rc::Rc::new(std::cell::RefCell::new([ptr::null_mut::<std::ffi::c_void>(); 12]));
+    let ctrls = std::rc::Rc::new(std::cell::RefCell::new([ptr::null_mut::<std::ffi::c_void>(); 13]));
     let ctrls_build = ctrls.clone();
     let ctrls_cmd = ctrls.clone();
     let out_slot = std::rc::Rc::new(std::cell::RefCell::new(None::<AppSettings>));
@@ -1592,9 +1592,9 @@ pub fn show_settings_dialog(
         hinst,
         owner,
         owner,
-        "系统选项",
+        "系统选项 / Options",
         435,
-        455,
+        488,
         |dlg, font, dpi| {
             let s = |v| scale_px(v, dpi);
             let mut y = 14;
@@ -1605,7 +1605,7 @@ pub fn show_settings_dialog(
                 cur
             };
 
-            let y0 = row(&mut y, "界面主题:");
+            let y0 = row(&mut y, "界面主题 / Theme:");
             let h_theme = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(172), s(y0), s(232), s(120), 410);
             add_combo_items(
                 h_theme,
@@ -1614,6 +1614,17 @@ pub fn show_settings_dialog(
                     AppTheme::Dark => 0,
                     AppTheme::Obsidian => 1,
                     AppTheme::Light => 2,
+                },
+            );
+
+            let y_lang = row(&mut y, "界面语言 / Language:");
+            let h_lang = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(172), s(y_lang), s(232), s(100), 422);
+            add_combo_items(
+                h_lang,
+                &["简体中文 (Chinese)", "English (US)"],
+                match current.language {
+                    AppLanguage::ZhCn => 0,
+                    AppLanguage::EnUs => 1,
                 },
             );
 
@@ -1667,7 +1678,7 @@ pub fn show_settings_dialog(
 
             *ctrls_build.borrow_mut() = [
                 h_theme, h_font, h_term, h_qbw, h_tmin, h_tmax, h_ka, h_sftp, h_hl, h_rc, h_ctrlv,
-                h_osc52,
+                h_osc52, h_lang,
             ];
         },
         move |_dlg, cmd| {
@@ -1714,6 +1725,12 @@ pub fn show_settings_dialog(
                     draft.input.tui_right_click_mode = TuiRightClickMode::from_index(rc_idx);
                     draft.input.ctrl_v_paste_in_tui = unsafe { SendMessageW(cs[10], BM_GETCHECK, 0, 0) == BST_CHECKED as isize };
                     draft.input.allow_osc52_write = unsafe { SendMessageW(cs[11], BM_GETCHECK, 0, 0) == BST_CHECKED as isize };
+                    let lang_i = unsafe { SendMessageW(cs[12], CB_GETCURSEL, 0, 0) };
+                    draft.language = if lang_i == 1 {
+                        AppLanguage::EnUs
+                    } else {
+                        AppLanguage::ZhCn
+                    };
                     *out_cmd.borrow_mut() = Some(draft.clone());
                     Some(ID_OK)
                 }

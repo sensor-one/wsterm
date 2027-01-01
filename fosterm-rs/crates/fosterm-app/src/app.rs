@@ -20,6 +20,7 @@ use crate::dialogs::{
     show_transfer_queue_dialog, StorageFailureAction, TransferQueueAction,
 };
 use crate::ext_launch::{launch_rdp_session, launch_web_session};
+use crate::i18n::{tr, UiChromeLabels};
 use crate::logger::SessionLogger;
 use crate::pane::{
     ConnectionEpoch, PaneId, PaneSelection, PendingPasteTimer, SftpAsyncMsg, TabSftpState,
@@ -474,6 +475,14 @@ impl MainApp {
         let bg_brush = unsafe { CreateSolidBrush(bg_col) };
         let panel_brush = unsafe { CreateSolidBrush(panel_col) };
 
+        let (left_panel, right_panel) = if settings.sidebars_swapped {
+            (SidePanelKind::Sftp, SidePanelKind::Sessions)
+        } else {
+            (SidePanelKind::Sessions, SidePanelKind::Sftp)
+        };
+        let init_left_w = settings.left_sidebar_width.clamp(150, 520);
+        let init_right_w = settings.right_sidebar_width.clamp(180, 600);
+
         Some(Self {
             hinst,
             hwnd,
@@ -499,10 +508,10 @@ impl MainApp {
             bg_brush,
             panel_brush,
             dark_mode,
-            left_panel: SidePanelKind::Sessions,
-            right_panel: SidePanelKind::Sftp,
-            left_w: 225,
-            right_w: 295,
+            left_panel,
+            right_panel,
+            left_w: init_left_w,
+            right_w: init_right_w,
             drag_mode: DragMode::None,
             left_splitter_rc: zero_rect(),
             right_splitter_rc: zero_rect(),
@@ -604,98 +613,126 @@ impl MainApp {
     }
 
     fn build_menu(&mut self) {
+        let lang = self.settings.language;
+        let ui = UiChromeLabels::for_lang(lang);
         unsafe {
+            let old_menu = self.hmenu;
             let menu = CreateMenu();
 
             let file_menu = CreatePopupMenu();
-            append_menu_item(file_menu, IDM_NEW_SSH, "新建 SSH 会话(&S)...");
-            append_menu_item(file_menu, IDM_NEW_TELNET, "新建 Telnet 会话...");
-            append_menu_item(file_menu, IDM_NEW_RLOGIN, "新建 RLogin 会话...");
-            append_menu_item(file_menu, IDM_NEW_SERIAL, "新建串口会话(&R)...");
-            append_menu_item(file_menu, IDM_NEW_RDP, "新建 RDP 远程桌面...");
-            append_menu_item(file_menu, IDM_NEW_WEB, "新建 Web 收藏...");
-            append_menu_item(file_menu, IDM_NEW_LOCAL, "新建默认本地终端(&L)\tCtrl+Shift+T");
+            append_menu_item(file_menu, IDM_NEW_SSH, tr(lang, "新建 SSH 会话(&S)...", "New &SSH Session..."));
+            append_menu_item(file_menu, IDM_NEW_TELNET, tr(lang, "新建 Telnet 会话...", "New Telnet Session..."));
+            append_menu_item(file_menu, IDM_NEW_RLOGIN, tr(lang, "新建 RLogin 会话...", "New RLogin Session..."));
+            append_menu_item(file_menu, IDM_NEW_SERIAL, tr(lang, "新建串口会话(&R)...", "New Se&rial Session..."));
+            append_menu_item(file_menu, IDM_NEW_RDP, tr(lang, "新建 RDP 远程桌面...", "New RDP Session..."));
+            append_menu_item(file_menu, IDM_NEW_WEB, tr(lang, "新建 Web 收藏...", "New Web Bookmark..."));
+            append_menu_item(file_menu, IDM_NEW_LOCAL, tr(lang, "新建默认本地终端(&L)\tCtrl+Shift+T", "New &Local Shell\tCtrl+Shift+T"));
 
             // Discovered local shells & WSL distributions submenu (Task 1.3)
             let shell_menu = CreatePopupMenu();
             for (i, sh) in self.discovered_shells.iter().take(20).enumerate() {
                 append_menu_item(shell_menu, IDM_SHELL_BASE + i as u16, &sh.label);
             }
-            append_submenu(file_menu, shell_menu, "打开本地终端 / WSL");
+            append_submenu(file_menu, shell_menu, tr(lang, "打开本地终端 / WSL", "Open Local Shell / WSL"));
 
             // Recent connections submenu (Task 1.2)
             let recent_menu = CreatePopupMenu();
             self.recent_menu = recent_menu;
-            append_submenu(file_menu, recent_menu, "最近连接");
+            append_submenu(file_menu, recent_menu, tr(lang, "最近连接", "Recent Sessions"));
 
             AppendMenuW(file_menu, MF_SEPARATOR, 0, ptr::null());
-            append_menu_item(file_menu, IDM_IMPORT_LEGACY_DB, "从旧版 FOSTerm (server.db) 迁移导入...");
-            append_menu_item(file_menu, IDM_IMPORT_CRT_SESSIONS, "导入 SecureCRT 会话目录...");
-            append_menu_item(file_menu, IDM_IMPORT_CRT_BUTTONS, "导入 SecureCRT 快捷按钮 (.ini)...");
-            append_menu_item(file_menu, IDM_IMPORT_WINDTERM, "导入 WindTerm 会话 (.sessions)...");
+            append_menu_item(file_menu, IDM_IMPORT_LEGACY_DB, tr(lang, "从旧版 FOSTerm (server.db) 迁移导入...", "Import Legacy FOSTerm (server.db)..."));
+            append_menu_item(file_menu, IDM_IMPORT_CRT_SESSIONS, tr(lang, "导入 SecureCRT 会话目录...", "Import SecureCRT Sessions..."));
+            append_menu_item(file_menu, IDM_IMPORT_CRT_BUTTONS, tr(lang, "导入 SecureCRT 快捷按钮 (.ini)...", "Import SecureCRT ButtonBar (.ini)..."));
+            append_menu_item(file_menu, IDM_IMPORT_WINDTERM, tr(lang, "导入 WindTerm 会话 (.sessions)...", "Import WindTerm Sessions (.sessions)..."));
             AppendMenuW(file_menu, MF_SEPARATOR, 0, ptr::null());
-            append_menu_item(file_menu, IDM_OPEN_DATA_DIR, "打开数据目录...");
-            append_menu_item(file_menu, IDM_EXIT, "退出(&X)");
-            append_submenu(menu, file_menu, "文件(&F)");
+            append_menu_item(file_menu, IDM_OPEN_DATA_DIR, tr(lang, "打开数据目录...", "Open Data Directory..."));
+            append_menu_item(file_menu, IDM_EXIT, tr(lang, "退出(&X)", "E&xit"));
+            append_submenu(menu, file_menu, ui.menu_file);
 
             let edit_menu = CreatePopupMenu();
-            append_menu_item(edit_menu, IDM_EDIT_COPY, "复制选中(&C)\tCtrl+Shift+C");
-            append_menu_item(edit_menu, IDM_EDIT_PASTE, "粘贴(&V)\tCtrl+Shift+V");
-            append_menu_item(edit_menu, IDM_EDIT_COPY_ALL, "复制全部缓冲(&A)");
+            append_menu_item(edit_menu, IDM_EDIT_COPY, tr(lang, "复制选中(&C)\tCtrl+Shift+C", "&Copy Selection\tCtrl+Shift+C"));
+            append_menu_item(edit_menu, IDM_EDIT_PASTE, tr(lang, "粘贴(&V)\tCtrl+Shift+V", "&Paste\tCtrl+Shift+V"));
+            append_menu_item(edit_menu, IDM_EDIT_COPY_ALL, tr(lang, "复制全部缓冲(&A)", "Copy &All Buffer"));
             AppendMenuW(edit_menu, MF_SEPARATOR, 0, ptr::null());
-            append_menu_item(edit_menu, IDM_EDIT_FIND, "查找(&F)...\tCtrl+Shift+F");
-            append_menu_item(edit_menu, IDM_EDIT_CLEAR, "清屏并清空回滚(&L)");
+            append_menu_item(edit_menu, IDM_EDIT_FIND, tr(lang, "查找(&F)...\tCtrl+Shift+F", "&Find...\tCtrl+Shift+F"));
+            append_menu_item(edit_menu, IDM_EDIT_CLEAR, tr(lang, "清屏并清空回滚(&L)", "C&lear Screen & Scrollback"));
             AppendMenuW(edit_menu, MF_SEPARATOR, 0, ptr::null());
-            append_menu_item(edit_menu, IDM_EDIT_READONLY, "只读模式（防误操作）(&R)");
-            append_menu_item(edit_menu, IDM_EDIT_LOG_TOGGLE, "开始 / 停止会话日志...");
-            append_menu_item(edit_menu, IDM_EDIT_LOG_OPEN, "打开当前日志文件");
-            append_menu_item(edit_menu, IDM_EDIT_CANCEL_PASTE, "取消正在进行的逐行粘贴");
-            append_submenu(menu, edit_menu, "编辑(&E)");
+            append_menu_item(edit_menu, IDM_EDIT_READONLY, tr(lang, "只读模式（防误操作）(&R)", "&Read-Only Lock"));
+            append_menu_item(edit_menu, IDM_EDIT_LOG_TOGGLE, tr(lang, "开始 / 停止会话日志...", "Start / Stop Session Log..."));
+            append_menu_item(edit_menu, IDM_EDIT_LOG_OPEN, tr(lang, "打开当前日志文件", "Open Active Log File"));
+            append_menu_item(edit_menu, IDM_EDIT_CANCEL_PASTE, tr(lang, "取消正在进行的逐行粘贴", "Cancel Paced Paste"));
+            append_submenu(menu, edit_menu, ui.menu_edit);
 
             let view_menu = CreatePopupMenu();
-            append_menu_item(view_menu, IDM_TOGGLE_LEFT, "显示左侧栏");
-            append_menu_item(view_menu, IDM_TOGGLE_RIGHT, "显示右侧栏");
-            append_menu_item(view_menu, IDM_SWAP_SIDES, "互换左右侧栏位置 (会话 ↔ SFTP)");
+            append_menu_item(view_menu, IDM_TOGGLE_LEFT, tr(lang, "显示左侧栏", "Show Left Sidebar"));
+            append_menu_item(view_menu, IDM_TOGGLE_RIGHT, tr(lang, "显示右侧栏", "Show Right Sidebar"));
+            append_menu_item(view_menu, IDM_SWAP_SIDES, tr(lang, "互换左右侧栏位置 (会话 ↔ SFTP)", "Swap Sidebars (Sessions <-> SFTP)"));
             AppendMenuW(view_menu, MF_SEPARATOR, 0, ptr::null());
-            append_menu_item(view_menu, IDM_SPLIT_RIGHT, "左右分屏（克隆当前会话）");
-            append_menu_item(view_menu, IDM_SPLIT_DOWN, "上下分屏（克隆当前会话）");
-            append_menu_item(view_menu, IDM_SPLIT_MERGE_NEXT, "合并右侧标签到当前分屏");
-            append_menu_item(view_menu, IDM_SPLIT_DETACH_PANE, "拆出当前分屏为独立标签");
-            append_menu_item(view_menu, IDM_SPLIT_CLOSE_PANE, "关闭当前分屏窗格");
+            append_menu_item(view_menu, IDM_SPLIT_RIGHT, tr(lang, "左右分屏（克隆当前会话）", "Split Right (Clone Pane)"));
+            append_menu_item(view_menu, IDM_SPLIT_DOWN, tr(lang, "上下分屏（克隆当前会话）", "Split Down (Clone Pane)"));
+            append_menu_item(view_menu, IDM_SPLIT_MERGE_NEXT, tr(lang, "合并右侧标签到当前分屏", "Merge Right Tab into Split"));
+            append_menu_item(view_menu, IDM_SPLIT_DETACH_PANE, tr(lang, "拆出当前分屏为独立标签", "Detach Split Pane to Tab"));
+            append_menu_item(view_menu, IDM_SPLIT_CLOSE_PANE, tr(lang, "关闭当前分屏窗格", "Close Focused Split Pane"));
             AppendMenuW(view_menu, MF_SEPARATOR, 0, ptr::null());
-            append_menu_item(view_menu, IDM_TOGGLE_BROADCAST_BAR, "命令输入与多目标广播栏\tCtrl+Shift+B");
-            append_menu_item(view_menu, IDM_TOGGLE_QUICK_BAR, "显示底部快捷命令栏");
+            append_menu_item(view_menu, IDM_TOGGLE_BROADCAST_BAR, tr(lang, "命令输入与多目标广播栏\tCtrl+Shift+B", "Command Input & Broadcast\tCtrl+Shift+B"));
+            append_menu_item(view_menu, IDM_TOGGLE_QUICK_BAR, tr(lang, "显示底部快捷命令栏", "Show Quick Command Bar"));
             AppendMenuW(view_menu, MF_SEPARATOR, 0, ptr::null());
-            append_menu_item(view_menu, IDM_ZOOM_IN, "放大字体\tCtrl+=");
-            append_menu_item(view_menu, IDM_ZOOM_OUT, "缩小字体\tCtrl+-");
-            append_menu_item(view_menu, IDM_ZOOM_RESET, "重置字号\tCtrl+0");
-            append_menu_item(view_menu, IDM_FULLSCREEN, "全屏模式\tF11");
-            append_submenu(menu, view_menu, "视图(&V)");
+            append_menu_item(view_menu, IDM_ZOOM_IN, tr(lang, "放大字体\tCtrl+=", "Zoom In\tCtrl+="));
+            append_menu_item(view_menu, IDM_ZOOM_OUT, tr(lang, "缩小字体\tCtrl+-", "Zoom Out\tCtrl+-"));
+            append_menu_item(view_menu, IDM_ZOOM_RESET, tr(lang, "重置字号\tCtrl+0", "Reset Zoom\tCtrl+0"));
+            append_menu_item(view_menu, IDM_FULLSCREEN, tr(lang, "全屏模式\tF11", "Fullscreen\tF11"));
+            append_submenu(menu, view_menu, ui.menu_view);
 
             let tools_menu = CreatePopupMenu();
-            append_menu_item(tools_menu, IDM_CONNECT_SFTP, "连接当前会话 SFTP");
-            append_menu_item(tools_menu, IDM_LOCATE_SFTP_CWD, "定位 SFTP 到 SSH 当前目录");
-            append_menu_item(tools_menu, IDM_OPEN_STANDALONE_SFTP, "打开当前主机独立 SFTP 标签页");
+            append_menu_item(tools_menu, IDM_CONNECT_SFTP, tr(lang, "连接当前会话 SFTP", "Connect SFTP for Current Session"));
+            append_menu_item(tools_menu, IDM_LOCATE_SFTP_CWD, tr(lang, "定位 SFTP 到 SSH 当前目录", "Sync SFTP to SSH Working Dir"));
+            append_menu_item(tools_menu, IDM_OPEN_STANDALONE_SFTP, tr(lang, "打开当前主机独立 SFTP 标签页", "Open Standalone SFTP Tab"));
             AppendMenuW(tools_menu, MF_SEPARATOR, 0, ptr::null());
-            append_menu_item(tools_menu, IDM_QCMD_MANAGE, "管理快捷命令...");
-            append_menu_item(tools_menu, IDM_KNOWN_HOSTS_MGR, "SSH 主机指纹与密钥管理...");
+            append_menu_item(tools_menu, IDM_QCMD_MANAGE, tr(lang, "管理快捷命令...", "Manage Quick Commands..."));
+            append_menu_item(tools_menu, IDM_KNOWN_HOSTS_MGR, tr(lang, "SSH 主机指纹与密钥管理...", "SSH Known Hosts & Keys..."));
             AppendMenuW(tools_menu, MF_SEPARATOR, 0, ptr::null());
-            append_menu_item(tools_menu, IDM_TAB_RECONNECT, "重新连接当前窗格");
-            append_menu_item(tools_menu, IDM_TAB_RECONNECT_ALL, "重新连接全部窗格");
-            append_menu_item(tools_menu, IDM_TAB_DISCONNECT, "断开当前窗格");
+            append_menu_item(tools_menu, IDM_TAB_RECONNECT, tr(lang, "重新连接当前窗格", "Reconnect Current Pane"));
+            append_menu_item(tools_menu, IDM_TAB_RECONNECT_ALL, tr(lang, "重新连接全部窗格", "Reconnect All Panes"));
+            append_menu_item(tools_menu, IDM_TAB_DISCONNECT, tr(lang, "断开当前窗格", "Disconnect Current Pane"));
             AppendMenuW(tools_menu, MF_SEPARATOR, 0, ptr::null());
-            append_menu_item(tools_menu, IDM_SETTINGS, "系统选项(&O)...");
-            append_submenu(menu, tools_menu, "工具(&T)");
+            append_menu_item(tools_menu, IDM_SETTINGS, tr(lang, "系统选项(&O)...", "&Options..."));
+            append_submenu(menu, tools_menu, ui.menu_tools);
 
             let help_menu = CreatePopupMenu();
-            append_menu_item(help_menu, IDM_ABOUT, "关于 FOSTerm(&A)");
-            append_submenu(menu, help_menu, "帮助(&H)");
+            append_menu_item(help_menu, IDM_ABOUT, tr(lang, "关于 FOSTerm(&A)", "&About FOSTerm"));
+            append_submenu(menu, help_menu, ui.menu_help);
 
             SetMenu(self.hwnd, menu);
+            if !old_menu.is_null() {
+                DestroyMenu(old_menu);
+            }
             self.hmenu = menu;
             self.refresh_recent_menu();
             self.sync_menu_checks();
+            self.sync_action_states();
         }
+    }
+
+    fn apply_language_labels(&self) {
+        let ui = UiChromeLabels::for_lang(self.settings.language);
+        set_window_text(self.qc_lbl_target, ui.quick_connect_lbl);
+        set_window_text(self.qc_lbl_pwd, ui.password_lbl);
+        set_window_text(self.qc_btn_connect, ui.connect_btn);
+        set_window_text(self.qc_btn_local, ui.new_local_btn);
+        set_window_text(self.sess_btn_new, ui.btn_new);
+        set_window_text(self.sftp_btn_refresh, ui.btn_refresh);
+        set_window_text(self.sftp_btn_locate, ui.btn_locate);
+        set_window_text(self.sftp_btn_connect, ui.btn_connect_sftp);
+        set_window_text(self.sftp_btn_upload, ui.btn_upload);
+        set_window_text(self.sftp_btn_upload_dir, ui.btn_upload_dir);
+        set_window_text(self.sftp_btn_download, ui.btn_download);
+        set_window_text(self.sftp_btn_mkdir, ui.btn_mkdir);
+        set_window_text(self.sftp_btn_queue, ui.btn_queue);
+        set_window_text(self.sftp_btn_go, ui.btn_go);
+        set_window_text(self.qcmd_btn_manage, ui.btn_manage);
+        set_window_text(self.bc_send_btn, ui.btn_send);
+        set_window_text(self.bc_stop_btn, ui.btn_stop);
     }
 
     fn refresh_recent_menu(&mut self) {
@@ -1016,6 +1053,7 @@ impl MainApp {
 
         self.status_bar = mk_child(self.hinst, self.hwnd, self.ui_font, "msctls_statusbar32", "", 0, IDC_STATUSBAR);
 
+        self.apply_language_labels();
         self.refresh_session_tree();
         self.refresh_quick_cmd_groups();
 
@@ -2397,7 +2435,16 @@ impl MainApp {
     fn swap_sidebars(&mut self) {
         std::mem::swap(&mut self.left_panel, &mut self.right_panel);
         std::mem::swap(&mut self.left_w, &mut self.right_w);
-        self.toast_msg = "已互换左右侧栏位置".to_string();
+        self.settings.sidebars_swapped = self.left_panel == SidePanelKind::Sftp;
+        self.settings.left_sidebar_width = self.left_w;
+        self.settings.right_sidebar_width = self.right_w;
+        let _ = self.storage.save_settings(&self.settings);
+        self.toast_msg = tr(
+            self.settings.language,
+            "已互换左右侧栏位置",
+            "Swapped left and right sidebars",
+        )
+        .to_string();
         self.relayout();
         self.update_status_bar();
     }
@@ -5052,6 +5099,8 @@ impl MainApp {
                             pane.resize_pty_if_changed(c, r);
                         }
                     }
+                    self.build_menu();
+                    self.apply_language_labels();
                     self.sync_tab_strip();
                     self.relayout();
                     self.sync_canvas_snapshot();
@@ -5373,8 +5422,9 @@ impl MainApp {
                 );
             };
 
-            draw_header(self.session_header_rc, "会话管理  (拖动标题互换左右)");
-            draw_header(self.sftp_header_rc, "SFTP 文件管理  (拖动标题互换左右)");
+            let ui = UiChromeLabels::for_lang(self.settings.language);
+            draw_header(self.session_header_rc, ui.sessions_header);
+            draw_header(self.sftp_header_rc, ui.sftp_header);
 
             SelectObject(hdc, old_font);
             SelectObject(hdc, old_pen);
@@ -5637,6 +5687,11 @@ unsafe extern "system" fn main_wnd_proc(
             app.drag_mode = DragMode::None;
             if !matches!(mode, DragMode::None) {
                 ReleaseCapture();
+            }
+            if matches!(mode, DragMode::ResizeLeft | DragMode::ResizeRight) {
+                app.settings.left_sidebar_width = app.left_w;
+                app.settings.right_sidebar_width = app.right_w;
+                let _ = app.storage.save_settings(&app.settings);
             }
             if let DragMode::SwapHeader(kind) = mode {
                 let currently_left = app.left_panel == kind;

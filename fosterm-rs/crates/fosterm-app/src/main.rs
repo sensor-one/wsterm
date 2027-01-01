@@ -11,6 +11,7 @@ mod autocomplete;
 mod broadcast;
 mod dialogs;
 mod ext_launch;
+mod i18n;
 mod logger;
 mod pane;
 mod shells;

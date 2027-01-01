@@ -422,11 +422,21 @@ pub enum AppTheme {
     Light,
 }
 
+/// UI display language (Task 6.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppLanguage {
+    #[default]
+    ZhCn,
+    EnUs,
+}
+
 /// Persisted global application settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
     pub theme: AppTheme,
+    pub language: AppLanguage,
     pub font_family: String,
     pub font_size: f32,
     pub scrollback_lines: usize,
@@ -438,6 +448,9 @@ pub struct AppSettings {
     pub show_quick_cmd_bar: bool,
     pub show_session_sidebar: bool,
     pub show_sftp_sidebar: bool,
+    pub left_sidebar_width: i32,
+    pub right_sidebar_width: i32,
+    pub sidebars_swapped: bool,
     pub ssh_keepalive_secs: u64,
     pub tab_min_width: u32,
     pub tab_max_width: u32,
@@ -448,6 +461,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             theme: AppTheme::Dark,
+            language: AppLanguage::ZhCn,
             font_family: "Cascadia Mono".to_string(),
             font_size: 14.0,
             scrollback_lines: 10_000,
@@ -459,6 +473,9 @@ impl Default for AppSettings {
             show_quick_cmd_bar: true,
             show_session_sidebar: true,
             show_sftp_sidebar: true,
+            left_sidebar_width: 225,
+            right_sidebar_width: 295,
+            sidebars_swapped: false,
             ssh_keepalive_secs: 30,
             tab_min_width: 96,
             tab_max_width: 220,

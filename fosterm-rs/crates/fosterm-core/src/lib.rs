@@ -5,6 +5,7 @@ pub mod models;
 pub mod path_resolver;
 pub mod quick_command;
 pub mod sftp_policy;
+pub mod update_policy;
 
 pub use input_settings::{
     resolve_effective_input_settings, InputSettings, SessionInputOverrides, TuiRightClickMode,
