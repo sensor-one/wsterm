@@ -2,8 +2,12 @@
 
 use crate::app::*;
 use crate::dialogs::{
-    show_playbook_manager_dialog, show_tunnel_manager_dialog, PlaybookManagerAction,
-    TunnelManagerAction,
+    show_playbook_manager_dialog, show_tunnel_manager_dialog, show_update_dialog,
+    PlaybookManagerAction, TunnelManagerAction, UpdateDialogAction,
+};
+use fosterm_core::update_policy::{
+    evaluate_update, parse_manifest_json, read_feed_url_from_config_file, resolve_manifest_url,
+    UpdateCheckDecision, DEFAULT_INTRANET_FEED_URL,
 };
 use fosterm_core::{
     parse_quick_command_steps, EscapeMode, PlaybookProfile, QuickCommandStep, StandaloneTunnel,
@@ -320,6 +324,126 @@ impl MainApp {
         }
         self.update_status_bar();
     }
+
+    /// M16: Check intranet update manifest (`latest.json`), respecting skip-version & remind-later policy.
+    pub(in crate::app) fn check_for_updates_interactive(&mut self) {
+        let current_ver = env!("CARGO_PKG_VERSION");
+        let app_dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+
+        let feed_url = if !self.settings.update_feed_url.trim().is_empty() {
+            self.settings.update_feed_url.trim().to_string()
+        } else if let Some(cfg_url) = app_dir
+            .as_deref()
+            .and_then(read_feed_url_from_config_file)
+        {
+            cfg_url
+        } else {
+            DEFAULT_INTRANET_FEED_URL.to_string()
+        };
+
+        let mut manifest_opt = None;
+        let status_text = match resolve_manifest_url(&feed_url) {
+            None => format!("无效的更新源 URL（仅允许 HTTP/HTTPS）: {feed_url}"),
+            Some(manifest_url) => match fetch_intranet_manifest_bytes(&manifest_url) {
+                Err(e) => format!(
+                    "无法连接内网更新源 {manifest_url}：\n{e}\n\n提示：离线升级请直接运行脚本 scripts/apply-update.ps1 并核验 SHA-256。"
+                ),
+                Ok(bytes) => match parse_manifest_json(&bytes, &manifest_url, current_ver) {
+                    Err(e) => format!("更新清单解析失败 ({manifest_url})：{e}"),
+                    Ok(m) => match evaluate_update(
+                        current_ver,
+                        &self.settings.skipped_update_version,
+                        m,
+                    ) {
+                        UpdateCheckDecision::UpToDate => {
+                            format!("当前已是最新版本 v{current_ver}。")
+                        }
+                        UpdateCheckDecision::SkippedVersion(sm) => {
+                            let ver = sm.version.clone();
+                            manifest_opt = Some(sm);
+                            format!("发现版本 v{ver}（此前已标记跳过）。")
+                        }
+                        UpdateCheckDecision::UpdateAvailable(avail) => {
+                            let ver = avail.version.clone();
+                            manifest_opt = Some(avail);
+                            format!("发现新版本 v{ver}！")
+                        }
+                    },
+                },
+            },
+        };
+
+        let action = show_update_dialog(
+            self.hinst,
+            self.hwnd,
+            current_ver,
+            &feed_url,
+            &self.settings.skipped_update_version,
+            &status_text,
+            manifest_opt.as_ref(),
+        );
+
+        match action {
+            UpdateDialogAction::RemindLater(new_feed) => {
+                if !new_feed.is_empty() && new_feed != self.settings.update_feed_url {
+                    self.settings.update_feed_url = new_feed;
+                    let _ = self.storage.save_settings(&self.settings);
+                }
+                self.toast_msg = "已记录更新设置，下次可随时检查".to_string();
+            }
+            UpdateDialogAction::SkipVersion { feed_url, version } => {
+                if !feed_url.is_empty() {
+                    self.settings.update_feed_url = feed_url;
+                }
+                self.settings.skipped_update_version = version.clone();
+                let _ = self.storage.save_settings(&self.settings);
+                self.toast_msg = format!("已跳过版本 v{version}");
+            }
+            UpdateDialogAction::OpenDownload {
+                feed_url,
+                package_url,
+            } => {
+                if !feed_url.is_empty() {
+                    self.settings.update_feed_url = feed_url;
+                    let _ = self.storage.save_settings(&self.settings);
+                }
+                match launch_web_session(&package_url) {
+                    Ok(msg) => self.toast_msg = msg,
+                    Err(e) => self.toast_msg = format!("打开更新包链接失败: {e}"),
+                }
+            }
+        }
+        self.update_status_bar();
+    }
+}
+
+/// Fetch an HTTP/HTTPS intranet manifest with a strict 4-second timeout using Windows built-in PowerShell
+/// (zero extra TLS/HTTP crates in Cargo.lock).
+fn fetch_intranet_manifest_bytes(url: &str) -> Result<Vec<u8>, String> {
+    let valid = crate::ext_launch::validate_web_url(url)?;
+    let out = std::process::Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            &format!(
+                "$ProgressPreference='SilentlyContinue'; (Invoke-WebRequest -UseBasicParsing -TimeoutSec 4 -Uri '{}').Content",
+                valid.replace('\'', "''")
+            ),
+        ])
+        .output()
+        .map_err(|e| format!("启动更新请求失败: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if err.is_empty() {
+            "请求超时或目标不可达".to_string()
+        } else {
+            err
+        });
+    }
+    Ok(out.stdout)
 }
 
 /// Execute playbook steps sequentially on a Tokio task with 20ms cancellation polling
@@ -458,5 +582,149 @@ mod tests {
                     .unwrap_or(true)
             );
         });
+    }
+
+    /// M16: Complete end-to-end replacement rehearsal using sanitized data in an isolated temp dir:
+    /// Import (WindTerm + SecureCRT + XShell) -> DB persist & reopen -> $TERM inheritance ->
+    /// Herdr vs Shell split isolation + OSC 99 -> Cancellable Playbook -> Workspace save & restore ->
+    /// Consistent backup + corrupt restore isolation -> Intranet update policy & SHA-256 verification.
+    #[test]
+    fn m16_full_e2e_rehearsal_import_herdr_workspace_backup_update() {
+        use crate::split_layout::{SplitOrientation, TabWorkspace};
+        use fosterm_core::update_policy::{
+            evaluate_update, parse_manifest_json, verify_sha256_hex, UpdateCheckDecision,
+        };
+        use fosterm_core::{
+            RestorablePane, RestorableSplitNode, RestorableTab, WorkspaceSnapshot,
+        };
+        use fosterm_import::legacy::{resolve_import_duplicates, DuplicatePolicy};
+        use fosterm_import::windterm::parse_windterm_from_path;
+        use fosterm_term::{
+            InputModifiers, KeyCode, KeyEvent, KeyEventKind, PaneInputState, TerminalEngine,
+        };
+
+        let dir = std::env::temp_dir().join(format!(
+            "fosterm_m16_e2e_{}",
+            Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("fosterm.db");
+        let backup_path = dir.join("fosterm-backup.db");
+        let corrupt_path = dir.join("corrupt.db");
+
+        // 1. Import sanitized WindTerm sessions (with jump host + RDP) -> commit -> reopen
+        let wt_file = dir.join("user.sessions");
+        std::fs::write(
+            &wt_file,
+            r#"[
+              {"session.uuid":"gw-1","session.label":"Bastion","session.protocol":"SSH","session.target":"ops@10.0.0.10:2222","session.group":"Prod"},
+              {"session.uuid":"app-1","session.label":"AppNode","session.protocol":"SSH2","session.target":"10.0.0.20","session.userName":"deploy","session.jumpServer":"gw-1","session.group":"Prod/App"},
+              {"session.uuid":"rdp-1","session.label":"WinJump","session.protocol":"RDP","session.target":"Administrator@10.0.0.30:3389"}
+            ]"#,
+        )
+        .unwrap();
+        let parsed = parse_windterm_from_path(&wt_file);
+        assert_eq!(parsed.sessions.len(), 3);
+        let storage = Storage::open(&db_path).unwrap();
+        let plan = resolve_import_duplicates(&parsed.sessions, &HashSet::new(), DuplicatePolicy::Skip);
+        storage.import_sessions(&plan.to_insert).unwrap();
+        drop(storage);
+
+        // Reopen DB and verify sessions, jump route, and $TERM inheritance
+        let mut storage = Storage::open(&db_path).unwrap();
+        let sessions = storage.list_sessions().unwrap();
+        assert_eq!(sessions.len(), 3);
+        let app_sess = sessions.iter().find(|s| s.name == "AppNode").unwrap();
+        assert_eq!(app_sess.ssh_route(&sessions).unwrap().len(), 2);
+        assert!(app_sess.inherits_global_term_type());
+        assert_eq!(app_sess.effective_term_type("vt220"), "vt220");
+
+        // 2. Dual-pane Herdr (A) vs Shell (B) split & OSC 99 notification isolation
+        let mut ws = TabWorkspace::new(PaneId(1));
+        ws.split_focused(PaneId(2), SplitOrientation::Vertical);
+        let mut eng_herdr = TerminalEngine::new(80, 24, 1000);
+        let mut in_herdr = PaneInputState::new();
+        let res_done = eng_herdr.feed_with_events(
+            b"\x1b[?1049h\x1b[>3u\x1b]99;i=e2e:d=0:p=title;Deploy\x07\x1b]99;i=e2e:d=1:p=body;Done\x07",
+        );
+        assert_eq!(res_done.notifications.len(), 1);
+        assert_eq!(res_done.notifications[0].title, "Deploy");
+        assert_eq!(res_done.notifications[0].body, "Done");
+        let modes_h = eng_herdr.mode_snapshot();
+        assert!(modes_h.is_tui_active());
+        let (kitty_release, hist) = in_herdr.handle_key(
+            KeyEvent {
+                code: KeyCode::Char('c'),
+                modifiers: InputModifiers { ctrl: true, shift: false, alt: false },
+                kind: KeyEventKind::Release,
+                text: None,
+            },
+            &modes_h,
+            &fosterm_core::InputSettings::default(),
+            false,
+        );
+        assert_eq!(hist, None, "Herdr TUI must never enter history");
+        assert!(matches!(kitty_release, KeyDecision::SendBytes(ref b) if String::from_utf8_lossy(b).contains(":3u")));
+
+        // 3. Workspace snapshot save -> reload (secret-free) -> resolve live session by stable ID
+        let snap = WorkspaceSnapshot {
+            tabs: vec![RestorableTab {
+                root: RestorableSplitNode::Leaf(RestorablePane {
+                    session_id: Some(app_sess.id.clone()),
+                    protocol: Protocol::Ssh,
+                    title: app_sess.name.clone(),
+                    host: app_sess.host.clone(),
+                    port: app_sess.port,
+                    username: app_sess.username.clone(),
+                    term_type: String::new(),
+                    encoding: "UTF-8".into(),
+                    sftp_only_tab: false,
+                    quick_cmd_group: None,
+                }),
+                focused_leaf_index: 0,
+            }],
+            active_tab: 0,
+        };
+        storage.save_workspace_snapshot(&snap).unwrap();
+        let loaded_snap = storage.load_workspace_snapshot().unwrap();
+        assert_eq!(loaded_snap.tabs.len(), 1);
+        if let RestorableSplitNode::Leaf(ref rp) = loaded_snap.tabs[0].root {
+            let resolved = sessions.iter().find(|s| Some(s.id.as_str()) == rp.session_id.as_deref()).unwrap();
+            assert_eq!(resolved.id, app_sess.id);
+            assert_eq!(resolved.jump_session_id, app_sess.jump_session_id);
+        } else {
+            panic!("expected Leaf");
+        }
+
+        // 4. Backup + corrupt restore isolation + valid restore
+        storage.backup_to_file(&backup_path).unwrap();
+        std::fs::write(&corrupt_path, b"CORRUPT_E2E_FILE".repeat(20)).unwrap();
+        assert!(storage.restore_from_file(&corrupt_path).is_err());
+        assert_eq!(storage.list_sessions().unwrap().len(), 3);
+        storage.delete_session(&app_sess.id).unwrap();
+        assert_eq!(storage.list_sessions().unwrap().len(), 2);
+        storage.restore_from_file(&backup_path).unwrap();
+        assert_eq!(storage.list_sessions().unwrap().len(), 3);
+
+        // 5. Intranet update check -> skip-version -> SHA-256 verification
+        let manifest_url = "http://10.190.167.117:8081/pool/fosterm/latest.json";
+        let valid_sha = "a".repeat(64);
+        let manifest_json = format!(
+            r#"{{"version":"0.3.0","release_date":"2027-01-01","package_url":"FOSTerm-rust-v0.3.0.zip","sha256":"{valid_sha}","changelog":["M16 verified"]}}"#
+        );
+        let m = parse_manifest_json(manifest_json.as_bytes(), manifest_url, "0.2.0").unwrap();
+        assert!(matches!(
+            evaluate_update("0.2.0", "", m.clone()),
+            UpdateCheckDecision::UpdateAvailable(_)
+        ));
+        assert!(matches!(
+            evaluate_update("0.2.0", "0.3.0", m.clone()),
+            UpdateCheckDecision::SkippedVersion(_)
+        ));
+        assert!(verify_sha256_hex(&m.sha256, &valid_sha).is_ok());
+        assert!(verify_sha256_hex(&m.sha256, &"f".repeat(64)).is_err());
+
+        drop(storage);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

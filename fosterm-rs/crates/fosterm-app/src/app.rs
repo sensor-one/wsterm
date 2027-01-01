@@ -190,6 +190,7 @@ const IDM_PROFILE_BACKUP: u16 = 1209;
 const IDM_PROFILE_RESTORE: u16 = 1210;
 const IDM_PLAYBOOK_CANCEL: u16 = 1211;
 const IDM_ABOUT: u16 = 1301;
+const IDM_CHECK_UPDATE: u16 = 1302;
 
 // Context menu IDs
 const IDM_CTX_SESS_CONNECT: u16 = 1501;
@@ -754,6 +755,8 @@ impl MainApp {
             append_submenu(menu, tools_menu, ui.menu_tools);
 
             let help_menu = CreatePopupMenu();
+            append_menu_item(help_menu, IDM_CHECK_UPDATE, tr(lang, "检查内网更新(&U)...", "Check for &Updates..."));
+            AppendMenuW(help_menu, MF_SEPARATOR, 0, ptr::null());
             append_menu_item(help_menu, IDM_ABOUT, tr(lang, "关于 FOSTerm(&A)", "&About FOSTerm"));
             append_submenu(menu, help_menu, ui.menu_help);
 

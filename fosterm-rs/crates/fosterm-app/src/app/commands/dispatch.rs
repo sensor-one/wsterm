@@ -449,6 +449,7 @@ impl MainApp {
             IDM_PLAYBOOK_CANCEL => self.cancel_running_playbook(),
             IDM_PROFILE_BACKUP => self.backup_profile_database(),
             IDM_PROFILE_RESTORE => self.restore_profile_database(),
+            IDM_CHECK_UPDATE => self.check_for_updates_interactive(),
             IDC_QCMD_OVERFLOW => {
                 let mut pt = POINT { x: 0, y: 0 };
                 unsafe {

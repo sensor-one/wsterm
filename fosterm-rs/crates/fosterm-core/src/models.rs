@@ -585,6 +585,12 @@ pub struct AppSettings {
     pub tab_min_width: u32,
     pub tab_max_width: u32,
     pub input: InputSettings,
+    /// M16: Intranet update feed URL (empty -> falls back to sibling `update.json` or default feed).
+    pub update_feed_url: String,
+    /// M16: Version explicitly skipped by user ("Skip this version").
+    pub skipped_update_version: String,
+    /// M16: Automatically check for updates on startup when feed is reachable.
+    pub auto_check_updates: bool,
 }
 
 impl Default for AppSettings {
@@ -610,6 +616,9 @@ impl Default for AppSettings {
             tab_min_width: 96,
             tab_max_width: 220,
             input: InputSettings::default(),
+            update_feed_url: String::new(),
+            skipped_update_version: String::new(),
+            auto_check_updates: true,
         }
     }
 }

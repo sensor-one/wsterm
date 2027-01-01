@@ -3038,3 +3038,151 @@ pub fn show_playbook_manager_dialog(
     let res = std::mem::replace(&mut *out_action.borrow_mut(), PlaybookManagerAction::None);
     res
 }
+
+/// M16: Action returned by the in-app intranet update dialog.
+pub enum UpdateDialogAction {
+    RemindLater(String),
+    SkipVersion { feed_url: String, version: String },
+    OpenDownload { feed_url: String, package_url: String },
+}
+
+/// M16: In-app intranet update check / remind / skip-version dialog.
+pub fn show_update_dialog(
+    hinst: HINSTANCE,
+    owner: HWND,
+    current_version: &str,
+    initial_feed_url: &str,
+    skipped_version: &str,
+    initial_status: &str,
+    manifest: Option<&fosterm_core::update_policy::UpdateManifest>,
+) -> UpdateDialogAction {
+    const ID_OPEN_PKG: u16 = 971;
+    const ID_SKIP: u16 = 972;
+    const ID_LATER: u16 = 973;
+
+    let ed_feed = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+    let ed_feed_b = ed_feed.clone();
+    let ed_feed_c = ed_feed.clone();
+    let out = std::rc::Rc::new(std::cell::RefCell::new(UpdateDialogAction::RemindLater(
+        initial_feed_url.to_string(),
+    )));
+    let out_c = out.clone();
+
+    let pkg_url_opt = manifest.map(|m| m.package_url.clone());
+    let ver_opt = manifest.map(|m| m.version.clone());
+    let detail_text = if let Some(m) = manifest {
+        format!(
+            "通道: {}\r\n当前版本: v{}   远端版本: v{} ({})\r\n包地址: {}\r\nSHA-256: {}\r\n\r\n更新说明:\r\n{}",
+            fosterm_core::update_policy::UpdateChannel::RustPortableWin64.id(),
+            current_version,
+            m.version,
+            if m.release_date.is_empty() { "-" } else { &m.release_date },
+            m.package_url,
+            if m.sha256.is_empty() { "(未提供，安装前需手动核验)" } else { &m.sha256 },
+            m.changelog_text.replace('\n', "\r\n"),
+        )
+    } else {
+        format!(
+            "通道: {}\r\n当前版本: v{}\r\n已跳过版本: {}\r\n\r\n状态:\r\n{}",
+            fosterm_core::update_policy::UpdateChannel::RustPortableWin64.id(),
+            current_version,
+            if skipped_version.is_empty() { "无" } else { skipped_version },
+            initial_status.replace('\n', "\r\n"),
+        )
+    };
+
+    let feed_init = initial_feed_url.to_string();
+    let has_update = manifest.is_some();
+
+    let _ = run_modal_window(
+        hinst,
+        owner,
+        owner,
+        "检查内网更新 (M16)",
+        540,
+        365,
+        |dlg, font, dpi| {
+            let s = |v| scale_px(v, dpi);
+            mk_ctrl(hinst, dlg, font, "STATIC", "内网更新源 URL:", 0, s(14), s(16), s(105), s(20), 0);
+            ed_feed_b.set(mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "EDIT",
+                &feed_init,
+                WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP,
+                s(122),
+                s(12),
+                s(388),
+                s(24),
+                0,
+            ));
+
+            mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "EDIT",
+                &detail_text,
+                WS_BORDER | WS_VSCROLL | ES_MULTILINE as u32 | ES_READONLY as u32 | WS_TABSTOP,
+                s(14),
+                s(46),
+                s(496),
+                s(220),
+                0,
+            );
+
+            if has_update {
+                mk_ctrl(hinst, dlg, font, "BUTTON", "打开下载包", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(14), s(280), s(106), s(28), ID_OPEN_PKG);
+                mk_ctrl(hinst, dlg, font, "BUTTON", "跳过此版本", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(128), s(280), s(102), s(28), ID_SKIP);
+            }
+            mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "BUTTON",
+                if has_update { "稍后提醒" } else { "关闭" },
+                BS_PUSHBUTTON as u32 | WS_TABSTOP,
+                s(414),
+                s(280),
+                s(96),
+                s(28),
+                ID_LATER,
+            );
+        },
+        move |_dlg, cmd| {
+            let feed = get_window_text(ed_feed_c.get()).trim().to_string();
+            match cmd {
+                ID_OPEN_PKG => {
+                    if let Some(ref url) = pkg_url_opt {
+                        *out_c.borrow_mut() = UpdateDialogAction::OpenDownload {
+                            feed_url: feed,
+                            package_url: url.clone(),
+                        };
+                    }
+                    Some(ID_OPEN_PKG)
+                }
+                ID_SKIP => {
+                    if let Some(ref ver) = ver_opt {
+                        *out_c.borrow_mut() = UpdateDialogAction::SkipVersion {
+                            feed_url: feed,
+                            version: ver.clone(),
+                        };
+                    }
+                    Some(ID_SKIP)
+                }
+                ID_LATER => {
+                    *out_c.borrow_mut() = UpdateDialogAction::RemindLater(feed);
+                    Some(ID_LATER)
+                }
+                _ => None,
+            }
+        },
+    );
+
+    let res = std::mem::replace(
+        &mut *out.borrow_mut(),
+        UpdateDialogAction::RemindLater(initial_feed_url.to_string()),
+    );
+    res
+}

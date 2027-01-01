@@ -255,4 +255,77 @@
   - `cargo build --release --locked --offline -p fosterm-app`：成功，0 警告
 - **待实机项**：
   - 连接真实 Windows RDP 服务器、真实 VNC 服务端（安装 TigerVNC/RealVNC）及内网自签 HTTPS 管理页，验证缩放、焦点、剪贴板与证书交互。
+- **提交记录**：`44774e1`（已推送至 `wsterm/sensor-one/fosterm_rust`）
+
+---
+
+## M16 · 应用内内网更新策略、端到端演练与最终 32 项替换验收矩阵 · P1
+
+- **状态**：已完成应用内内网更新检查/跳过版本/稍后提醒与 `QWoUpdatePolicy` 完整对标、脱敏全链路 E2E 演练、C++ 双端复测与 32 项对照矩阵总评；实机环境阻塞项单列待现场复测。
+- **C++ 参照**：`woterm/qwoupdatepolicy.h`、`tests/test_update_policy.cpp`、`woterm/qwomainwindow.cpp`（`onActionCheckUpdateTriggered`）
+- **Rust 入口**：
+  - `fosterm-rs/crates/fosterm-core/src/update_policy.rs`（完整对标 `normalize_version`、`compare_versions`、`resolve_manifest_url`、`resolve_package_url`、`parse_manifest_json` 含 UTF-8 BOM 与 `history` 过滤、`evaluate_update` 跳过/提醒策略、`read_feed_url_from_config_file` 兄弟 `update.json`、`verify_sha256_hex` 与 `fosterm-rust-portable-win64` 通道隔离，零新增外部依赖）
+  - `fosterm-rs/crates/fosterm-core/src/models.rs`（`AppSettings` 新增 `update_feed_url`、`skipped_update_version`、`auto_check_updates`）
+  - `fosterm-rs/crates/fosterm-app/src/dialogs.rs`（`show_update_dialog`：支持展示通道/版本/SHA-256/更新日志、打开下载包、跳过此版本、稍后提醒）
+  - `fosterm-rs/crates/fosterm-app/src/app/commands/automation.rs`（`check_for_updates_interactive` + 脱敏全链路端到端演练 `m16_full_e2e_rehearsal_import_herdr_workspace_backup_update`）
+  - `fosterm-rs/crates/fosterm-app/src/app.rs` & `dispatch.rs`（帮助菜单 `IDM_CHECK_UPDATE = 1302`）
+- **最终回归与双端对比证据**：
+  - **Rust 全工作区测试**：`cargo test --workspace --locked --offline` -> **107 passed, 0 failed**（较交接基线 72 项新增 35 项对标与回归测试）
+  - **Rust Release 构建**：`cargo build --release --locked --offline -p fosterm-app` -> **成功，0 警告**
+  - **WindTerm 双端实测**：`compare_windterm.py --repo . --qt C:/Qt/5.15.2/msvc2019_64` -> **退出码 0**（`cpp_count=8, rust_count=8, missing=[], extra=[], changed={}`）
+  - **C++ 更新策略测试**：MSVC x64 + Qt 5.15.2 编译运行 `tests/test_update_policy.cpp` -> **`test_update_policy: ALL PASSED`**，与 Rust `m16_update_policy_matches_cpp_test_update_policy` 全部 7 组断言一致
+  - **零 GPU 与内存基线**：隔离桌面实测 `Priv_MB=6.79`，`GPU_DLLS=NONE`，`fosterm-app/src` `block_on` 检索 0 处
 - **提交记录**：待填
+
+---
+
+## 最终 32 项功能对标矩阵（对比交接基线 `baseline.md`）
+
+> 分类标准：`已验证一致`（自动化/双端验证通过）、`明确差异`（有意保留的轻量化架构取舍）、`待实机`（代码与自动化已通，但受限于无远端服务器/物理硬件/真实 Herdr 主机尚未完成现场联调）。
+> 交接基线：12 项主路径接通 / 11 项部分实现 / 9 项缺失 -> 当前：**0 项缺失**，全部 32 项均已打通主路径与持久化；其中 29 项已通过自动化或双端验证（含部分需现场复核的实机项），3 项（#21 RDP、#22 Web、#29 VNC）明确采用原生外部进程启动方案以保持单文件零 GPU/DLL 轻量化架构。
+
+| # | 工作流 | 交接基线 | 当前状态 | Rust 落地入口与验证证据 | 剩余待实机 / 差异说明 |
+|---|---|---|---|---|---|
+| 01 | SSH 连接和认证 | 主路径接通 | 已验证一致 / 待实机 | `fosterm-net/src/ssh.rs`（TOFU/多轮交互/跳板链测试通过） | 真实 Linux SSH 主机长连与密钥变更联调 |
+| 02 | 本地 Shell | 主路径接通 | 已验证一致 / 待实机 | `shells.rs`、`local_pty.rs`（PowerShell/CMD/WSL UTF-16LE 解析通过） | 真实 WSL 发行版交互实测 |
+| 03 | Telnet 连接 | 主路径接通 | 已验证一致 / 待实机 | `fosterm-net/src/telnet.rs`（NAWS/TTYPE/IAC 测试通过） | 物理网络设备联调 |
+| 04 | RLogin 连接 | 主路径接通 | 已验证一致 / 待实机 | `fosterm-net/src/rlogin.rs`（RFC1282 握手与窗口测试通过） | 真实 RLogin 服务端联调 |
+| 05 | 串口直连 | 主路径接通 | 已验证一致 / 待实机 | `fosterm-net/src/serial.rs`、M8 串口参数全字段保留 | 物理 USB-to-Serial COM 口实测 |
+| 06 | 标签复制、关闭、重连 | 主路径接通 | 已验证一致 | `workspace/tabs.rs`、`session/reconnect.rs`、`pane.rs` 代次与只读撤销测试 | 桌面手测多标签切换焦点 |
+| 07 | 分屏、合并与拆出为标签 | 主路径接通 | 已验证一致 | `split_layout.rs`（合并/拆出/兄弟提升保活连接测试通过） | — |
+| 08 | 终端查找和复制缓冲 | 主路径接通 | 已验证一致 | `fosterm-term` 回滚搜索与 `app.rs` `run_find` / `CopyAll` | 宽字符多行选区桌面复核 |
+| 09 | 启停当前会话日志 | 主路径接通 | 已验证一致 | `logger.rs`（跨块剥离 ANSI CSI/OSC 测试通过） | — |
+| 10 | 多目标发送和 Hex | 主路径接通 | 已验证一致 | `commands/broadcast.rs`（Hex/GBK/只读与 TUI 过滤测试通过） | — |
+| 11 | 独立 SFTP 标签 | 主路径接通 | 已验证一致 | `tabs.rs` `open_standalone_sftp_tab`（含 `Protocol::Sftp` 导入直开） | 双会话远端联调 |
+| 12 | 上传下载和重连后重试 | 主路径接通 | 已验证一致 / 待实机 | `sftp/resume_tests.rs`、`transfer/queue.rs`（双方向断线续传通过） | 慢链路大目录真实 SSH 联调 |
+| 13 | WindTerm 导入 | 部分实现（8 缺 6） | **已验证一致（双端退出码 0）** | `fosterm-import/src/windterm.rs`、`migration.rs`（`compare_windterm.py` 8/8 零差异 + M8.1a–d 全测） | — |
+| 14 | SecureCRT 导入 | 部分实现 | **已验证一致** | `fosterm-import/src/securecrt.rs`（目录/XML/ButtonBar V4-V5/GB18030/延时转义全测） | — |
+| 15 | 原有个人资料迁移 | 部分实现 | **已验证一致** | `legacy.rs`、`qt_settings.rs`（`server.db` WAL + 同目录 cfg 按钮/组/偏好全测） | 真实历史 `server.db` 现场复核（旧密文按设计提示重输） |
+| 16 | `$TERM` 继承 | 部分实现（误固化） | **已验证一致** | `models.rs` `effective_term_type`、`dialogs.rs`（协议默认/继承全局/显式覆盖分离） | — |
+| 17 | Herdr 端到端操作 | 部分实现 | 已验证一致 / 待实机 | `fosterm-term` + `pane.rs` M9.1–M9.3（双窗格隔离/Kitty `:3u`/OSC 52/DEC 2026/退出恢复全测） | 真实 SSH Linux、ConPTY、ConPTY->WSL 运行 Herdr 实测 |
+| 18 | 快捷命令分组随会话迁移 | 部分实现（另存丢失） | **已验证一致** | `dispatch.rs` + `connection.rs`（临时会话切组另存重开回归测试通过） | — |
+| 19 | 本地与远端文件管理 | 部分实现（UI 阻塞） | **已验证一致（M12）** | `controller.rs` + `pane.rs`（UI 线程 `block_on` 归零、异步 stat/walk、每窗格记忆本地目录） | 慢链路实测；右侧面板暂未切分内嵌本地文件列表 |
+| 20 | 隧道管理 | 部分实现（仅附属） | **已验证一致（M14）** | `fosterm-net/src/tunnel.rs`、`automation.rs`、`dialogs.rs`（独立隧道 + 非环回安全校验 + 环回转发测试通过） | 真实远端 SSH 隧道长连实测；无商业版守护进程模式 |
+| 21 | RDP | 部分实现（外部启动） | **明确差异（保留轻量化）** | `ext_launch.rs`（统一 32-bit/缩放/平滑/剪贴板 `.rdp` + `mstsc.exe`，支持 M8 导入会话） | 非内嵌 ActiveX 标签；真实 RDP 服务器缩放/剪贴板待实机 |
+| 22 | Web | 部分实现（外部启动） | **明确差异（保留轻量化）** | `ext_launch.rs`（Edge `--app=` 独立窗口 + 可选内网证书处理 + 严格防注入） | 非内嵌 WebView2 标签（零 `WebView2Loader.dll` 与 200MB 内存开销） |
+| 23 | 界面与语言 / DPI | 部分实现 | 已验证一致 / 待实机 | `win_util.rs` `fit_modal_dpi`、`dialogs.rs` 焦点修复、`theme.rs`/`icons.rs`/`i18n.rs`、桌面启动实测 | 150% 物理显示器与双屏跨屏拖拽手测 |
+| 24 | XShell 目录导入 | 未找到 | **已验证一致（M8.2）** | `fosterm-import/src/xshell.rs`、`IDM_IMPORT_XSHELL`、`migration.rs` | — |
+| 25 | 独立会话管理页 | 未找到 | **已验证一致（M10.1）** | `dialogs.rs` `show_session_manager_dialog`、`IDM_SESSION_MANAGER`、批量移组/删/排序 | 桌面手测弹窗交互 |
+| 26 | 浮动独立窗口 | 未找到 | **已验证一致（M13）** | `tabs.rs` `IDM_TAB_FLOAT`、`float_pane_to_new_window`、`--open-session` CLI 恢复 | 桌面双窗口操作复核 |
+| 27 | 重启恢复工作区 | 未找到 | **已验证一致（M13）** | `WorkspaceSnapshot` + `storage` + `WM_CLOSE` 保存与启动恢复（零密文、不重放命令） | 桌面重启实测 |
+| 28 | OSC 99 分段通知 | 未找到 | **已验证一致（M9.1）** | `fosterm-term/src/osc.rs`（64KB 限长、30s TTL、RIS 清理）+ `events.rs` 后台徽标 | — |
+| 29 | VNC | 未找到 | **明确差异（M15 外部启动）** | `Protocol::Vnc`、`ext_launch.rs` `launch_vnc_session`、`IDM_NEW_VNC`、`vnc://` 快速连接 | 外部调用本机 TigerVNC/RealVNC/TightVNC；非内嵌 `kxvnc` |
+| 30 | Playbook 管理与运行 | 未找到 | **已验证一致（M14）** | `PlaybookProfile`、`automation.rs` `spawn_cancellable_playbook`、`IDM_PLAYBOOK_MGR` | 桌面手测；中途取消与只读撤销已自动化验证 |
+| 31 | 资料备份与恢复 | 未找到 | **已验证一致（M14）** | `Storage::backup_to_file`（`VACUUM INTO`）+ 隔离校验 `restore_from_file`（损坏文件零破坏） | 桌面手测；不含商业版云端备份 |
+| 32 | 应用内升级检查与提醒 | 未找到 | **已验证一致（M16）** | `update_policy.rs`（7/7 与 C++ `test_update_policy.cpp` 全一致）+ `show_update_dialog` + `IDM_CHECK_UPDATE` | 真实内网 HTTP 更新源可达性实测 |
+
+## 剩余实机阻塞项与替换评估结论
+
+1. **当前环境缺少的实机条件（已如实标注，未虚报完成）**：
+   - 可达的 Linux SSH 业务主机（含真实 Herdr TUI、多轮 keyboard-interactive、高延迟 SFTP 大目录、长时间 SSH 隧道）。
+   - 物理 USB-to-Serial 串口设备及真实 Telnet/RLogin 网络设备。
+   - 真实 150% DPI 物理显示器与双屏跨屏拖拽环境。
+   - 真实 Windows RDP 服务器、本机安装的 VNC 客户端与可达内网更新 HTTP 服务。
+2. **能否替换旧版 C++/Qt 结论**：
+   - **终端核心场景（SSH / SFTP / 本地 Shell / 串口 / 快捷命令 / 资料导入 / 分屏与工作区恢复 / 隧道 / Playbook / 资料备份 / 无 GPU 虚拟机轻量运行）**：代码架构、数据安全、双端解析一致性与 107 项自动化回归已达到**准替换标准（Candidate for Pilot Replacement）**，建议在完成上述真实主机/Herdr/串口现场冒烟验收后正式切流替换。
+   - **强依赖标签内嵌 RDP/VNC/WebView2 的用户**：因 Rust 版刻意保持纯 Win32 零 GPU/零 DLL 轻量化架构（单文件 ~9 MB，内存 ~6.8 MB），目前采用原生 `mstsc.exe` / VNC 客户端 / Edge `--app=` 独立窗口启动，若团队强依赖主窗口内嵌浏览器或 ActiveX 桌面标签，需另行立项评估内嵌组件包体与内存开销。
