@@ -93,4 +93,31 @@
   - `cargo build --release --locked --offline -p fosterm-app`：成功，0 警告
 - **待实机项**：
   - 使用脱敏后的真实旧版 `server.db` + `FOSTerm.cfg` 在桌面版手工执行一次迁移并验证凭据重新输入提示。
+- **提交记录**：`690975d`（已推送至 `wsterm/sensor-one/fosterm_rust`）
+
+---
+
+## M9 · 终端与 Herdr · P0
+
+### M9.1–M9.3 · VT 协议、OSC 99 分段通知、双窗格 Herdr 隔离与写入撤销（已完成自动化矩阵对标，待实机联调）
+
+- **状态**：自动化协议与输入隔离矩阵全部通过；真实 SSH Linux、Windows ConPTY 与 ConPTY→WSL 环境下的 Herdr 实机联调保留为待测项（当前无实机远端主机与 Herdr 二进制）。
+- **C++ 参照**：
+  - `kxterm/qvteimpl.cpp`（`handleOscNotification`：OSC 99 分段拼接、64 KB 限长、30 s TTL、RIS 清理；OSC 777 / OSC 9 通知）
+  - `tests/test_libvterm.cpp`（DECRQM、DECSCUSR、Kitty、DA2、Colon SGR、逐字节 Emoji/CJK/框线、DEC 2026、括号粘贴）
+  - `tests/test_mouse.cpp`（OSC 52、右键三策略、Alt+右键、Shift 选字）
+  - `tests/test_reflow.cpp`（88→40→20→88 重排与 alt-screen 保护）
+  - `tests/test_audit_fixes.cpp`（第 2 项 OSC 99 160 KB 洪泛截断与第 3 项 DECCKM 主屏高亮保护）
+- **Rust 入口**：
+  - `fosterm-rs/crates/fosterm-term/src/osc.rs`（统一流式 OSC 7 / 9 / 99 / 777 解析器，`DesktopNotification`，64 KB 累计上限、30 s TTL、RIS 清理）
+  - `fosterm-rs/crates/fosterm-term/src/lib.rs`（`TerminalFeedResult.notifications`、`FostermAnsiHandler` 重置同步清理 OSC 99）
+  - `fosterm-rs/crates/fosterm-app/src/app/session/events.rs`（通知接入状态栏提示与后台标签未读角标）
+  - `fosterm-rs/crates/fosterm-app/src/pane.rs`（双窗格 Herdr vs 普通 Shell 隔离、Kitty 按下/释放 `:3u`、Shift 局部选字、退出恢复与只读/关闭令牌永久撤销测试）
+- **测试与构建验证**：
+  - `cargo test --workspace --locked --offline`：**96 passed, 0 failed**（新增 5 项 M9 终端协议、OSC 99 与双窗格 Herdr 隔离测试）
+  - `cargo build --release --locked --offline -p fosterm-app`：成功，0 警告
+- **待实机项（须真实环境复测）**：
+  - [ ] SSH Linux 主机同标签分屏（左窗格 Herdr + 右窗格普通 Shell）：核对按键、Kitty 释放、鼠标拖拽、滚轮、Shift 选字、中文 IME、OSC 52/99、断线重连及退出 Herdr 后普通 Shell 状态。
+  - [ ] Windows ConPTY 本地终端运行 Herdr：核对 ConPTY 转义、宽字符框线、窗口缩放与退出恢复。
+  - [ ] Windows ConPTY 进入 WSL 运行 Herdr：核对嵌套 PTY 下的焦点、快捷键让行与括号粘贴。
 - **提交记录**：待填

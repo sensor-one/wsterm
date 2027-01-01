@@ -388,4 +388,88 @@ mod tests {
             TuiRightClickMode::PasteMiddleMenu
         );
     }
+
+    #[test]
+    fn m9_2_3_herdr_and_shell_split_isolation_exit_recovery_and_revocation() {
+        let mut herdr = make_test_pane(10, 1, "herdr-host");
+        let mut shell = make_test_pane(11, 1, "shell-host");
+        let settings = InputSettings::herdr_priority();
+
+        // Enter Herdr full TUI stack: alt-screen + mouse 1002/1006 + focus 1004 + bracketed paste + Kitty flag 3 (disambiguate + report events)
+        herdr
+            .engine
+            .feed(b"\x1b[?1049h\x1b[?1002h\x1b[?1006h\x1b[?1004h\x1b[?2004h\x1b[>3u");
+        let hm = herdr.engine.mode_snapshot();
+        let sm = shell.engine.mode_snapshot();
+        assert!(hm.is_tui_active());
+        assert!(hm.focus_in_out);
+        assert!(hm.bracketed_paste);
+        assert_eq!(hm.kitty_flags, 3);
+        assert!(!sm.is_tui_active());
+
+        // Kitty key Press & Release both encoded in Herdr, while Shell ignores Release
+        let (k_press, hist_a) = herdr.input.handle_key(
+            KeyEvent {
+                code: KeyCode::Char('a'),
+                modifiers: InputModifiers::none(),
+                kind: KeyEventKind::Press,
+                text: Some('a'),
+            },
+            &hm,
+            &settings,
+            false,
+        );
+        let (k_rel, _) = herdr.input.handle_key(
+            KeyEvent {
+                code: KeyCode::Char('a'),
+                modifiers: InputModifiers::none(),
+                kind: KeyEventKind::Release,
+                text: None,
+            },
+            &hm,
+            &settings,
+            false,
+        );
+        assert!(matches!(k_press, fosterm_term::KeyDecision::SendBytes(_)));
+        assert!(
+            matches!(k_rel, fosterm_term::KeyDecision::SendBytes(ref b) if String::from_utf8_lossy(b).contains(":3u")),
+            "Kitty flag 2 emits release event :3u: {k_rel:?}"
+        );
+        assert_eq!(hist_a, None, "Herdr TUI input must never enter command history");
+
+        // Shift+LeftClick inside Herdr overrides app mouse tracking to start local selection
+        let cell = GridCell { col: 3, row: 2 };
+        let shift_sel = herdr.input.mouse.handle_event(
+            MouseEvent {
+                action: MouseAction::Down(MouseButton::Left),
+                cell,
+                modifiers: InputModifiers { shift: true, ctrl: false, alt: false },
+            },
+            &hm,
+            &settings,
+        );
+        assert_eq!(shift_sel, MouseDecision::LocalStartSelection(cell));
+
+        // Exiting Herdr restores clean shell mode (zero residual alt-screen, mouse, Kitty, bracketed paste)
+        herdr
+            .engine
+            .feed(b"\x1b[<u\x1b[?2004l\x1b[?1004l\x1b[?1006l\x1b[?1002l\x1b[?1049l");
+        let hm_after = herdr.engine.mode_snapshot();
+        assert!(!hm_after.is_tui_active());
+        assert_eq!(hm_after.kitty_flags, 0);
+        assert!(!hm_after.bracketed_paste);
+        assert!(!hm_after.focus_in_out);
+
+        // Revocation check: toggling read-only or shutting down revokes in-flight write tokens
+        let inflight_token = shell.write_token.clone();
+        assert!(inflight_token.load(Ordering::Acquire));
+        shell.set_read_only(true);
+        assert!(!inflight_token.load(Ordering::Acquire), "read-only revokes queued write token");
+        shell.set_read_only(false);
+        assert!(
+            !inflight_token.load(Ordering::Acquire),
+            "old write token stays permanently revoked even after unlocking read-only"
+        );
+        assert!(shell.write_token.load(Ordering::Acquire));
+    }
 }

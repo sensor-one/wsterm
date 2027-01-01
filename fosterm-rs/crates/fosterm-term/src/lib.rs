@@ -12,6 +12,7 @@
 pub mod codec;
 pub mod highlight;
 pub mod input;
+pub mod osc;
 pub mod search;
 
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
@@ -36,6 +37,7 @@ pub use input::{
     InputModifiers, KeyCode, KeyDecision, KeyEvent, KeyEventKind, MouseAction, MouseButton,
     MouseDecision, MouseEvent, MouseInputState, PaneInputState,
 };
+pub use osc::DesktopNotification;
 pub use search::{SearchMatch, VisibleSearchHighlight};
 
 const KITTY_STACK_MAX_DEPTH: usize = 1024;
@@ -86,6 +88,8 @@ pub struct TerminalFeedResult {
     pub pty_writes: Vec<Vec<u8>>,
     /// OSC 52 clipboard store requests (reads `?` are never answered).
     pub clipboard_writes: Vec<String>,
+    /// Desktop notifications assembled from OSC 99 (multipart), OSC 777, or OSC 9.
+    pub notifications: Vec<DesktopNotification>,
     /// Optional deadline at which an in-flight DEC 2026 synchronized frame must be force-flushed.
     pub sync_deadline: Option<Instant>,
 }
@@ -248,6 +252,7 @@ struct ExtraProtocolState {
     inactive_kitty_stack: Vec<u8>,
     modify_other_keys: u8,
     sync_active: bool,
+    reset_count: u64,
     extra_replies: Vec<Vec<u8>>,
 }
 
@@ -291,6 +296,7 @@ impl ExtraProtocolState {
         self.inactive_kitty_stack.clear();
         self.modify_other_keys = 0;
         self.sync_active = false;
+        self.reset_count = self.reset_count.wrapping_add(1);
     }
 }
 
@@ -555,16 +561,6 @@ impl<'a> Handler for FostermAnsiHandler<'a> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Osc7ParseState {
-    Ground,
-    SawEsc,
-    SawOsc,
-    Saw7,
-    Payload,
-    PayloadEsc,
-}
-
 /// Core terminal state machine wrapping `alacritty_terminal` + `FostermAnsiHandler`.
 pub struct TerminalEngine {
     term: Term<TermEventProxy>,
@@ -572,8 +568,7 @@ pub struct TerminalEngine {
     events: TermEventProxy,
     extra: ExtraProtocolState,
     path_state: SshPathState,
-    osc7_state: Osc7ParseState,
-    osc7_buffer: Vec<u8>,
+    osc_parser: osc::OscStreamParser,
     cols: usize,
     rows: usize,
     highlighter: OutputHighlighter,
@@ -597,8 +592,7 @@ impl TerminalEngine {
             events,
             extra: ExtraProtocolState::default(),
             path_state: SshPathState::default(),
-            osc7_state: Osc7ParseState::Ground,
-            osc7_buffer: Vec::new(),
+            osc_parser: osc::OscStreamParser::default(),
             cols,
             rows,
             highlighter: OutputHighlighter::new(),
@@ -636,15 +630,21 @@ impl TerminalEngine {
     }
 
     /// Feed raw bytes received from SSH / Serial / Local PTY into the VT emulator.
-    /// Returns protocol replies, OSC 52 clipboard store payloads, and any DEC 2026 sync deadline.
+    /// Returns protocol replies, OSC 52 clipboard store payloads, desktop notifications,
+    /// and any DEC 2026 sync deadline.
     pub fn feed_with_events(&mut self, bytes: &[u8]) -> TerminalFeedResult {
-        self.sniff_osc7(bytes);
+        let resets_before = self.extra.reset_count;
+        self.osc_parser
+            .feed(bytes, &mut self.path_state, Instant::now());
         {
             let mut handler = FostermAnsiHandler {
                 term: &mut self.term,
                 extra: &mut self.extra,
             };
             self.parser.advance(&mut handler, bytes);
+        }
+        if self.extra.reset_count != resets_before {
+            self.osc_parser.reset_pending();
         }
         self.update_prompt_cwd_heuristic();
         self.drain_feed_result()
@@ -692,9 +692,11 @@ impl TerminalEngine {
             pty_writes.extend(guard.pty_writes.drain(..));
             clipboard_writes.extend(guard.clipboard_writes.drain(..));
         }
+        let notifications = self.osc_parser.drain_notifications();
         TerminalFeedResult {
             pty_writes,
             clipboard_writes,
+            notifications,
             sync_deadline: self.sync_deadline(),
         }
     }
@@ -1006,81 +1008,6 @@ impl TerminalEngine {
             display_offset,
             history_size: grid.history_size(),
             title: self.title(),
-        }
-    }
-
-    /// Bounded byte-by-byte streaming OSC 7 parser (`ESC ] 7 ; <uri> BEL` or `ST`).
-    /// Works identically whether bytes arrive in a single chunk or split 1 byte at a time.
-    fn sniff_osc7(&mut self, bytes: &[u8]) {
-        for &b in bytes {
-            match self.osc7_state {
-                Osc7ParseState::Ground => {
-                    if b == 0x1b {
-                        self.osc7_state = Osc7ParseState::SawEsc;
-                    }
-                }
-                Osc7ParseState::SawEsc => {
-                    self.osc7_state = if b == b']' {
-                        Osc7ParseState::SawOsc
-                    } else if b == 0x1b {
-                        Osc7ParseState::SawEsc
-                    } else {
-                        Osc7ParseState::Ground
-                    };
-                }
-                Osc7ParseState::SawOsc => {
-                    self.osc7_state = if b == b'7' {
-                        Osc7ParseState::Saw7
-                    } else if b == 0x1b {
-                        Osc7ParseState::SawEsc
-                    } else {
-                        Osc7ParseState::Ground
-                    };
-                }
-                Osc7ParseState::Saw7 => {
-                    if b == b';' {
-                        self.osc7_buffer.clear();
-                        self.osc7_state = Osc7ParseState::Payload;
-                    } else {
-                        self.osc7_state = if b == 0x1b {
-                            Osc7ParseState::SawEsc
-                        } else {
-                            Osc7ParseState::Ground
-                        };
-                    }
-                }
-                Osc7ParseState::Payload => {
-                    if b == 0x07 {
-                        let uri = String::from_utf8_lossy(&self.osc7_buffer).into_owned();
-                        SshPathResolver::apply_osc7(&mut self.path_state, &uri);
-                        self.osc7_buffer.clear();
-                        self.osc7_state = Osc7ParseState::Ground;
-                    } else if b == 0x1b {
-                        self.osc7_state = Osc7ParseState::PayloadEsc;
-                    } else if self.osc7_buffer.len() < 4096 {
-                        self.osc7_buffer.push(b);
-                    } else {
-                        self.osc7_buffer.clear();
-                        self.osc7_state = Osc7ParseState::Ground;
-                    }
-                }
-                Osc7ParseState::PayloadEsc => {
-                    if b == b'\\' {
-                        let uri = String::from_utf8_lossy(&self.osc7_buffer).into_owned();
-                        SshPathResolver::apply_osc7(&mut self.path_state, &uri);
-                        self.osc7_buffer.clear();
-                        self.osc7_state = Osc7ParseState::Ground;
-                    } else {
-                        // Malformed ST; abort current OSC 7 safely.
-                        self.osc7_buffer.clear();
-                        self.osc7_state = if b == b']' {
-                            Osc7ParseState::SawOsc
-                        } else {
-                            Osc7ParseState::Ground
-                        };
-                    }
-                }
-            }
         }
     }
 
@@ -1575,5 +1502,110 @@ mod tests {
         let all = engine.copy_all_text();
         assert!(all.contains("line-0 ERROR_TOKEN"));
         assert!(all.contains("line-9 ERROR_TOKEN"));
+    }
+
+    #[test]
+    fn m9_1_libvterm_ai_agent_sequences_emoji_combining_and_sync_decrqm() {
+        let mut engine = TerminalEngine::new(96, 24, 1000);
+        // Exact startup probe from tests/test_libvterm.cpp test #1
+        let res = engine.feed_with_events(concat!(
+            "START|",
+            "\x1b[?2026$p",
+            "\x1b[?2004$p",
+            "\x1b[?1004$p",
+            "\x1b[?2027$p",
+            "\x1b[2 q",
+            "\x1b[6 q",
+            "\x1b[>1u",
+            "\x1b[=5;1u",
+            "\x1b[?u",
+            "\x1b[<u",
+            "\x1b[>0c",
+            "\x1b[>4;2m",
+            "\x1b[4:3m",
+            "\x1b[38:2::255:128:64m",
+            "\x1b[58:2::0:255:0m",
+            "\x1b[2m",
+            "\x1b[9m",
+            "CLEAN",
+            "\x1b[0m",
+            "|END"
+        ).as_bytes());
+        assert_eq!(engine.visible_row_text(0), "START|CLEAN|END");
+        let joined: String = res
+            .pty_writes
+            .iter()
+            .map(|b| String::from_utf8_lossy(b).into_owned())
+            .collect();
+        assert!(joined.contains("\x1b[?2026;2$y"), "DECRQM ?2026 inactive: {joined:?}");
+        assert!(joined.contains("\x1b[?2004;2$y"), "DECRQM ?2004 inactive: {joined:?}");
+        assert!(joined.contains("\x1b[?5u"), "Kitty query after set=5: {joined:?}");
+        assert!(joined.contains("\x1b[>"), "Secondary DA response: {joined:?}");
+
+        // Byte-by-byte UTF-8 Emoji + CJK + box drawing from test_libvterm.cpp test #2
+        engine.clear_screen_and_history();
+        let rich = "┌─ 🤖 AI Agent ✨ 中文测试 🔧 📁 ─┐";
+        for b in rich.as_bytes() {
+            engine.feed(&[*b]);
+        }
+        assert_eq!(engine.visible_row_text(0), rich);
+
+        // DEC 2026 sync active query reports ?2026;1$y and renders cleanly on ?2026l
+        engine.clear_screen_and_history();
+        let sync_res = engine.feed_with_events(b"\x1b[?2026hSYNC_FRAME_1\x1b[?2026$p\x1b[?2026l");
+        let sync_joined: String = sync_res
+            .pty_writes
+            .iter()
+            .map(|b| String::from_utf8_lossy(b).into_owned())
+            .collect();
+        assert!(sync_joined.contains("\x1b[?2026;1$y"), "DECRQM ?2026 active: {sync_joined:?}");
+        assert_eq!(engine.visible_row_text(0), "SYNC_FRAME_1");
+    }
+
+    #[test]
+    fn m9_1_osc99_multipart_cap_and_ris_cleanup_through_engine() {
+        let mut engine = TerminalEngine::new(80, 24, 100);
+        // Byte-by-byte split OSC 99 multipart notification
+        let part1 = b"\x1b]99;i=job1:d=0:p=title;Build\x07";
+        for &b in part1 {
+            let r = engine.feed_with_events(&[b]);
+            assert!(r.notifications.is_empty());
+        }
+        let r2 = engine.feed_with_events(b"\x1b]99;i=job1:d=1:p=body;Passed\x1b\\");
+        assert_eq!(r2.notifications.len(), 1);
+        assert_eq!(r2.notifications[0].title, "Build");
+        assert_eq!(r2.notifications[0].body, "Passed");
+
+        // RIS (ESC c) must clear any pending partial OSC 99 fragment
+        engine.feed_with_events(b"\x1b]99;i=aborted:d=0:p=title;StaleTitle\x07");
+        engine.feed_with_events(b"\x1bc");
+        let after_ris = engine.feed_with_events(b"\x1b]99;i=aborted:d=1:p=body;OnlyBody\x07");
+        assert_eq!(after_ris.notifications.len(), 1);
+        assert_eq!(after_ris.notifications[0].title, "");
+        assert_eq!(after_ris.notifications[0].body, "OnlyBody");
+    }
+
+    #[test]
+    fn m9_1_reflow_narrow_restore_and_alt_screen_preservation() {
+        let mut engine = TerminalEngine::new(88, 16, 1000);
+        let long_ascii = "ABCDEFGHIJ0123456789abcdefghij0123456789KLMNOPQRST0123456789klmnopqrst";
+        let long_cjk = "你好世界测试终端放大自动换行重排功能是否完全正常工作";
+        engine.feed(format!("{long_ascii}\r\n{long_cjk}\r\n").as_bytes());
+
+        // Shrink to 40 cols, then 20 cols, then restore to 88 cols
+        engine.resize(40, 16);
+        engine.resize(20, 16);
+        engine.resize(88, 16);
+        let restored = engine.copy_all_text();
+        assert!(restored.contains(long_ascii), "ASCII survived reflow: {restored}");
+        assert!(restored.contains(long_cjk), "CJK survived reflow: {restored}");
+
+        // Resize while in alt screen preserves primary screen content
+        engine.feed(b"\x1b[?1049h\x1b[HALT_SCREEN_CONTENT");
+        engine.resize(50, 16);
+        engine.feed(b"\x1b[?1049l");
+        engine.resize(88, 16);
+        let after_alt = engine.copy_all_text();
+        assert!(after_alt.contains(long_ascii) && after_alt.contains(long_cjk));
     }
 }

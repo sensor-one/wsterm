@@ -1,21 +1,38 @@
 use crate::app::*;
 
 impl MainApp {
-    pub(in crate::app) fn apply_feed_side_effects(&self, pane_idx: usize, res: fosterm_term::TerminalFeedResult) {
-        let Some(pane) = self.panes.get(pane_idx) else {
+    pub(in crate::app) fn apply_feed_side_effects(&mut self, pane_idx: usize, res: fosterm_term::TerminalFeedResult) {
+        let Some((pane_id, eff_osc52, osc52_max)) = self.panes.get(pane_idx).map(|pane| {
+            for reply in res.pty_writes {
+                pane.send_bytes(reply);
+            }
+            let eff = pane.effective_input_settings(&self.settings.input);
+            (pane.pane_id, eff.allow_osc52_write, eff.osc52_max_bytes)
+        }) else {
             return;
         };
-        for reply in res.pty_writes {
-            pane.send_bytes(reply);
+        if !res.clipboard_writes.is_empty() && eff_osc52 && self.active_pane_id() == Some(pane_id) {
+            for text in res.clipboard_writes {
+                if text.len() <= osc52_max {
+                    clipboard_set_text(self.hwnd, &text);
+                }
+            }
         }
-        if !res.clipboard_writes.is_empty() {
-            let eff = pane.effective_input_settings(&self.settings.input);
-            // Allow OSC 52 writes only when permitted and within size limit for the focused pane.
-            if eff.allow_osc52_write && self.active_pane_id() == Some(pane.pane_id) {
-                for text in res.clipboard_writes {
-                    if text.len() <= eff.osc52_max_bytes {
-                        clipboard_set_text(self.hwnd, &text);
-                    }
+        if !res.notifications.is_empty() {
+            if let Some(last) = res.notifications.last() {
+                let preview_text = match (last.title.is_empty(), last.body.is_empty()) {
+                    (false, false) => format!("[通知] {}: {}", last.title, last.body),
+                    (false, true) => format!("[通知] {}", last.title),
+                    (true, false) => format!("[通知] {}", last.body),
+                    (true, true) => String::new(),
+                };
+                if !preview_text.is_empty() {
+                    self.toast_msg = preview_text.chars().take(180).collect();
+                }
+            }
+            if !self.is_pane_visible(pane_id) {
+                if let Some(ws_idx) = self.workspace_index_of_pane(pane_id) {
+                    self.workspaces[ws_idx].has_unread = true;
                 }
             }
         }
