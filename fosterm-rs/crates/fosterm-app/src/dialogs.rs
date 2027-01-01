@@ -1,4 +1,4 @@
-﻿//! Pure Win32 native modal dialogs:
+//! Pure Win32 native modal dialogs:
 //! - Panel-scoped SFTP duplicate-file conflict dialog (strictly centered in SFTP panel HWND)
 //! - Session Editor (SSH / Serial / Local Shell, `$TERM` dropdown, DPAPI password encryption)
 //! - Quick Command Editor (Group, Label, Command, Auto-Enter, Escape/SecureCRT mode)
@@ -388,7 +388,7 @@ pub fn show_session_editor_dialog(
     }
     let bauds = ["9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600"];
 
-    let ctrls = std::rc::Rc::new(std::cell::RefCell::new([ptr::null_mut::<std::ffi::c_void>(); 11]));
+    let ctrls = std::rc::Rc::new(std::cell::RefCell::new([ptr::null_mut::<std::ffi::c_void>(); 14]));
     let ctrls_build = ctrls.clone();
     let ctrls_cmd = ctrls.clone();
 
@@ -402,20 +402,20 @@ pub fn show_session_editor_dialog(
         owner,
         owner,
         title,
-        430,
-        410,
+        440,
+        505,
         |dlg, font, dpi| {
             let s = |v| scale_px(v, dpi);
             let mut y = 12;
             let row = |y: &mut i32, lbl: &str| {
-                mk_ctrl(hinst, dlg, font, "STATIC", lbl, 0, s(14), s(*y + 3), s(96), s(20), 0);
+                mk_ctrl(hinst, dlg, font, "STATIC", lbl, 0, s(14), s(*y + 3), s(106), s(20), 0);
                 let cur = *y;
                 *y += 30;
                 cur
             };
 
             let y0 = row(&mut y, "协议:");
-            let h_proto = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(114), s(y0), s(286), s(120), ID_PROTO);
+            let h_proto = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(124), s(y0), s(286), s(120), ID_PROTO);
             add_combo_items(
                 h_proto,
                 &["SSH", "Serial (串口)", "Local Shell (本地终端)"],
@@ -427,50 +427,85 @@ pub fn show_session_editor_dialog(
             );
 
             let y1 = row(&mut y, "会话名称:");
-            let h_name = mk_ctrl(hinst, dlg, font, "EDIT", &initial.name, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(114), s(y1), s(286), s(22), ID_NAME);
+            let h_name = mk_ctrl(hinst, dlg, font, "EDIT", &initial.name, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(124), s(y1), s(286), s(22), ID_NAME);
 
-            let y2 = row(&mut y, "分组:");
-            let h_group = mk_ctrl(hinst, dlg, font, "EDIT", &initial.group, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(114), s(y2), s(286), s(22), ID_GROUP);
+            let y2 = row(&mut y, "分组 (支持 A/B):");
+            let h_group = mk_ctrl(hinst, dlg, font, "EDIT", &initial.group, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(124), s(y2), s(286), s(22), ID_GROUP);
 
             let y3 = row(&mut y, "主机 / IP:");
-            let h_host = mk_ctrl(hinst, dlg, font, "EDIT", &initial.host, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(114), s(y3), s(206), s(22), ID_HOST);
+            let h_host = mk_ctrl(hinst, dlg, font, "EDIT", &initial.host, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(124), s(y3), s(206), s(22), ID_HOST);
             let port_str = if initial.port == 0 { "22".to_string() } else { initial.port.to_string() };
-            let h_port = mk_ctrl(hinst, dlg, font, "EDIT", &port_str, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(328), s(y3), s(72), s(22), ID_PORT);
+            let h_port = mk_ctrl(hinst, dlg, font, "EDIT", &port_str, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(338), s(y3), s(72), s(22), ID_PORT);
 
             let y4 = row(&mut y, "用户名:");
-            let h_user = mk_ctrl(hinst, dlg, font, "EDIT", &initial.username, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(114), s(y4), s(286), s(22), ID_USER);
+            let h_user = mk_ctrl(hinst, dlg, font, "EDIT", &initial.username, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(124), s(y4), s(286), s(22), ID_USER);
 
             let y5 = row(&mut y, "密码:");
-            let h_pwd = mk_ctrl(hinst, dlg, font, "EDIT", &plain_pwd, WS_BORDER | ES_PASSWORD as u32 | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(114), s(y5), s(286), s(22), ID_PWD);
+            let h_pwd = mk_ctrl(hinst, dlg, font, "EDIT", &plain_pwd, WS_BORDER | ES_PASSWORD as u32 | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(124), s(y5), s(286), s(22), ID_PWD);
 
             let y6 = row(&mut y, "私钥文件(可选):");
             let key_init = initial.private_key_path.as_deref().unwrap_or("");
-            let h_key = mk_ctrl(hinst, dlg, font, "EDIT", key_init, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(114), s(y6), s(218), s(22), ID_KEY);
-            mk_ctrl(hinst, dlg, font, "BUTTON", "浏览...", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(338), s(y6), s(62), s(22), ID_BROWSE_KEY);
+            let h_key = mk_ctrl(hinst, dlg, font, "EDIT", key_init, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(124), s(y6), s(218), s(22), ID_KEY);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "浏览...", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(348), s(y6), s(62), s(22), ID_BROWSE_KEY);
 
             let y7 = row(&mut y, "终端类型 ($TERM):");
-            let h_term = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(114), s(y7), s(286), s(200), ID_TERM);
+            let h_term = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(124), s(y7), s(160), s(200), ID_TERM);
             let term_idx = SUPPORTED_TERM_TYPES
                 .iter()
                 .position(|&t| t.eq_ignore_ascii_case(&initial.term_type))
                 .unwrap_or(0);
             add_combo_items(h_term, SUPPORTED_TERM_TYPES, term_idx);
 
+            let h_enc = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(292), s(y7), s(118), s(100), 221);
+            let enc_idx = if initial.encoding.eq_ignore_ascii_case("GBK") { 1 } else { 0 };
+            add_combo_items(h_enc, &["UTF-8", "GBK"], enc_idx);
+
             let y8 = row(&mut y, "串口 / 波特率:");
-            let h_com = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(114), s(y8), s(140), s(160), ID_COM);
+            let h_com = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(124), s(y8), s(140), s(160), ID_COM);
             let com_refs: Vec<&str> = com_labels.iter().map(|s| s.as_str()).collect();
             let com_idx = com_labels.iter().position(|p| p == &initial.serial.port_name).unwrap_or(0);
             add_combo_items(h_com, &com_refs, com_idx);
 
-            let h_baud = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(262), s(y8), s(138), s(160), ID_BAUD);
+            let h_baud = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(272), s(y8), s(138), s(160), ID_BAUD);
             let baud_str = initial.serial.baud_rate.to_string();
             let baud_idx = bauds.iter().position(|&b| b == baud_str).unwrap_or(4);
             add_combo_items(h_baud, &bauds, baud_idx);
 
-            mk_ctrl(hinst, dlg, font, "BUTTON", "保存", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(236), s(y + 18), s(78), s(28), ID_OK);
-            mk_ctrl(hinst, dlg, font, "BUTTON", "取消", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(322), s(y + 18), s(78), s(28), ID_CANCEL);
+            let y9 = row(&mut y, "TUI 右键策略:");
+            let h_rc = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(124), s(y9), s(286), s(140), 222);
+            let rc_idx = match initial.input_overrides.tui_right_click_mode {
+                None => 0,
+                Some(TuiRightClickMode::PasteMiddleMenu) => 1,
+                Some(TuiRightClickMode::AppPassthrough) => 2,
+                Some(TuiRightClickMode::SinglePasteDoubleApp) => 3,
+            };
+            add_combo_items(
+                h_rc,
+                &[
+                    "继承全局设置",
+                    "右键粘贴 / 中键菜单",
+                    "右键直通应用 / 中键粘贴 (Herdr 推荐)",
+                    "单击粘贴 / 双击应用右键",
+                ],
+                rc_idx,
+            );
 
-            *ctrls_build.borrow_mut() = [h_proto, h_name, h_group, h_host, h_port, h_user, h_pwd, h_key, h_term, h_com, h_baud];
+            let y10 = row(&mut y, "OSC 52 剪贴板:");
+            let h_osc = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(124), s(y10), s(286), s(120), 223);
+            let osc_idx = match initial.input_overrides.allow_osc52_write {
+                None => 0,
+                Some(true) => 1,
+                Some(false) => 2,
+            };
+            add_combo_items(h_osc, &["继承全局设置", "允许远端写入", "禁止远端写入"], osc_idx);
+
+            mk_ctrl(hinst, dlg, font, "BUTTON", "保存", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(246), s(y + 14), s(78), s(28), ID_OK);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "取消", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(332), s(y + 14), s(78), s(28), ID_CANCEL);
+
+            *ctrls_build.borrow_mut() = [
+                h_proto, h_name, h_group, h_host, h_port, h_user, h_pwd, h_key, h_term, h_com,
+                h_baud, h_enc, h_rc, h_osc,
+            ];
         },
         move |_dlg, cmd| {
             let cs = *ctrls_cmd.borrow();
@@ -524,6 +559,21 @@ pub fn show_session_editor_dialog(
                     if let Some(&b) = bauds.get(baud_idx) {
                         out_session.serial.baud_rate = b.parse().unwrap_or(115200);
                     }
+                    let enc_idx = unsafe { SendMessageW(cs[11], CB_GETCURSEL, 0, 0) };
+                    out_session.encoding = if enc_idx == 1 { "GBK".into() } else { "UTF-8".into() };
+                    let rc_idx = unsafe { SendMessageW(cs[12], CB_GETCURSEL, 0, 0) };
+                    out_session.input_overrides.tui_right_click_mode = match rc_idx {
+                        1 => Some(TuiRightClickMode::PasteMiddleMenu),
+                        2 => Some(TuiRightClickMode::AppPassthrough),
+                        3 => Some(TuiRightClickMode::SinglePasteDoubleApp),
+                        _ => None,
+                    };
+                    let osc_idx = unsafe { SendMessageW(cs[13], CB_GETCURSEL, 0, 0) };
+                    out_session.input_overrides.allow_osc52_write = match osc_idx {
+                        1 => Some(true),
+                        2 => Some(false),
+                        _ => None,
+                    };
                     *result_cmd.borrow_mut() = Some(out_session.clone());
                     Some(ID_OK)
                 }
@@ -630,6 +680,7 @@ pub fn show_quick_cmd_dialog(
         None
     }
 }
+
 
 /// Action chosen when opening the SQLite database fails (Task 0.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -874,6 +925,7 @@ pub fn show_auth_prompt_dialog(
     }
 }
 
+
 /// Reusable single-line text prompt dialog (for SFTP MkDir, SFTP Rename, Session Rename, Save-As).
 pub fn show_text_input_dialog(
     hinst: HINSTANCE,
@@ -940,6 +992,7 @@ pub fn show_text_input_dialog(
         None
     }
 }
+
 
 /// Legacy `server.db` import preview & duplicate-policy selection dialog (Task 1.1).
 pub fn show_import_preview_dialog(
@@ -1194,3 +1247,100 @@ pub fn show_settings_dialog(
     }
 }
 
+/// Result returned from the Multi-Line Paste Preview & Paced-Delay Dialog (Task 2.3).
+#[derive(Debug, Clone)]
+pub struct MultiLinePasteChoice {
+    pub text: String,
+    /// Delay in ms between lines (`0` = send all at once).
+    pub line_delay_ms: u64,
+}
+
+/// Multi-line paste confirmation & preview dialog (for non-bracketed-paste plain shells).
+pub fn show_multiline_paste_dialog(
+    hinst: HINSTANCE,
+    owner: HWND,
+    initial_text: &str,
+) -> Option<MultiLinePasteChoice> {
+    const ID_OK: u16 = 591;
+    const ID_CANCEL: u16 = 592;
+
+    let normalized_crlf = initial_text
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\n', "\r\n");
+    let line_count = normalized_crlf.lines().count().max(1);
+    let headline = format!(
+        "即将粘贴 {line_count} 行内容到当前终端（可在下方编辑或设置逐行延迟防止设备丢字符）："
+    );
+
+    let ctrls = std::rc::Rc::new(std::cell::RefCell::new([ptr::null_mut::<std::ffi::c_void>(); 2]));
+    let ctrls_build = ctrls.clone();
+    let ctrls_cmd = ctrls.clone();
+    let out_slot = std::rc::Rc::new(std::cell::RefCell::new(None::<MultiLinePasteChoice>));
+    let out_cmd = out_slot.clone();
+
+    let cmd = run_modal_window(
+        hinst,
+        owner,
+        owner,
+        "多行粘贴确认",
+        470,
+        320,
+        |dlg, font, dpi| {
+            let s = |v| scale_px(v, dpi);
+            mk_ctrl(hinst, dlg, font, "STATIC", &headline, 0, s(14), s(12), s(426), s(20), 0);
+            let h_ed = mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "EDIT",
+                &normalized_crlf,
+                WS_BORDER | ES_MULTILINE as u32 | ES_WANTRETURN as u32 | WS_VSCROLL | WS_TABSTOP,
+                s(14),
+                s(36),
+                s(426),
+                s(170),
+                593,
+            );
+            mk_ctrl(hinst, dlg, font, "STATIC", "逐行延迟 (毫秒, 0=一次性发送):", 0, s(14), s(216), s(188), s(20), 0);
+            let h_delay = mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "EDIT",
+                "0",
+                WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP,
+                s(206),
+                s(213),
+                s(70),
+                s(22),
+                594,
+            );
+            mk_ctrl(hinst, dlg, font, "BUTTON", "确认粘贴", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(266), s(248), s(84), s(28), ID_OK);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "取消", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(358), s(248), s(82), s(28), ID_CANCEL);
+            *ctrls_build.borrow_mut() = [h_ed, h_delay];
+        },
+        move |_dlg, cmd| {
+            let cs = *ctrls_cmd.borrow();
+            match cmd {
+                ID_OK => {
+                    let text = get_window_text(cs[0]);
+                    let delay = get_window_text(cs[1]).trim().parse::<u64>().unwrap_or(0).min(10_000);
+                    *out_cmd.borrow_mut() = Some(MultiLinePasteChoice {
+                        text,
+                        line_delay_ms: delay,
+                    });
+                    Some(ID_OK)
+                }
+                ID_CANCEL => Some(ID_CANCEL),
+                _ => None,
+            }
+        },
+    );
+
+    if cmd == ID_OK {
+        out_slot.borrow_mut().take()
+    } else {
+        None
+    }
+}

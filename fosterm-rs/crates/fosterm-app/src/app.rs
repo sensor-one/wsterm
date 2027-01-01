@@ -10,12 +10,14 @@
 
 #![allow(unsafe_code)]
 
+use crate::autocomplete::{AutoCompletePopup, WM_AUTOCOMPLETE_ACCEPT};
 use crate::dialogs::{
     show_auth_prompt_dialog, show_host_key_dialog, show_import_preview_dialog,
-    show_quick_cmd_dialog, show_session_editor_dialog, show_settings_dialog,
-    show_sftp_conflict_dialog, show_storage_error_dialog, show_text_input_dialog,
-    StorageFailureAction,
+    show_multiline_paste_dialog, show_quick_cmd_dialog, show_session_editor_dialog,
+    show_settings_dialog, show_sftp_conflict_dialog, show_storage_error_dialog,
+    show_text_input_dialog, StorageFailureAction,
 };
+use crate::logger::SessionLogger;
 use crate::pane::{
     ConnectionEpoch, PaneId, PaneSelection, PendingPasteTimer, SftpAsyncMsg, TabSftpState,
     TerminalPane,
@@ -51,7 +53,8 @@ use fosterm_net::ssh::{spawn_ssh, SshConnectParams};
 use fosterm_net::{HostKeyDecision, TransportEvent};
 use fosterm_storage::Storage;
 use fosterm_term::{
-    encode_paste_bytes, KeyDecision, MouseDecision, PaneInputState, TerminalEngine,
+    encode_paste_bytes, encode_text_for_encoding, KeyCode, KeyDecision, KeyEventKind,
+    MouseDecision, PaneInputState, StreamDecoder, TerminalEngine, TextEncoding,
 };
 use fosterm_vault::unprotect_secret;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -67,18 +70,20 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, CreatePen, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect,
-    InvalidateRect, LineTo, MoveToEx, ScreenToClient, SelectObject, SetBkColor, SetBkMode,
-    SetTextColor, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, HBRUSH, HDC,
-    HFONT, PAINTSTRUCT, PS_SOLID, TRANSPARENT,
+    GetMonitorInfoW, InvalidateRect, LineTo, MonitorFromWindow, MoveToEx, ScreenToClient,
+    SelectObject, SetBkColor, SetBkMode, SetTextColor, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX,
+    DT_SINGLELINE, DT_VCENTER, HBRUSH, HDC, HFONT, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    PAINTSTRUCT, PS_SOLID, TRANSPARENT,
 };
 use windows_sys::Win32::UI::Controls::{
-    LVCF_SUBITEM, LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVIF_TEXT, LVITEMW, LVM_DELETEALLITEMS,
-    LVM_GETNEXTITEM, LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETEXTENDEDLISTVIEWSTYLE,
-    LVM_SETITEMTEXTW, LVNI_SELECTED, LVS_EX_FULLROWSELECT, LVS_REPORT, LVS_SHOWSELALWAYS,
-    LVS_SINGLESEL, NMHDR, NM_DBLCLK, NM_RCLICK, PBM_SETPOS, PBM_SETRANGE, SB_SETTEXTW, TVE_EXPAND,
-    TVGN_CARET, TVHITTESTINFO, TVIF_TEXT, TVINSERTSTRUCTW, TVITEMW, TVI_LAST, TVI_ROOT,
-    TVM_DELETEITEM, TVM_EXPAND, TVM_GETNEXTITEM, TVM_HITTEST, TVM_INSERTITEMW, TVM_SELECTITEM,
-    TVS_HASBUTTONS, TVS_HASLINES, TVS_LINESATROOT, TVS_SHOWSELALWAYS,
+    BST_CHECKED, LVCF_SUBITEM, LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVIF_TEXT, LVITEMW,
+    LVM_DELETEALLITEMS, LVM_GETNEXTITEM, LVM_INSERTCOLUMNW, LVM_INSERTITEMW,
+    LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMTEXTW, LVNI_SELECTED, LVS_EX_FULLROWSELECT,
+    LVS_REPORT, LVS_SHOWSELALWAYS, LVS_SINGLESEL, NMHDR, NM_DBLCLK, NM_RCLICK, PBM_SETPOS,
+    PBM_SETRANGE, SB_SETTEXTW, TVE_EXPAND, TVGN_CARET, TVHITTESTINFO, TVIF_TEXT, TVINSERTSTRUCTW,
+    TVITEMW, TVI_LAST, TVI_ROOT, TVM_DELETEITEM, TVM_EXPAND, TVM_GETNEXTITEM, TVM_HITTEST,
+    TVM_INSERTITEMW, TVM_SELECTITEM, TVS_HASBUTTONS, TVS_HASLINES, TVS_LINESATROOT,
+    TVS_SHOWSELALWAYS,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, ReleaseCapture, SetCapture, SetFocus,
@@ -87,17 +92,18 @@ use windows_sys::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW,
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CheckMenuItem, CreateMenu, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
     DeleteMenu, DestroyMenu, DestroyWindow, EnableMenuItem, GetClientRect, GetCursorPos,
-    GetMenuItemCount, GetParent, GetWindowLongPtrW, KillTimer, LoadCursorW, MessageBoxW,
-    MoveWindow, PostMessageW, PostQuitMessage, RegisterClassW, SendMessageW, SetCursor, SetMenu,
-    SetTimer, SetWindowLongPtrW, ShowWindow, TrackPopupMenu, BS_PUSHBUTTON, CBN_SELCHANGE,
-    CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CS_HREDRAW,
-    CS_VREDRAW, CW_USEDEFAULT, EN_CHANGE, ES_AUTOHSCROLL, ES_PASSWORD, GWLP_USERDATA, IDC_ARROW,
-    IDC_SIZEWE, IDYES, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_YESNO, MF_BYCOMMAND,
-    MF_BYPOSITION, MF_CHECKED, MF_ENABLED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING,
-    MF_UNCHECKED, SW_HIDE, SW_SHOW, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TPM_TOPALIGN,
-    WM_APP, WM_CLOSE, WM_COMMAND, WM_CREATE, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED,
-    WM_DROPFILES, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NOTIFY, WM_PAINT, WM_SETCURSOR,
-    WM_SETFONT, WM_SIZE, WM_TIMER, WNDCLASSW, WS_BORDER, WS_CHILD, WS_CLIPCHILDREN,
+    GetMenuItemCount, GetParent, GetWindowLongPtrW, GetWindowRect, KillTimer, LoadCursorW,
+    MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassW, SendMessageW,
+    SetCursor, SetMenu, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow, TrackPopupMenu,
+    BM_GETCHECK, BS_AUTOCHECKBOX, BS_PUSHBUTTON, CBN_SELCHANGE, CBS_DROPDOWNLIST, CB_ADDSTRING,
+    CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, EN_CHANGE,
+    ES_AUTOHSCROLL, ES_PASSWORD, GWL_STYLE, GWLP_USERDATA, HWND_TOP, IDC_ARROW, IDC_SIZEWE, IDYES,
+    MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_YESNO, MF_BYCOMMAND, MF_BYPOSITION, MF_CHECKED,
+    MF_ENABLED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, SWP_FRAMECHANGED,
+    SWP_NOOWNERZORDER, SW_HIDE, SW_SHOW, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    TPM_TOPALIGN, WM_APP, WM_CLOSE, WM_COMMAND, WM_CREATE, WM_CTLCOLORSTATIC, WM_DESTROY,
+    WM_DPICHANGED, WM_DROPFILES, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NOTIFY, WM_PAINT,
+    WM_SETCURSOR, WM_SETFONT, WM_SIZE, WM_TIMER, WNDCLASSW, WS_BORDER, WS_CHILD, WS_CLIPCHILDREN,
     WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
@@ -131,6 +137,21 @@ const IDM_TOGGLE_LEFT: u16 = 1101;
 const IDM_TOGGLE_RIGHT: u16 = 1102;
 const IDM_SWAP_SIDES: u16 = 1103;
 const IDM_TOGGLE_QUICK_BAR: u16 = 1104;
+const IDM_ZOOM_IN: u16 = 1105;
+const IDM_ZOOM_OUT: u16 = 1106;
+const IDM_ZOOM_RESET: u16 = 1107;
+const IDM_FULLSCREEN: u16 = 1108;
+
+// Edit / Terminal interaction menu IDs (M2)
+const IDM_EDIT_COPY: u16 = 1151;
+const IDM_EDIT_PASTE: u16 = 1152;
+const IDM_EDIT_COPY_ALL: u16 = 1153;
+const IDM_EDIT_FIND: u16 = 1154;
+const IDM_EDIT_CLEAR: u16 = 1155;
+const IDM_EDIT_READONLY: u16 = 1156;
+const IDM_EDIT_LOG_TOGGLE: u16 = 1157;
+const IDM_EDIT_LOG_OPEN: u16 = 1158;
+const IDM_EDIT_CANCEL_PASTE: u16 = 1159;
 
 const IDM_CONNECT_SFTP: u16 = 1201;
 const IDM_LOCATE_SFTP_CWD: u16 = 1202;
@@ -193,6 +214,12 @@ const IDC_QCMD_BTN_BASE: u16 = 2400;
 const MAX_VISIBLE_QCMD_BTNS: usize = 20;
 
 const IDC_STATUSBAR: u16 = 2500;
+const IDC_FIND_EDIT: u16 = 2601;
+const IDC_FIND_CASE: u16 = 2602;
+const IDC_FIND_PREV: u16 = 2603;
+const IDC_FIND_NEXT: u16 = 2604;
+const IDC_FIND_COUNT: u16 = 2605;
+const IDC_FIND_CLOSE: u16 = 2606;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SidePanelKind {
@@ -283,9 +310,19 @@ struct MainApp {
     sftp_prog_bar: HWND,
     sftp_btn_cancel: HWND,
 
-    // Center terminal workspace
+    // Center terminal workspace + M2 Find Bar + Autocomplete Popup + Fullscreen state
     tab_strip: HWND,
+    find_bar_visible: bool,
+    find_edit: HWND,
+    find_case_chk: HWND,
+    find_prev_btn: HWND,
+    find_next_btn: HWND,
+    find_count_lbl: HWND,
+    find_close_btn: HWND,
     canvas: HWND,
+    autocomplete: Option<AutoCompletePopup>,
+    fullscreen: bool,
+    saved_window_rect: RECT,
     panes: Vec<TerminalPane>,
     active_tab: usize,
 
@@ -430,7 +467,17 @@ impl MainApp {
             sftp_prog_bar: ptr::null_mut(),
             sftp_btn_cancel: ptr::null_mut(),
             tab_strip: ptr::null_mut(),
+            find_bar_visible: false,
+            find_edit: ptr::null_mut(),
+            find_case_chk: ptr::null_mut(),
+            find_prev_btn: ptr::null_mut(),
+            find_next_btn: ptr::null_mut(),
+            find_count_lbl: ptr::null_mut(),
+            find_close_btn: ptr::null_mut(),
             canvas: ptr::null_mut(),
+            autocomplete: None,
+            fullscreen: false,
+            saved_window_rect: zero_rect(),
             panes: Vec::new(),
             active_tab: 0,
             qcmd_group_combo: ptr::null_mut(),
@@ -498,12 +545,31 @@ impl MainApp {
             append_menu_item(file_menu, IDM_EXIT, "退出(&X)");
             append_submenu(menu, file_menu, "文件(&F)");
 
+            let edit_menu = CreatePopupMenu();
+            append_menu_item(edit_menu, IDM_EDIT_COPY, "复制选中(&C)\tCtrl+Shift+C");
+            append_menu_item(edit_menu, IDM_EDIT_PASTE, "粘贴(&V)\tCtrl+Shift+V");
+            append_menu_item(edit_menu, IDM_EDIT_COPY_ALL, "复制全部缓冲(&A)");
+            AppendMenuW(edit_menu, MF_SEPARATOR, 0, ptr::null());
+            append_menu_item(edit_menu, IDM_EDIT_FIND, "查找(&F)...\tCtrl+Shift+F");
+            append_menu_item(edit_menu, IDM_EDIT_CLEAR, "清屏并清空回滚(&L)");
+            AppendMenuW(edit_menu, MF_SEPARATOR, 0, ptr::null());
+            append_menu_item(edit_menu, IDM_EDIT_READONLY, "只读模式（防误操作）(&R)");
+            append_menu_item(edit_menu, IDM_EDIT_LOG_TOGGLE, "开始 / 停止会话日志...");
+            append_menu_item(edit_menu, IDM_EDIT_LOG_OPEN, "打开当前日志文件");
+            append_menu_item(edit_menu, IDM_EDIT_CANCEL_PASTE, "取消正在进行的逐行粘贴");
+            append_submenu(menu, edit_menu, "编辑(&E)");
+
             let view_menu = CreatePopupMenu();
             append_menu_item(view_menu, IDM_TOGGLE_LEFT, "显示左侧栏");
             append_menu_item(view_menu, IDM_TOGGLE_RIGHT, "显示右侧栏");
             append_menu_item(view_menu, IDM_SWAP_SIDES, "互换左右侧栏位置 (会话 ↔ SFTP)");
             AppendMenuW(view_menu, MF_SEPARATOR, 0, ptr::null());
             append_menu_item(view_menu, IDM_TOGGLE_QUICK_BAR, "显示底部快捷命令栏");
+            AppendMenuW(view_menu, MF_SEPARATOR, 0, ptr::null());
+            append_menu_item(view_menu, IDM_ZOOM_IN, "放大字体\tCtrl+=");
+            append_menu_item(view_menu, IDM_ZOOM_OUT, "缩小字体\tCtrl+-");
+            append_menu_item(view_menu, IDM_ZOOM_RESET, "重置字号\tCtrl+0");
+            append_menu_item(view_menu, IDM_FULLSCREEN, "全屏模式\tF11");
             append_submenu(menu, view_menu, "视图(&V)");
 
             let tools_menu = CreatePopupMenu();
@@ -561,6 +627,9 @@ impl MainApp {
             .map(|p| p.protocol == Protocol::Ssh && p.status == TabStatus::Connected)
             .unwrap_or(false);
         let has_sftp = pane.map(|p| p.sftp.client.is_some()).unwrap_or(false);
+        let is_ro = pane.map(|p| p.read_only).unwrap_or(false);
+        let has_log = pane.map(|p| p.logger.is_some()).unwrap_or(false);
+        let has_paced = pane.map(|p| p.paced_paste_cancel.is_some()).unwrap_or(false);
 
         unsafe {
             let set_menu = |id: u16, enabled: bool| {
@@ -572,11 +641,32 @@ impl MainApp {
                     );
                 }
             };
+            let chk_menu = |id: u16, checked: bool| {
+                if !self.hmenu.is_null() {
+                    CheckMenuItem(
+                        self.hmenu,
+                        id as u32,
+                        MF_BYCOMMAND | if checked { MF_CHECKED } else { MF_UNCHECKED },
+                    );
+                }
+            };
             set_menu(IDM_CONNECT_SFTP, is_ssh_connected && !has_sftp);
             set_menu(IDM_LOCATE_SFTP_CWD, has_sftp);
             set_menu(IDM_TAB_DISCONNECT, is_connected);
             set_menu(IDM_TAB_RECONNECT, has_tab);
             set_menu(IDM_TAB_RECONNECT_ALL, has_tab);
+            set_menu(IDM_EDIT_COPY, has_tab);
+            set_menu(IDM_EDIT_PASTE, has_tab && !is_ro);
+            set_menu(IDM_EDIT_COPY_ALL, has_tab);
+            set_menu(IDM_EDIT_FIND, has_tab);
+            set_menu(IDM_EDIT_CLEAR, has_tab);
+            set_menu(IDM_EDIT_READONLY, has_tab);
+            chk_menu(IDM_EDIT_READONLY, is_ro);
+            set_menu(IDM_EDIT_LOG_TOGGLE, has_tab);
+            chk_menu(IDM_EDIT_LOG_TOGGLE, has_log);
+            set_menu(IDM_EDIT_LOG_OPEN, has_log);
+            set_menu(IDM_EDIT_CANCEL_PASTE, has_paced);
+            chk_menu(IDM_FULLSCREEN, self.fullscreen);
 
             let set_btn = |h: HWND, enabled: bool| {
                 if !h.is_null() {
@@ -724,6 +814,25 @@ impl MainApp {
             )),
         );
 
+        // M2 Find Bar controls (hidden until Ctrl+Shift+F or Edit -> Find)
+        self.find_edit = mk_child(self.hinst, self.hwnd, self.ui_font, "EDIT", "", WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, IDC_FIND_EDIT);
+        self.find_case_chk = mk_child(self.hinst, self.hwnd, self.ui_font, "BUTTON", "区分大小写", BS_AUTOCHECKBOX as u32, IDC_FIND_CASE);
+        self.find_prev_btn = mk_child(self.hinst, self.hwnd, self.ui_font, "BUTTON", "上一个", BS_PUSHBUTTON as u32, IDC_FIND_PREV);
+        self.find_next_btn = mk_child(self.hinst, self.hwnd, self.ui_font, "BUTTON", "下一个", BS_PUSHBUTTON as u32, IDC_FIND_NEXT);
+        self.find_count_lbl = mk_child(self.hinst, self.hwnd, self.ui_font, "STATIC", "0 / 0", 0, IDC_FIND_COUNT);
+        self.find_close_btn = mk_child(self.hinst, self.hwnd, self.ui_font, "BUTTON", "×", BS_PUSHBUTTON as u32, IDC_FIND_CLOSE);
+        for &h in &[
+            self.find_edit,
+            self.find_case_chk,
+            self.find_prev_btn,
+            self.find_next_btn,
+            self.find_count_lbl,
+            self.find_close_btn,
+        ] {
+            unsafe { ShowWindow(h, SW_HIDE) };
+        }
+        self.autocomplete = Some(AutoCompletePopup::new(self.hinst, self.hwnd, self.ui_font));
+
         self.qcmd_group_combo = mk_child(self.hinst, self.hwnd, self.ui_font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_VSCROLL, IDC_QCMD_GROUP);
         self.qcmd_btn_add = mk_child(self.hinst, self.hwnd, self.ui_font, "BUTTON", "+", BS_PUSHBUTTON as u32, IDC_QCMD_ADD);
         for i in 0..MAX_VISIBLE_QCMD_BTNS {
@@ -750,12 +859,270 @@ impl MainApp {
         if let Some(cs) = canvas_state_mut(self.canvas) {
             if let Some(pane) = self.active_pane_ref() {
                 let snap = pane.engine.snapshot(self.settings.output_highlight_enabled);
-                cs.set_snapshot(Some(snap), pane.selection.normalized());
+                let highlights = pane
+                    .engine
+                    .visible_search_highlights(&pane.search_matches, pane.active_match);
+                cs.set_snapshot(Some(snap), pane.selection.normalized(), highlights);
             } else {
-                cs.set_snapshot(None, None);
+                cs.set_snapshot(None, None, Vec::new());
             }
         }
         invalidate_canvas(self.canvas);
+    }
+
+    fn hide_autocomplete(&mut self) {
+        if let Some(ac) = self.autocomplete.as_mut() {
+            ac.hide();
+        }
+    }
+
+    fn refresh_autocomplete(&mut self) {
+        if !self.settings.autocomplete_enabled {
+            self.hide_autocomplete();
+            return;
+        }
+        let prefix = match self.active_pane_ref() {
+            Some(p) if !p.read_only && !p.engine.mode_snapshot().is_tui_active() => {
+                p.input.current_input_prefix().to_string()
+            }
+            _ => {
+                self.hide_autocomplete();
+                return;
+            }
+        };
+        if prefix.chars().count() < 2 {
+            self.hide_autocomplete();
+            return;
+        }
+        let candidates = self.storage.search_command_history(&prefix, 5).unwrap_or_default();
+        if candidates.is_empty() {
+            self.hide_autocomplete();
+            return;
+        }
+        let pos = canvas_state_mut(self.canvas).and_then(|cs| cs.cursor_screen_pos(self.canvas));
+        if let (Some((sx, sy)), Some(ac)) = (pos, self.autocomplete.as_mut()) {
+            ac.show_at(sx, sy, candidates);
+        }
+    }
+
+    fn accept_autocomplete(&mut self) {
+        let Some(chosen) = self.autocomplete.as_ref().and_then(|ac| ac.selected_candidate()) else {
+            return;
+        };
+        self.hide_autocomplete();
+        if let Some(pane) = self.active_pane_mut() {
+            if pane.read_only {
+                return;
+            }
+            let prefix = pane.input.current_input_prefix().to_string();
+            let suffix = chosen.strip_prefix(&prefix).unwrap_or(&chosen);
+            if !suffix.is_empty() {
+                let modes = pane.engine.mode_snapshot();
+                pane.input.record_text_input(suffix, &modes);
+                pane.send_user_text(suffix);
+            }
+        }
+        unsafe { SetFocus(self.canvas) };
+    }
+
+    fn toggle_find_bar(&mut self, show: bool) {
+        self.find_bar_visible = show;
+        let sw = if show { SW_SHOW } else { SW_HIDE };
+        for &h in &[
+            self.find_edit,
+            self.find_case_chk,
+            self.find_prev_btn,
+            self.find_next_btn,
+            self.find_count_lbl,
+            self.find_close_btn,
+        ] {
+            unsafe { ShowWindow(h, sw) };
+        }
+        if !show {
+            if let Some(pane) = self.active_pane_mut() {
+                pane.search_matches.clear();
+                pane.active_match = None;
+            }
+            unsafe { SetFocus(self.canvas) };
+        } else {
+            self.run_find(false);
+            unsafe { SetFocus(self.find_edit) };
+        }
+        self.relayout();
+        self.sync_canvas_snapshot();
+    }
+
+    fn run_find(&mut self, jump_to_match: bool) {
+        let query = get_window_text(self.find_edit);
+        let case_sensitive =
+            unsafe { SendMessageW(self.find_case_chk, BM_GETCHECK, 0, 0) == BST_CHECKED as isize };
+        let count_text = if let Some(pane) = self.active_pane_mut() {
+            pane.search_matches = pane.engine.search_all(&query, case_sensitive);
+            if pane.search_matches.is_empty() {
+                pane.active_match = None;
+                "0 / 0".to_string()
+            } else {
+                let idx = pane
+                    .active_match
+                    .map(|i| i.min(pane.search_matches.len() - 1))
+                    .unwrap_or(pane.search_matches.len() - 1);
+                pane.active_match = Some(idx);
+                if jump_to_match {
+                    let line = pane.search_matches[idx].grid_line;
+                    pane.engine.scroll_to_line(line);
+                }
+                format!("{} / {}", idx + 1, pane.search_matches.len())
+            }
+        } else {
+            "0 / 0".to_string()
+        };
+        set_window_text(self.find_count_lbl, &count_text);
+        self.sync_canvas_snapshot();
+    }
+
+    fn step_find(&mut self, delta: isize) {
+        let count_text = if let Some(pane) = self.active_pane_mut() {
+            if pane.search_matches.is_empty() {
+                "0 / 0".to_string()
+            } else {
+                let len = pane.search_matches.len() as isize;
+                let cur = pane.active_match.unwrap_or(0) as isize;
+                let next = (cur + delta).rem_euclid(len) as usize;
+                pane.active_match = Some(next);
+                let line = pane.search_matches[next].grid_line;
+                pane.engine.scroll_to_line(line);
+                format!("{} / {}", next + 1, pane.search_matches.len())
+            }
+        } else {
+            "0 / 0".to_string()
+        };
+        set_window_text(self.find_count_lbl, &count_text);
+        self.sync_canvas_snapshot();
+    }
+
+    fn adjust_font_zoom(&mut self, delta_pt: i32) {
+        let next = if delta_pt == 0 {
+            14.0
+        } else {
+            (self.settings.font_size + delta_pt as f32).clamp(8.0, 28.0)
+        };
+        if (next - self.settings.font_size).abs() < 0.01 {
+            return;
+        }
+        self.settings.font_size = next;
+        let _ = self.storage.save_settings(&self.settings);
+        let resized = if let Some(cs) = canvas_state_mut(self.canvas) {
+            cs.font_pt = next.round() as i32;
+            cs.rebuild_fonts(self.canvas);
+            let (c, r) = cs.measure_grid(self.canvas);
+            Some((c, r, cs.cell_w.max(1) as u16, cs.cell_h.max(1) as u16))
+        } else {
+            None
+        };
+        if let Some((cols, rows, cw, ch)) = resized {
+            if let Some(pane) = self.active_pane_mut() {
+                pane.engine.set_cell_metrics(cw, ch);
+                pane.resize_pty_if_changed(cols, rows);
+            }
+        }
+        self.toast_msg = format!("终端字号: {} pt", next.round() as i32);
+        self.sync_canvas_snapshot();
+        self.update_status_bar();
+    }
+
+    fn toggle_fullscreen(&mut self) {
+        unsafe {
+            if !self.fullscreen {
+                GetWindowRect(self.hwnd, &mut self.saved_window_rect);
+                let style = GetWindowLongPtrW(self.hwnd, GWL_STYLE) as u32;
+                SetWindowLongPtrW(
+                    self.hwnd,
+                    GWL_STYLE,
+                    (style & !WS_OVERLAPPEDWINDOW) as isize,
+                );
+                let mut mi = MONITORINFO {
+                    cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                    rcMonitor: zero_rect(),
+                    rcWork: zero_rect(),
+                    dwFlags: 0,
+                };
+                let hmon = MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST);
+                GetMonitorInfoW(hmon, &mut mi);
+                SetWindowPos(
+                    self.hwnd,
+                    HWND_TOP,
+                    mi.rcMonitor.left,
+                    mi.rcMonitor.top,
+                    mi.rcMonitor.right - mi.rcMonitor.left,
+                    mi.rcMonitor.bottom - mi.rcMonitor.top,
+                    SWP_NOOWNERZORDER | SWP_FRAMECHANGED,
+                );
+                self.fullscreen = true;
+            } else {
+                let style = GetWindowLongPtrW(self.hwnd, GWL_STYLE) as u32;
+                SetWindowLongPtrW(
+                    self.hwnd,
+                    GWL_STYLE,
+                    (style | WS_OVERLAPPEDWINDOW) as isize,
+                );
+                let r = self.saved_window_rect;
+                SetWindowPos(
+                    self.hwnd,
+                    HWND_TOP,
+                    r.left,
+                    r.top,
+                    (r.right - r.left).max(640),
+                    (r.bottom - r.top).max(480),
+                    SWP_NOOWNERZORDER | SWP_FRAMECHANGED,
+                );
+                self.fullscreen = false;
+            }
+        }
+        self.sync_action_states();
+        self.relayout();
+    }
+
+    fn toggle_session_logging(&mut self) {
+        let already_logging = self.active_pane_ref().map(|p| p.logger.is_some()).unwrap_or(false);
+        if already_logging {
+            if let Some(pane) = self.active_pane_mut() {
+                if let Some(logger) = pane.logger.take() {
+                    let p_str = logger.path().display().to_string();
+                    logger.stop();
+                    self.toast_msg = format!("已停止会话日志: {p_str}");
+                }
+            }
+            self.sync_action_states();
+            self.update_status_bar();
+            return;
+        }
+        let default_name = self
+            .active_pane_ref()
+            .map(|p| format!("{}.log", p.title.replace(['\\', '/', ':', '*', '?', '"', '<', '>', '|'], "_")))
+            .unwrap_or_else(|| "session.log".to_string());
+        if let Some(file) = rfd::FileDialog::new()
+            .set_file_name(&default_name)
+            .add_filter("Log / Text", &["log", "txt"])
+            .save_file()
+        {
+            let mut msg = None;
+            if let Some(pane) = self.active_pane_mut() {
+                match SessionLogger::start(&file, &pane.title) {
+                    Ok(logger) => {
+                        pane.logger = Some(logger);
+                        msg = Some(format!("正在记录会话日志: {}", file.display()));
+                    }
+                    Err(e) => {
+                        msg = Some(format!("创建日志文件失败: {e}"));
+                    }
+                }
+            }
+            if let Some(m) = msg {
+                self.toast_msg = m;
+            }
+            self.sync_action_states();
+            self.update_status_bar();
+        }
     }
 
     fn update_sync_flush_timer(&mut self) {
@@ -820,12 +1187,18 @@ impl MainApp {
                 self.update_status_bar();
             }
             CanvasEvent::FocusChanged(focused) => {
+                if !*focused {
+                    self.hide_autocomplete();
+                }
                 if let Some(pane) = self.active_pane_mut() {
                     let modes = pane.engine.mode_snapshot();
                     if let Some(bytes) = pane.input.on_focus_change(*focused, &modes) {
                         pane.send_bytes(bytes);
                     }
                 }
+            }
+            CanvasEvent::Zoom(step) => {
+                self.adjust_font_zoom(*step);
             }
             CanvasEvent::CaptureLost => {
                 self.cancel_right_click_paste_timer();
@@ -841,11 +1214,42 @@ impl MainApp {
                 }
             }
             CanvasEvent::Key(key_ev) => {
+                // Autocomplete navigation/acceptance when popup is visible (non-TUI only).
+                if key_ev.kind != KeyEventKind::Release
+                    && self.autocomplete.as_ref().map(|a| a.is_visible()).unwrap_or(false)
+                {
+                    match key_ev.code {
+                        KeyCode::Down => {
+                            if let Some(ac) = self.autocomplete.as_ref() {
+                                ac.move_selection(1);
+                            }
+                            return;
+                        }
+                        KeyCode::Up => {
+                            if let Some(ac) = self.autocomplete.as_ref() {
+                                ac.move_selection(-1);
+                            }
+                            return;
+                        }
+                        KeyCode::Tab => {
+                            self.accept_autocomplete();
+                            return;
+                        }
+                        KeyCode::Escape => {
+                            self.hide_autocomplete();
+                            return;
+                        }
+                        _ => {}
+                    }
+                }
+
                 let global_in = self.settings.input.clone();
                 let mut completed_cmd: Option<String> = None;
                 let mut need_copy = false;
                 let mut need_paste = false;
                 let mut need_redraw = false;
+                let mut blocked_ro = false;
+                let mut refresh_ac = false;
 
                 if let Some(pane) = self.active_pane_mut() {
                     let modes = pane.engine.mode_snapshot();
@@ -855,12 +1259,19 @@ impl MainApp {
                     completed_cmd = cmd;
                     match decision {
                         KeyDecision::SendBytes(bytes) => {
-                            pane.engine.scroll_to_bottom();
-                            if pane.selection.has_selection() {
-                                pane.selection.clear();
-                                need_redraw = true;
+                            if pane.read_only {
+                                blocked_ro = true;
+                            } else {
+                                pane.engine.scroll_to_bottom();
+                                if pane.selection.has_selection() {
+                                    pane.selection.clear();
+                                    need_redraw = true;
+                                }
+                                pane.send_user_bytes(bytes);
+                                if key_ev.code == KeyCode::Backspace {
+                                    refresh_ac = true;
+                                }
                             }
-                            pane.send_bytes(bytes);
                         }
                         KeyDecision::LocalCopy => need_copy = true,
                         KeyDecision::LocalPaste => need_paste = true,
@@ -868,6 +1279,10 @@ impl MainApp {
                     }
                 }
 
+                if blocked_ro {
+                    self.toast_msg = "当前标签处于只读模式（编辑 → 只读模式 可解除）".to_string();
+                    self.update_status_bar();
+                }
                 if need_copy {
                     self.copy_active_selection();
                 }
@@ -875,9 +1290,14 @@ impl MainApp {
                     self.paste_into_active_pane();
                 }
                 if let Some(cmd) = completed_cmd {
+                    self.hide_autocomplete();
                     if self.settings.autocomplete_enabled {
                         let _ = self.storage.record_command_history(&cmd);
                     }
+                } else if refresh_ac {
+                    self.refresh_autocomplete();
+                } else if key_ev.kind != KeyEventKind::Release {
+                    self.hide_autocomplete();
                 }
                 if need_redraw {
                     self.sync_canvas_snapshot();
@@ -885,22 +1305,36 @@ impl MainApp {
             }
             CanvasEvent::Utf16Char { unit } => {
                 let mut need_redraw = false;
+                let mut blocked_ro = false;
+                let mut typed = false;
                 if let Some(pane) = self.active_pane_mut() {
                     if let Some(ch) = pane.input.feed_utf16_unit(*unit) {
-                        let mut buf = [0u8; 4];
-                        let s = ch.encode_utf8(&mut buf);
-                        let modes = pane.engine.mode_snapshot();
-                        pane.input.record_text_input(s, &modes);
-                        pane.engine.scroll_to_bottom();
-                        if pane.selection.has_selection() {
-                            pane.selection.clear();
-                            need_redraw = true;
+                        if pane.read_only {
+                            blocked_ro = true;
+                        } else {
+                            let mut buf = [0u8; 4];
+                            let s = ch.encode_utf8(&mut buf);
+                            let modes = pane.engine.mode_snapshot();
+                            pane.input.record_text_input(s, &modes);
+                            pane.engine.scroll_to_bottom();
+                            if pane.selection.has_selection() {
+                                pane.selection.clear();
+                                need_redraw = true;
+                            }
+                            pane.send_user_text(s);
+                            typed = true;
                         }
-                        pane.send_bytes(s.as_bytes().to_vec());
                     }
+                }
+                if blocked_ro {
+                    self.toast_msg = "当前标签处于只读模式（编辑 → 只读模式 可解除）".to_string();
+                    self.update_status_bar();
                 }
                 if need_redraw {
                     self.sync_canvas_snapshot();
+                }
+                if typed {
+                    self.refresh_autocomplete();
                 }
             }
             CanvasEvent::Mouse(mouse_ev) => {
@@ -980,26 +1414,124 @@ impl MainApp {
     }
 
     fn paste_into_active_pane(&mut self) {
+        self.hide_autocomplete();
         let Some(text) = clipboard_get_text(self.hwnd) else {
             return;
         };
         if text.is_empty() {
             return;
         }
+        let Some((read_only, bracketed, encoding)) = self
+            .active_pane_ref()
+            .map(|p| (p.read_only, p.engine.is_bracketed_paste(), p.encoding()))
+        else {
+            return;
+        };
+        if read_only {
+            self.toast_msg = "当前标签处于只读模式，已阻止粘贴".to_string();
+            self.update_status_bar();
+            return;
+        }
+
+        // Bracketed paste (?2004h) ALWAYS sends one sanitized atomic transaction (never split lines!).
+        if bracketed {
+            if let Some(pane) = self.active_pane_mut() {
+                pane.engine.scroll_to_bottom();
+                let sanitized = text.replace("\x1b[201~", "").replace("\x1b[200~", "");
+                let mut payload = b"\x1b[200~".to_vec();
+                payload.extend_from_slice(&encode_text_for_encoding(&sanitized, encoding));
+                payload.extend_from_slice(b"\x1b[201~");
+                pane.send_user_bytes(payload);
+            }
+            return;
+        }
+
+        // Multi-line plain paste -> show preview & optional paced line-delay dialog (Task 2.3).
+        let is_multiline = text.contains('\n') || text.contains('\r');
+        if is_multiline {
+            let Some(choice) = show_multiline_paste_dialog(self.hinst, self.hwnd, &text) else {
+                return;
+            };
+            if choice.text.is_empty() {
+                return;
+            }
+            if choice.line_delay_ms == 0 {
+                if let Some(pane) = self.active_pane_mut() {
+                    pane.engine.scroll_to_bottom();
+                    let norm = choice.text.replace("\r\n", "\r").replace('\n', "\r");
+                    pane.send_user_text(&norm);
+                }
+            } else {
+                let norm = choice.text.replace("\r\n", "\n").replace('\r', "\n");
+                let has_trailing_nl = norm.ends_with('\n');
+                let lines: Vec<String> = norm.split('\n').map(|s| s.to_string()).collect();
+                let cancel = Arc::new(AtomicBool::new(false));
+                let Some((tr, alive)) = self.active_pane_mut().and_then(|p| {
+                    p.cancel_paced_paste();
+                    p.paced_paste_cancel = Some(cancel.clone());
+                    p.engine.scroll_to_bottom();
+                    p.transport.clone().map(|t| (t, p.alive_token.clone()))
+                }) else {
+                    return;
+                };
+                self.toast_msg = format!("正在逐行粘贴 {} 行（每行间隔 {} ms）...", lines.len(), choice.line_delay_ms);
+                self.sync_action_states();
+                self.update_status_bar();
+                let delay = choice.line_delay_ms;
+                self.rt.spawn(async move {
+                    let total = lines.len();
+                    for (i, line) in lines.into_iter().enumerate() {
+                        if !alive.load(Ordering::Acquire) || cancel.load(Ordering::Acquire) {
+                            break;
+                        }
+                        if i == total - 1 && line.is_empty() && has_trailing_nl {
+                            break;
+                        }
+                        let mut seg = encode_text_for_encoding(&line, encoding);
+                        if i + 1 < total || has_trailing_nl {
+                            seg.push(b'\r');
+                        }
+                        if !tr.send_bytes_async(seg).await {
+                            break;
+                        }
+                        if i + 1 < total {
+                            tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+                        }
+                    }
+                });
+            }
+            return;
+        }
+
         if let Some(pane) = self.active_pane_mut() {
             pane.engine.scroll_to_bottom();
-            let bytes = encode_paste_bytes(&text, pane.engine.is_bracketed_paste());
-            pane.send_bytes(bytes);
+            let bytes = encode_paste_bytes(&text, false);
+            if encoding == TextEncoding::Gbk {
+                pane.send_user_text(&text);
+            } else {
+                pane.send_user_bytes(bytes);
+            }
         }
     }
 
     fn show_terminal_context_menu(&mut self) {
+        let is_ro = self.active_pane_ref().map(|p| p.read_only).unwrap_or(false);
         let mut pt = POINT { x: 0, y: 0 };
         unsafe {
             GetCursorPos(&mut pt);
             let pop = CreatePopupMenu();
             append_menu_item(pop, IDM_CTX_TERM_COPY, "复制选中 (Ctrl+Shift+C)");
             append_menu_item(pop, IDM_CTX_TERM_PASTE, "粘贴 (Ctrl+Shift+V)");
+            append_menu_item(pop, IDM_EDIT_COPY_ALL, "复制全部缓冲");
+            AppendMenuW(pop, MF_SEPARATOR, 0, ptr::null());
+            append_menu_item(pop, IDM_EDIT_FIND, "查找... (Ctrl+Shift+F)");
+            append_menu_item(pop, IDM_EDIT_CLEAR, "清屏并清空回滚");
+            AppendMenuW(pop, MF_SEPARATOR, 0, ptr::null());
+            append_menu_item(
+                pop,
+                IDM_EDIT_READONLY,
+                if is_ro { "解除只读模式" } else { "启用只读模式" },
+            );
             let cmd = TrackPopupMenu(
                 pop,
                 TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD | TPM_RIGHTBUTTON,
@@ -1013,7 +1545,7 @@ impl MainApp {
             match cmd {
                 IDM_CTX_TERM_COPY => self.copy_active_selection(),
                 IDM_CTX_TERM_PASTE => self.paste_into_active_pane(),
-                _ => {}
+                other => self.handle_command(other, 0),
             }
         }
     }
@@ -1130,9 +1662,37 @@ impl MainApp {
         place_side(self, left_kind, show_l, left_rc);
         place_side(self, right_kind, show_r, right_rc);
 
+        let find_h = if self.find_bar_visible { s(28) } else { 0 };
         unsafe {
             MoveWindow(self.tab_strip, center_left, body_top, center_w, tab_h, 1);
-            MoveWindow(self.canvas, center_left, body_top + tab_h, center_w, (body_h - tab_h).max(40), 1);
+            if self.find_bar_visible {
+                let fy = body_top + tab_h + s(3);
+                let bh = s(22);
+                let close_w = s(24);
+                let count_w = s(52);
+                let nav_w = s(52);
+                let case_w = s(86);
+                let edit_w = (center_w - s(24) - close_w - count_w - nav_w * 2 - case_w).max(s(80));
+                let mut fx = center_left + s(4);
+                MoveWindow(self.find_edit, fx, fy, edit_w, bh, 1);
+                fx += edit_w + s(4);
+                MoveWindow(self.find_case_chk, fx, fy, case_w, bh, 1);
+                fx += case_w + s(4);
+                MoveWindow(self.find_prev_btn, fx, fy, nav_w, bh, 1);
+                fx += nav_w + s(3);
+                MoveWindow(self.find_next_btn, fx, fy, nav_w, bh, 1);
+                fx += nav_w + s(4);
+                MoveWindow(self.find_count_lbl, fx, fy + s(3), count_w, bh, 1);
+                MoveWindow(self.find_close_btn, center_left + center_w - close_w - s(4), fy, close_w, bh, 1);
+            }
+            MoveWindow(
+                self.canvas,
+                center_left,
+                body_top + tab_h + find_h,
+                center_w,
+                (body_h - tab_h - find_h).max(40),
+                1,
+            );
         }
 
         self.layout_quick_cmd_bar(w, body_bottom, qcmd_h, dpi);
@@ -1415,14 +1975,23 @@ impl MainApp {
         let Some(qc) = self.quick_commands.iter().find(|c| c.id == cmd_id).cloned() else {
             return;
         };
-        let Some((transport, alive_token)) = self
+        let Some((transport, alive_token, read_only, encoding)) = self
             .active_pane_ref()
-            .and_then(|p| p.transport.clone().map(|tr| (tr, p.alive_token.clone())))
+            .and_then(|p| {
+                p.transport
+                    .clone()
+                    .map(|tr| (tr, p.alive_token.clone(), p.read_only, p.encoding()))
+            })
         else {
             self.toast_msg = "当前标签未连接，无法发送快捷命令".to_string();
             self.update_status_bar();
             return;
         };
+        if read_only {
+            self.toast_msg = "当前标签处于只读模式，已阻止发送快捷命令".to_string();
+            self.update_status_bar();
+            return;
+        }
 
         let mode = if qc.securecrt_mode {
             EscapeMode::SecureCrt
@@ -1448,8 +2017,18 @@ impl MainApp {
                 if !alive_token.load(Ordering::Acquire) {
                     break;
                 }
-                if !step.payload.is_empty() && !transport.send_bytes_async(step.payload).await {
-                    break;
+                if !step.payload.is_empty() {
+                    let payload = if encoding == TextEncoding::Gbk {
+                        match std::str::from_utf8(&step.payload) {
+                            Ok(s) => encode_text_for_encoding(s, encoding),
+                            Err(_) => step.payload,
+                        }
+                    } else {
+                        step.payload
+                    };
+                    if !transport.send_bytes_async(payload).await {
+                        break;
+                    }
                 }
             }
         });
@@ -1605,9 +2184,15 @@ impl MainApp {
             status,
             status_text,
             engine,
+            decoder: StreamDecoder::new(TextEncoding::from_name(&session.encoding)),
             input: PaneInputState::new(),
             input_overrides: session.input_overrides.clone(),
             selection: PaneSelection::default(),
+            read_only: false,
+            logger: None,
+            paced_paste_cancel: None,
+            search_matches: Vec::new(),
+            active_match: None,
             transport,
             event_rx,
             sftp: TabSftpState::new(),
@@ -1776,6 +2361,7 @@ impl MainApp {
     }
 
     fn activate_tab(&mut self, idx: usize) {
+        self.hide_autocomplete();
         // Properly deactivate old pane (send missing mouse release + focus-out, cancel timers).
         self.cancel_right_click_paste_timer();
         if self.active_tab != idx {
@@ -1817,7 +2403,11 @@ impl MainApp {
         self.sync_active_tab_quick_group();
         self.refresh_sftp_list_ui();
         self.update_status_bar();
-        self.sync_canvas_snapshot();
+        if self.find_bar_visible {
+            self.run_find(false);
+        } else {
+            self.sync_canvas_snapshot();
+        }
         unsafe { SetFocus(self.canvas) };
     }
 
@@ -1897,9 +2487,21 @@ impl MainApp {
         let text = if let Some(pane) = self.active_pane_ref() {
             let cwd = pane.engine.current_cwd().unwrap_or("");
             let modes = pane.engine.mode_snapshot();
-            let mode_badge = if modes.is_tui_active() { " [TUI]" } else { "" };
+            let mut badges = String::new();
+            if modes.is_tui_active() {
+                badges.push_str(" [TUI]");
+            }
+            if pane.read_only {
+                badges.push_str(" [只读]");
+            }
+            if pane.logger.is_some() {
+                badges.push_str(" [日志中]");
+            }
+            if pane.encoding() == TextEncoding::Gbk {
+                badges.push_str(" [GBK]");
+            }
             format!(
-                "{temp_prefix}  [{}]{mode_badge} {}  |  $TERM={}  |  {}×{}  |  {}  |  {}",
+                "{temp_prefix}  [{}]{badges} {}  |  $TERM={}  |  {}×{}  |  {}  |  {}",
                 pane.protocol.label(),
                 pane.title,
                 pane.term_type,
@@ -1974,7 +2576,11 @@ impl MainApp {
                         tabs_changed = true;
                     }
                     TransportEvent::Output(bytes) => {
-                        let res = self.panes[idx].engine.feed_with_events(&bytes);
+                        let decoded = self.panes[idx].decoder.decode_chunk(&bytes);
+                        if let Some(logger) = self.panes[idx].logger.as_mut() {
+                            logger.write_output(&decoded);
+                        }
+                        let res = self.panes[idx].engine.feed_with_events(&decoded);
                         self.apply_feed_side_effects(idx, res);
                         if idx == self.active_tab {
                             active_dirty = true;
@@ -2637,6 +3243,15 @@ impl MainApp {
                 let idx = self.active_tab;
                 let _ = self.close_tab(idx);
             }
+            5 => {
+                // Ctrl+Shift+F -> toggle Find bar
+                let show = !self.find_bar_visible;
+                self.toggle_find_bar(show);
+            }
+            6 => self.toggle_fullscreen(),
+            7 => self.adjust_font_zoom(1),
+            8 => self.adjust_font_zoom(-1),
+            9 => self.adjust_font_zoom(0),
             _ => {}
         }
     }
@@ -2652,6 +3267,10 @@ impl MainApp {
         }
         if id == IDC_SESS_FILTER && notify == EN_CHANGE as u16 {
             self.refresh_session_tree();
+            return;
+        }
+        if id == IDC_FIND_EDIT && notify == EN_CHANGE as u16 {
+            self.run_find(true);
             return;
         }
         if id == IDC_QCMD_GROUP && notify == CBN_SELCHANGE as u16 {
@@ -2890,6 +3509,71 @@ impl MainApp {
                 self.sync_menu_checks();
                 self.relayout();
             }
+            IDM_EDIT_COPY => self.copy_active_selection(),
+            IDM_EDIT_PASTE => self.paste_into_active_pane(),
+            IDM_EDIT_COPY_ALL => {
+                if let Some(pane) = self.active_pane_ref() {
+                    let all = pane.engine.copy_all_text();
+                    if !all.is_empty() {
+                        clipboard_set_text(self.hwnd, &all);
+                        self.toast_msg = format!("已复制全部缓冲（{} 字符）", all.chars().count());
+                        self.update_status_bar();
+                    }
+                }
+            }
+            IDM_EDIT_FIND => {
+                let next = !self.find_bar_visible;
+                self.toggle_find_bar(next);
+            }
+            IDC_FIND_CASE => self.run_find(true),
+            IDC_FIND_PREV => self.step_find(-1),
+            IDC_FIND_NEXT => self.step_find(1),
+            IDC_FIND_CLOSE => self.toggle_find_bar(false),
+            IDM_EDIT_CLEAR => {
+                if let Some(pane) = self.active_pane_mut() {
+                    pane.engine.clear_screen_and_history();
+                    pane.selection.clear();
+                    pane.search_matches.clear();
+                    pane.active_match = None;
+                }
+                self.sync_canvas_snapshot();
+                self.toast_msg = "已清屏并清空回滚历史".to_string();
+                self.update_status_bar();
+            }
+            IDM_EDIT_READONLY => {
+                if let Some(pane) = self.active_pane_mut() {
+                    let next = !pane.read_only;
+                    pane.set_read_only(next);
+                    self.toast_msg = if next {
+                        "已启用只读模式（可选择复制，禁止写入）".to_string()
+                    } else {
+                        "已解除只读模式".to_string()
+                    };
+                }
+                self.sync_action_states();
+                self.update_status_bar();
+            }
+            IDM_EDIT_LOG_TOGGLE => self.toggle_session_logging(),
+            IDM_EDIT_LOG_OPEN => {
+                if let Some(path) = self
+                    .active_pane_ref()
+                    .and_then(|p| p.logger.as_ref().map(|l| l.path().to_path_buf()))
+                {
+                    let _ = std::process::Command::new("notepad.exe").arg(&path).spawn();
+                }
+            }
+            IDM_EDIT_CANCEL_PASTE => {
+                if let Some(pane) = self.active_pane_mut() {
+                    pane.cancel_paced_paste();
+                    self.toast_msg = "已取消逐行粘贴".to_string();
+                }
+                self.sync_action_states();
+                self.update_status_bar();
+            }
+            IDM_ZOOM_IN => self.adjust_font_zoom(1),
+            IDM_ZOOM_OUT => self.adjust_font_zoom(-1),
+            IDM_ZOOM_RESET => self.adjust_font_zoom(0),
+            IDM_FULLSCREEN => self.toggle_fullscreen(),
             IDM_CONNECT_SFTP | IDC_SFTP_CONNECT => self.sftp_connect_current(),
             IDM_LOCATE_SFTP_CWD | IDC_SFTP_LOCATE => self.sftp_locate_cwd(),
             IDC_SFTP_HOME => self.sftp_navigate("~".to_string()),
@@ -3121,6 +3805,8 @@ impl MainApp {
                                                 if p.session_id.as_deref() == Some(&sid) {
                                                     p.title = updated.name.clone();
                                                     p.launch_config = updated.clone();
+                                                    p.input_overrides = updated.input_overrides.clone();
+                                                    p.decoder.set_encoding(TextEncoding::from_name(&updated.encoding));
                                                 }
                                             }
                                             self.sync_tab_strip();
@@ -3620,6 +4306,10 @@ unsafe extern "system" fn main_wnd_proc(
         }
         WM_APP_SHORTCUT => {
             app.handle_shortcut(wparam);
+            0
+        }
+        WM_AUTOCOMPLETE_ACCEPT => {
+            app.accept_autocomplete();
             0
         }
         WM_TIMER => {

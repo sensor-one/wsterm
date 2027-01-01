@@ -202,4 +202,8 @@ impl PaneInputState {
     pub fn clear_input_line(&mut self) {
         self.input_line_buf.clear();
     }
+
+    pub fn current_input_prefix(&self) -> &str {
+        self.input_line_buf.trim_start()
+    }
 }

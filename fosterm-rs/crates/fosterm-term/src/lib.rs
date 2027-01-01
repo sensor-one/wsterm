@@ -9,8 +9,10 @@
 //! - Surface OSC 52 clipboard writes (while strictly blocking `?` reads), color & size queries
 //! - Stream-parse OSC 7 across arbitrary byte chunk boundaries
 
+pub mod codec;
 pub mod highlight;
 pub mod input;
+pub mod search;
 
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Scroll};
@@ -27,12 +29,14 @@ use fosterm_core::{SshPathResolver, SshPathState};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+pub use codec::{encode_text_for_encoding, StreamDecoder, TextEncoding};
 pub use highlight::{HighlightKind, HighlightSpan, OutputHighlighter};
 pub use input::{
     encode_focus_event, encode_key_event, encode_mouse_report, encode_paste_bytes, GridCell,
     InputModifiers, KeyCode, KeyDecision, KeyEvent, KeyEventKind, MouseAction, MouseButton,
     MouseDecision, MouseEvent, MouseInputState, PaneInputState,
 };
+pub use search::{SearchMatch, VisibleSearchHighlight};
 
 const KITTY_STACK_MAX_DEPTH: usize = 1024;
 
@@ -762,6 +766,131 @@ impl TerminalEngine {
         self.events.shared.lock().ok().and_then(|g| g.title.clone())
     }
 
+    pub fn clear_screen_and_history(&mut self) {
+        self.term.clear_screen(ClearMode::All);
+        self.term.clear_screen(ClearMode::Saved);
+        self.term.goto(0, 0);
+        self.term.scroll_display(Scroll::Bottom);
+    }
+
+    /// Copy all scrollback history + visible screen lines as a single newline-joined string.
+    pub fn copy_all_text(&self) -> String {
+        let grid = self.term.grid();
+        let hist = grid.history_size() as i32;
+        let mut lines = Vec::with_capacity((hist as usize) + self.rows);
+        for line_num in (-hist)..(self.rows as i32) {
+            let line_idx = Line(line_num);
+            let mut s = String::with_capacity(self.cols);
+            for c in 0..self.cols {
+                let cell = &grid[Point::new(line_idx, Column(c))];
+                if !cell.flags.contains(CellFlags::WIDE_CHAR_SPACER) {
+                    s.push(cell.c);
+                }
+            }
+            lines.push(s.trim_end().to_string());
+        }
+        while lines.last().map(|l| l.is_empty()).unwrap_or(false) {
+            lines.pop();
+        }
+        lines.join("\r\n")
+    }
+
+    /// Search across full scrollback history and visible screen.
+    pub fn search_all(&self, query: &str, case_sensitive: bool) -> Vec<SearchMatch> {
+        if query.is_empty() {
+            return Vec::new();
+        }
+        let needle = if case_sensitive {
+            query.to_string()
+        } else {
+            query.to_lowercase()
+        };
+        let needle_chars: Vec<char> = needle.chars().collect();
+        if needle_chars.is_empty() {
+            return Vec::new();
+        }
+
+        let grid = self.term.grid();
+        let hist = grid.history_size() as i32;
+        let mut matches = Vec::new();
+
+        for line_num in (-hist)..(self.rows as i32) {
+            let line_idx = Line(line_num);
+            let mut chars: Vec<char> = Vec::with_capacity(self.cols);
+            let mut col_starts: Vec<usize> = Vec::with_capacity(self.cols);
+            let mut col_ends: Vec<usize> = Vec::with_capacity(self.cols);
+
+            for c in 0..self.cols {
+                let cell = &grid[Point::new(line_idx, Column(c))];
+                if cell.flags.contains(CellFlags::WIDE_CHAR_SPACER) {
+                    continue;
+                }
+                let ch = if cell.c == '\0' { ' ' } else { cell.c };
+                let norm = if case_sensitive {
+                    ch
+                } else {
+                    ch.to_lowercase().next().unwrap_or(ch)
+                };
+                chars.push(norm);
+                col_starts.push(c);
+                col_ends.push(c + if cell.flags.contains(CellFlags::WIDE_CHAR) { 2 } else { 1 });
+            }
+
+            if chars.len() < needle_chars.len() {
+                continue;
+            }
+            let mut i = 0;
+            while i + needle_chars.len() <= chars.len() {
+                if chars[i..i + needle_chars.len()] == needle_chars[..] {
+                    matches.push(SearchMatch {
+                        grid_line: line_num,
+                        col_start: col_starts[i],
+                        col_end: col_ends[i + needle_chars.len() - 1],
+                    });
+                    i += needle_chars.len();
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        matches
+    }
+
+    /// Scroll the viewport so `grid_line` is comfortably visible.
+    pub fn scroll_to_line(&mut self, grid_line: i32) {
+        let grid = self.term.grid();
+        let hist = grid.history_size() as i32;
+        let cur_offset = grid.display_offset() as i32;
+        let desired_vis_row = (self.rows as i32) / 3;
+        let target_offset = (desired_vis_row - grid_line).clamp(0, hist);
+        let delta = target_offset - cur_offset;
+        if delta != 0 {
+            self.term.scroll_display(Scroll::Delta(delta));
+        }
+    }
+
+    /// Project search matches into visible viewport coordinates (`0..rows`) for rendering.
+    pub fn visible_search_highlights(
+        &self,
+        matches: &[SearchMatch],
+        active_idx: Option<usize>,
+    ) -> Vec<VisibleSearchHighlight> {
+        let display_offset = self.term.grid().display_offset() as i32;
+        let mut out = Vec::new();
+        for (i, m) in matches.iter().enumerate() {
+            let vis = m.grid_line + display_offset;
+            if vis >= 0 && (vis as usize) < self.rows {
+                out.push(VisibleSearchHighlight {
+                    row: vis as usize,
+                    col_start: m.col_start,
+                    col_end: m.col_end,
+                    is_active: active_idx == Some(i),
+                });
+            }
+        }
+        out
+    }
+
     /// Extract visible screen text for a given visible row (`0..rows`).
     pub fn visible_row_text(&self, vis_row: usize) -> String {
         if vis_row >= self.rows {
@@ -1425,5 +1554,26 @@ mod tests {
         // 🤖 (U+1F916) = 0xD83E, 0xDD16
         assert_eq!(input.feed_utf16_unit(0xD83E), None);
         assert_eq!(input.feed_utf16_unit(0xDD16), Some('🤖'));
+    }
+
+    #[test]
+    fn search_and_scroll_finds_matches_in_scrollback_and_viewport() {
+        let mut engine = TerminalEngine::new(40, 4, 100);
+        for i in 0..10 {
+            let line = format!("line-{i} ERROR_TOKEN\r\n");
+            engine.feed(line.as_bytes());
+        }
+        let matches = engine.search_all("error_token", false);
+        assert_eq!(matches.len(), 10);
+        assert!(engine.search_all("error_token", true).is_empty());
+
+        // Scroll to the very first match in scrollback and verify it projects into visible viewport!
+        engine.scroll_to_line(matches[0].grid_line);
+        let vis = engine.visible_search_highlights(&matches, Some(0));
+        assert!(vis.iter().any(|h| h.is_active));
+
+        let all = engine.copy_all_text();
+        assert!(all.contains("line-0 ERROR_TOKEN"));
+        assert!(all.contains("line-9 ERROR_TOKEN"));
     }
 }

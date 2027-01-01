@@ -7,6 +7,7 @@
 //! - Two panes sharing the same `SessionId` maintain 100% isolated terminal modes, mouse/focus
 //!   state, selection, and history buffers.
 
+use crate::logger::SessionLogger;
 use crate::tab_strip::TabStatus;
 use fosterm_core::{
     resolve_effective_input_settings, InputSettings, Protocol, SessionConfig,
@@ -14,7 +15,10 @@ use fosterm_core::{
 };
 use fosterm_net::sftp::SftpClientHandle;
 use fosterm_net::{RemoteDirEntry, TransferProgressUpdate, TransportEvent, TransportHandle};
-use fosterm_term::{GridCell, PaneInputState, TerminalEngine, TerminalSnapshot};
+use fosterm_term::{
+    encode_text_for_encoding, GridCell, PaneInputState, SearchMatch, StreamDecoder,
+    TerminalEngine, TerminalSnapshot, TextEncoding,
+};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::mpsc;
@@ -146,9 +150,15 @@ pub struct TerminalPane {
     pub status: TabStatus,
     pub status_text: String,
     pub engine: TerminalEngine,
+    pub decoder: StreamDecoder,
     pub input: PaneInputState,
     pub input_overrides: SessionInputOverrides,
     pub selection: PaneSelection,
+    pub read_only: bool,
+    pub logger: Option<SessionLogger>,
+    pub paced_paste_cancel: Option<Arc<AtomicBool>>,
+    pub search_matches: Vec<SearchMatch>,
+    pub active_match: Option<usize>,
     pub transport: Option<TransportHandle>,
     pub event_rx: Option<mpsc::Receiver<TransportEvent>>,
     pub sftp: TabSftpState,
@@ -182,6 +192,43 @@ impl TerminalPane {
         }
     }
 
+    /// Send user-originated raw bytes (blocked automatically when pane is read-only).
+    pub fn send_user_bytes(&self, bytes: Vec<u8>) -> bool {
+        if self.read_only || bytes.is_empty() {
+            return false;
+        }
+        self.send_bytes(bytes);
+        true
+    }
+
+    /// Send user-originated UTF-8 text transcoded to this pane's encoding (UTF-8 or GBK),
+    /// respecting the read-only lock.
+    pub fn send_user_text(&self, text: &str) -> bool {
+        if self.read_only || text.is_empty() {
+            return false;
+        }
+        let encoded = encode_text_for_encoding(text, self.decoder.encoding());
+        self.send_bytes(encoded);
+        true
+    }
+
+    pub fn encoding(&self) -> TextEncoding {
+        self.decoder.encoding()
+    }
+
+    pub fn cancel_paced_paste(&mut self) {
+        if let Some(flag) = self.paced_paste_cancel.take() {
+            flag.store(true, Ordering::Release);
+        }
+    }
+
+    pub fn set_read_only(&mut self, ro: bool) {
+        self.read_only = ro;
+        if ro {
+            self.cancel_paced_paste();
+        }
+    }
+
     pub fn resize_pty_if_changed(&mut self, cols: u16, rows: u16) {
         self.engine.resize(cols as usize, rows as usize);
         if self.last_pty_size != (cols, rows) {
@@ -192,9 +239,13 @@ impl TerminalPane {
         }
     }
 
-    /// Clean shutdown order: invalidate token -> cancel SFTP -> close transport.
+    /// Clean shutdown order: invalidate token -> cancel paste/log/SFTP -> close transport.
     pub fn shutdown(&mut self) {
         self.alive_token.store(false, Ordering::Release);
+        self.cancel_paced_paste();
+        if let Some(logger) = self.logger.take() {
+            logger.stop();
+        }
         let modes = self.engine.mode_snapshot();
         let _ = self.input.on_deactivate_view(&modes);
         self.selection.clear();
@@ -235,9 +286,15 @@ mod tests {
             status: TabStatus::Connected,
             status_text: String::new(),
             engine: TerminalEngine::new(80, 24, 1000),
+            decoder: StreamDecoder::new(TextEncoding::Utf8),
             input: PaneInputState::new(),
             input_overrides: SessionInputOverrides::default(),
             selection: PaneSelection::default(),
+            read_only: false,
+            logger: None,
+            paced_paste_cancel: None,
+            search_matches: Vec::new(),
+            active_match: None,
             transport: None,
             event_rx: None,
             sftp: TabSftpState::new(),

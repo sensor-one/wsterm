@@ -15,15 +15,15 @@
 use crate::win_util::{create_mono_font, rgb, rgb_arr, to_wide, window_dpi};
 use fosterm_term::{
     GridCell, InputModifiers, KeyCode, KeyEvent, KeyEventKind, MouseAction, MouseButton,
-    MouseEvent, TerminalSnapshot, DEFAULT_BG,
+    MouseEvent, TerminalSnapshot, VisibleSearchHighlight, DEFAULT_BG,
 };
 use std::ptr;
 use windows_sys::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateSolidBrush, DeleteDC,
-    DeleteObject, EndPaint, ExtTextOutW, FillRect, FrameRect, GetDC, GetTextMetricsW,
-    InvalidateRect, ReleaseDC, ScreenToClient, SelectObject, SetBkColor, SetBkMode, SetTextColor,
-    ETO_OPAQUE, HFONT, OPAQUE, PAINTSTRUCT, SRCCOPY, TEXTMETRICW,
+    BeginPaint, BitBlt, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC,
+    CreateSolidBrush, DeleteDC, DeleteObject, EndPaint, ExtTextOutW, FillRect, FrameRect, GetDC,
+    GetTextMetricsW, InvalidateRect, ReleaseDC, ScreenToClient, SelectObject, SetBkColor,
+    SetBkMode, SetTextColor, ETO_OPAQUE, HFONT, OPAQUE, PAINTSTRUCT, SRCCOPY, TEXTMETRICW,
 };
 use windows_sys::Win32::UI::Input::Ime::{
     ImmGetContext, ImmReleaseContext, ImmSetCompositionWindow, CFS_POINT, COMPOSITIONFORM,
@@ -57,6 +57,8 @@ pub enum CanvasEvent {
     Key(KeyEvent),
     Utf16Char { unit: u16 },
     Mouse(MouseEvent),
+    /// Ctrl+MouseWheel zoom delta (`+1` zoom in, `-1` zoom out).
+    Zoom(i32),
 }
 
 pub struct CanvasState {
@@ -69,6 +71,7 @@ pub struct CanvasState {
     pub cell_h: i32,
     pub snapshot: Option<TerminalSnapshot>,
     pub selection: Option<(GridCell, GridCell)>,
+    pub search_highlights: Vec<VisibleSearchHighlight>,
     pub last_cols: u16,
     pub last_rows: u16,
 }
@@ -85,6 +88,7 @@ impl CanvasState {
             cell_h: 16,
             snapshot: None,
             selection: None,
+            search_highlights: Vec::new(),
             last_cols: 80,
             last_rows: 24,
         }
@@ -94,9 +98,24 @@ impl CanvasState {
         &mut self,
         snap: Option<TerminalSnapshot>,
         selection: Option<(GridCell, GridCell)>,
+        search_highlights: Vec<VisibleSearchHighlight>,
     ) {
         self.snapshot = snap;
         self.selection = selection;
+        self.search_highlights = search_highlights;
+    }
+
+    /// Screen coordinates right below the terminal cursor for anchoring the autocomplete popup.
+    pub fn cursor_screen_pos(&self, hwnd: HWND) -> Option<(i32, i32)> {
+        let snap = self.snapshot.as_ref()?;
+        let mut pt = POINT {
+            x: 4 + snap.cursor_col as i32 * self.cell_w,
+            y: 4 + (snap.cursor_row as i32 + 1) * self.cell_h + 2,
+        };
+        unsafe {
+            ClientToScreen(hwnd, &mut pt);
+        }
+        Some((pt.x, pt.y))
     }
 
     pub fn rebuild_fonts(&mut self, hwnd: HWND) {
@@ -163,6 +182,15 @@ impl CanvasState {
         }
     }
 
+    fn search_highlight_at(&self, row: usize, col: usize) -> Option<bool> {
+        for h in &self.search_highlights {
+            if h.row == row && col >= h.col_start && col < h.col_end {
+                return Some(h.is_active);
+            }
+        }
+        None
+    }
+
     fn emit_sync(&self, ev: CanvasEvent) {
         unsafe {
             SendMessageW(
@@ -214,18 +242,26 @@ impl CanvasState {
                             continue;
                         }
                         let selected = self.is_selected(r, c);
-                        let fg = if selected {
-                            sel_fg
-                        } else if cell.dim {
-                            rgb(
-                                (cell.fg[0] as u16 * 65 / 100) as u8,
-                                (cell.fg[1] as u16 * 65 / 100) as u8,
-                                (cell.fg[2] as u16 * 65 / 100) as u8,
+                        let search_hl = self.search_highlight_at(r, c);
+                        let (fg, bg) = if selected {
+                            (sel_fg, sel_bg)
+                        } else if let Some(is_active) = search_hl {
+                            (
+                                rgb(255, 255, 255),
+                                if is_active { rgb(208, 108, 22) } else { rgb(120, 90, 20) },
                             )
                         } else {
-                            rgb_arr(cell.fg)
+                            let fg = if cell.dim {
+                                rgb(
+                                    (cell.fg[0] as u16 * 65 / 100) as u8,
+                                    (cell.fg[1] as u16 * 65 / 100) as u8,
+                                    (cell.fg[2] as u16 * 65 / 100) as u8,
+                                )
+                            } else {
+                                rgb_arr(cell.fg)
+                            };
+                            (fg, rgb_arr(cell.bg))
                         };
-                        let bg = if selected { sel_bg } else { rgb_arr(cell.bg) };
                         let bold = cell.bold;
 
                         let run_start_col = c;
@@ -240,18 +276,26 @@ impl CanvasState {
                                 continue;
                             }
                             let cur_sel = self.is_selected(r, c);
-                            let cur_fg = if cur_sel {
-                                sel_fg
-                            } else if cur.dim {
-                                rgb(
-                                    (cur.fg[0] as u16 * 65 / 100) as u8,
-                                    (cur.fg[1] as u16 * 65 / 100) as u8,
-                                    (cur.fg[2] as u16 * 65 / 100) as u8,
+                            let cur_shl = self.search_highlight_at(r, c);
+                            let (cur_fg, cur_bg) = if cur_sel {
+                                (sel_fg, sel_bg)
+                            } else if let Some(is_active) = cur_shl {
+                                (
+                                    rgb(255, 255, 255),
+                                    if is_active { rgb(208, 108, 22) } else { rgb(120, 90, 20) },
                                 )
                             } else {
-                                rgb_arr(cur.fg)
+                                let cf = if cur.dim {
+                                    rgb(
+                                        (cur.fg[0] as u16 * 65 / 100) as u8,
+                                        (cur.fg[1] as u16 * 65 / 100) as u8,
+                                        (cur.fg[2] as u16 * 65 / 100) as u8,
+                                    )
+                                } else {
+                                    rgb_arr(cur.fg)
+                                };
+                                (cf, rgb_arr(cur.bg))
                             };
-                            let cur_bg = if cur_sel { sel_bg } else { rgb_arr(cur.bg) };
                             if cur_fg != fg || cur_bg != bg || cur.bold != bold {
                                 break;
                             }
@@ -585,8 +629,16 @@ unsafe extern "system" fn canvas_wnd_proc(
             0
         }
         WM_MOUSEWHEEL => {
-            // WM_MOUSEWHEEL delivers screen coordinates; convert to client coordinates before cell hit-test!
             let delta = ((wparam >> 16) & 0xFFFF) as i16 as i32;
+            let mods = current_modifiers();
+            if mods.ctrl && !mods.alt && !mods.shift {
+                let step = if delta > 0 { 1 } else if delta < 0 { -1 } else { 0 };
+                if step != 0 {
+                    state.emit_sync(CanvasEvent::Zoom(step));
+                }
+                return 0;
+            }
+            // WM_MOUSEWHEEL delivers screen coordinates; convert to client coordinates before cell hit-test!
             let mut pt = POINT {
                 x: (lparam as i32 & 0xFFFF) as i16 as i32,
                 y: ((lparam as i32 >> 16) & 0xFFFF) as i16 as i32,
@@ -595,7 +647,7 @@ unsafe extern "system" fn canvas_wnd_proc(
             state.emit_sync(CanvasEvent::Mouse(MouseEvent {
                 action: MouseAction::Wheel(delta),
                 cell: state.point_to_cell(pt.x, pt.y),
-                modifiers: current_modifiers(),
+                modifiers: mods,
             }));
             0
         }

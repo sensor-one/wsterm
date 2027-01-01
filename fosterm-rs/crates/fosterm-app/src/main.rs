@@ -7,7 +7,9 @@
 #![allow(unsafe_code)]
 
 mod app;
+mod autocomplete;
 mod dialogs;
+mod logger;
 mod pane;
 mod shells;
 mod tab_strip;
@@ -20,7 +22,9 @@ use windows_sys::Win32::UI::Controls::{
     InitCommonControlsEx, ICC_BAR_CLASSES, ICC_LISTVIEW_CLASSES, ICC_PROGRESS_CLASS,
     ICC_STANDARD_CLASSES, ICC_TREEVIEW_CLASSES, INITCOMMONCONTROLSEX,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_SHIFT, VK_TAB};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, VK_CONTROL, VK_F11, VK_OEM_MINUS, VK_OEM_PLUS, VK_SHIFT, VK_TAB,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetMessageW, PostMessageW, ShowWindow, TranslateMessage, MSG, SW_SHOW,
     WM_KEYDOWN,
@@ -53,6 +57,7 @@ fn main() {
         term_canvas::register_canvas_class(hinst);
         tab_strip::register_tab_strip_class(hinst);
         dialogs::register_modal_class(hinst);
+        autocomplete::register_autocomplete_class(hinst);
         app::register_main_classes(hinst);
 
         let hwnd = app::create_main_window(hinst);
@@ -63,22 +68,42 @@ fn main() {
 
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
-            // Global tab shortcuts that never collide with Herdr / vim / bash Ctrl+T / Ctrl+W:
-            // Ctrl+Tab / Ctrl+Shift+Tab cycle tabs; Ctrl+Shift+T new local; Ctrl+Shift+W close tab.
-            if msg.message == WM_KEYDOWN && key_held(VK_CONTROL) {
+            if msg.message == WM_KEYDOWN {
                 let vk = msg.wParam as u16;
-                let shift = key_held(VK_SHIFT);
-                if vk == VK_TAB {
-                    PostMessageW(hwnd, app::WM_APP_SHORTCUT, if shift { 2 } else { 1 }, 0);
+                if vk == VK_F11 {
+                    PostMessageW(hwnd, app::WM_APP_SHORTCUT, 6, 0);
                     continue;
                 }
-                if shift && vk == b'T' as u16 {
-                    PostMessageW(hwnd, app::WM_APP_SHORTCUT, 3, 0);
-                    continue;
-                }
-                if shift && vk == b'W' as u16 {
-                    PostMessageW(hwnd, app::WM_APP_SHORTCUT, 4, 0);
-                    continue;
+                if key_held(VK_CONTROL) {
+                    let shift = key_held(VK_SHIFT);
+                    if vk == VK_TAB {
+                        PostMessageW(hwnd, app::WM_APP_SHORTCUT, if shift { 2 } else { 1 }, 0);
+                        continue;
+                    }
+                    if shift && vk == b'T' as u16 {
+                        PostMessageW(hwnd, app::WM_APP_SHORTCUT, 3, 0);
+                        continue;
+                    }
+                    if shift && vk == b'W' as u16 {
+                        PostMessageW(hwnd, app::WM_APP_SHORTCUT, 4, 0);
+                        continue;
+                    }
+                    if shift && vk == b'F' as u16 {
+                        PostMessageW(hwnd, app::WM_APP_SHORTCUT, 5, 0);
+                        continue;
+                    }
+                    if !shift && vk == VK_OEM_PLUS {
+                        PostMessageW(hwnd, app::WM_APP_SHORTCUT, 7, 0);
+                        continue;
+                    }
+                    if !shift && vk == VK_OEM_MINUS {
+                        PostMessageW(hwnd, app::WM_APP_SHORTCUT, 8, 0);
+                        continue;
+                    }
+                    if !shift && vk == b'0' as u16 {
+                        PostMessageW(hwnd, app::WM_APP_SHORTCUT, 9, 0);
+                        continue;
+                    }
                 }
             }
             TranslateMessage(&msg);
