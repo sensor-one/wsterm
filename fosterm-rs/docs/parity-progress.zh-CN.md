@@ -206,4 +206,30 @@
   - `cargo build --release --locked --offline -p fosterm-app`：成功，0 警告
 - **待实机项**：
   - 真实桌面双窗口浮动操作及重启后带远端 SSH 会话的恢复重连体验待实机验证。
+- **提交记录**：`6c322ff`、`039bdc6`（已推送至 `wsterm/sensor-one/fosterm_rust`）
+
+---
+
+## M14 · 独立 SSH 隧道、可取消 Playbook 自动化与隔离资料备份恢复 · P2
+
+- **状态**：已完成独立 SSH 隧道配置/非环回安全校验/生命周期管理、可取消顺序 Playbook 执行器（遵循只读与连接代次令牌）、`VACUUM INTO` 一致性备份及隔离预检恢复；真实 SSH 远端隧道与手工交互待实机复验。
+- **C++ 参照与原版空槽/商业版差异**：
+  - `woterm/qwotunneldialog.cpp`、`qwomainwindow.cpp`（`onTunnelButtonClicked` / `onTunnelAssistButtonClicked`）：原版 `--tunnel` 守护进程模式依赖商业版开关 `QKxVer::isFullFeather()`，开源版仅提供模态管理窗口；`onTunnelAssistButtonClicked` 为空槽实现。
+  - `woterm/qwoplaybookmanagedialog.cpp`、`qwomainwindow.cpp`（`onPlaybookButtonClicked`）：原版 `onJavascriptRunner` 为空实现，不计入功能对标。
+  - `woterm/qwodbbackupdialog.cpp`、`qwodbrestoredialog.cpp`、`qwomainwindow.cpp`（`onActionBackupTriggered` / `onActionRestoreTriggered`）：原版云端/高级备份（`QWoDbPowerBackupDialog` / `QWoDBPowerRestoreDialog`）仅在商业版启用，开源版为本地 SQLite 备份与恢复。
+- **Rust 入口**：
+  - `fosterm-rs/crates/fosterm-core/src/models.rs`（`StandaloneTunnel` 含 `is_loopback_bind()` 与 `allow_lan` 非本机环回安全门禁、`PlaybookProfile`）
+  - `fosterm-rs/crates/fosterm-net/src/tunnel.rs`（`StandaloneTunnelRuntime`：独立 SSH `-L` 隧道启停、连接状态回调与 `Drop` 自动清理）
+  - `fosterm-rs/crates/fosterm-storage/src/lib.rs`（`load_tunnels` / `save_tunnels`、`load_playbooks` / `save_playbooks`、`backup_to_file`、`validate_backup_file`、`restore_from_file`）
+  - `fosterm-rs/crates/fosterm-app/src/app/commands/automation.rs`（`open_tunnel_manager`、`open_playbook_manager`、`spawn_cancellable_playbook`、`backup_profile_database`、`restore_profile_database`）
+  - `fosterm-rs/crates/fosterm-app/src/dialogs.rs`（`show_tunnel_manager_dialog`、`show_playbook_manager_dialog`）
+  - `fosterm-rs/crates/fosterm-app/src/app.rs` & `dispatch.rs`（工具菜单 `IDM_TUNNEL_MGR`、`IDM_PLAYBOOK_MGR`、`IDM_PLAYBOOK_CANCEL`、`IDM_PROFILE_BACKUP`、`IDM_PROFILE_RESTORE`）
+- **关键安全保障**：
+  - **资料恢复绝对隔离**：`restore_from_file` 必须先在只读隔离连接上完成 `PRAGMA quick_check(1)` 与 `sessions` 表校验，校验失败立即中止且绝不触碰当前活动库；替换前自动留存 `.pre-restore.bak` 并在异常时自动回滚。
+  - **Playbook 中途取消与只读保护**：每步及每 20ms 延时片检查 `cancel`、`alive_token`、`write_token`，取消或切只读后后续步骤立即终止，零残留字节。
+- **测试与构建验证**：
+  - `cargo test --workspace --locked --offline`：**104 passed, 0 failed**（新增 `m14_backup_and_isolated_restore_preserves_active_db_on_corrupt_file`、`m14_standalone_tunnel_lan_guard_and_cancellable_lifecycle`、`m14_playbook_runner_cancels_mid_run_and_respects_readonly_write_token`）
+  - `cargo build --release --locked --offline -p fosterm-app`：成功，0 警告
+- **待实机项**：
+  - 连接真实 SSH 跳板/业务主机验证独立隧道长时间端口转发及断线恢复；桌面菜单手工点验隧道/Playbook/备份恢复弹窗。
 - **提交记录**：待填

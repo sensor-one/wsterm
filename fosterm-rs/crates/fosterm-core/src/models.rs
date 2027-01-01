@@ -905,6 +905,110 @@ pub fn parse_quick_connect(input: &str) -> Option<QuickConnectTarget> {
     parse_quick_connect_checked(input).ok()
 }
 
+/// M14: Standalone SSH port-forwarding tunnel profile persisted independently of active terminal tabs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StandaloneTunnel {
+    pub id: String,
+    pub name: String,
+    /// Stable ID of the SSH `SessionConfig` used as the tunnel gateway.
+    pub session_id: String,
+    pub local_host: String,
+    pub local_port: u16,
+    pub remote_host: String,
+    pub remote_port: u16,
+    /// Security guard matching C++ `allowOtherHostConnectToTunnel`: non-loopback binds
+    /// (e.g. `0.0.0.0`) are rejected unless explicitly opted in.
+    #[serde(default)]
+    pub allow_lan: bool,
+}
+
+impl StandaloneTunnel {
+    pub fn new(
+        name: impl Into<String>,
+        session_id: impl Into<String>,
+        local_port: u16,
+        remote_host: impl Into<String>,
+        remote_port: u16,
+    ) -> Self {
+        Self {
+            id: Uuid::new_v4().to_string(),
+            name: name.into(),
+            session_id: session_id.into(),
+            local_host: "127.0.0.1".to_string(),
+            local_port,
+            remote_host: remote_host.into(),
+            remote_port,
+            allow_lan: false,
+        }
+    }
+
+    pub fn is_loopback_bind(&self) -> bool {
+        let h = self.local_host.trim();
+        h.is_empty()
+            || h.eq_ignore_ascii_case("localhost")
+            || h == "::1"
+            || h.starts_with("127.")
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.name.trim().is_empty() {
+            return Err("隧道名称不能为空".into());
+        }
+        if self.local_port == 0 {
+            return Err("本地监听端口必须在 1~65535 之间".into());
+        }
+        if self.remote_host.trim().is_empty() || self.remote_port == 0 {
+            return Err("远端目标主机和端口不能为空".into());
+        }
+        if !self.is_loopback_bind() && !self.allow_lan {
+            return Err(format!(
+                "安全限制：监听地址 '{}' 属于非本机环回地址，请先勾选允许局域网接入",
+                self.local_host
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn to_rule(&self) -> SshTunnelRule {
+        SshTunnelRule {
+            local_host: if self.local_host.trim().is_empty() {
+                "127.0.0.1".to_string()
+            } else {
+                self.local_host.trim().to_string()
+            },
+            local_port: self.local_port,
+            remote_host: self.remote_host.trim().to_string(),
+            remote_port: self.remote_port,
+        }
+    }
+}
+
+/// M14: Reusable multi-step automation playbook executed sequentially on the focused pane.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaybookProfile {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    /// Multi-line steps (supports `@delay 500ms` / `@sleep 1s` and escape sequences).
+    pub script: String,
+}
+
+impl PlaybookProfile {
+    pub fn new(
+        name: impl Into<String>,
+        description: impl Into<String>,
+        script: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: Uuid::new_v4().to_string(),
+            name: name.into(),
+            description: description.into(),
+            script: script.into(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

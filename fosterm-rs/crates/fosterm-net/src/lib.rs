@@ -10,6 +10,7 @@ pub mod serial;
 pub mod sftp;
 pub mod ssh;
 pub mod telnet;
+pub mod tunnel;
 
 use chrono::{DateTime, Utc};
 use fosterm_core::TransferDirection;

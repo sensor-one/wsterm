@@ -183,6 +183,11 @@ const IDM_SETTINGS: u16 = 1203;
 const IDM_QCMD_MANAGE: u16 = 1204;
 const IDM_OPEN_STANDALONE_SFTP: u16 = 1205;
 const IDM_KNOWN_HOSTS_MGR: u16 = 1206;
+const IDM_TUNNEL_MGR: u16 = 1207;
+const IDM_PLAYBOOK_MGR: u16 = 1208;
+const IDM_PROFILE_BACKUP: u16 = 1209;
+const IDM_PROFILE_RESTORE: u16 = 1210;
+const IDM_PLAYBOOK_CANCEL: u16 = 1211;
 const IDM_ABOUT: u16 = 1301;
 
 // Context menu IDs
@@ -282,6 +287,7 @@ enum DragMode {
 }
 
 mod commands {
+    mod automation;
     mod broadcast;
     mod quick_command;
     mod dispatch;
@@ -325,6 +331,8 @@ struct MainApp {
     settings: AppSettings,
     sessions: Vec<SessionConfig>,
     quick_commands: Vec<QuickCommand>,
+    tunnel_runtime: fosterm_net::tunnel::StandaloneTunnelRuntime,
+    playbook_cancel: Option<Arc<AtomicBool>>,
 
     /// Coalesces rapid background `PostMessageW(WM_APP_NET_WAKE)` notifications into at most 1 queued message.
     wake_pending: Arc<AtomicBool>,
@@ -530,6 +538,8 @@ impl MainApp {
             settings,
             sessions,
             quick_commands,
+            tunnel_runtime: fosterm_net::tunnel::StandaloneTunnelRuntime::new(),
+            playbook_cancel: None,
             wake_pending: Arc::new(AtomicBool::new(false)),
             next_pane_id: 1,
             next_epoch: 1,
@@ -726,6 +736,13 @@ impl MainApp {
             AppendMenuW(tools_menu, MF_SEPARATOR, 0, ptr::null());
             append_menu_item(tools_menu, IDM_QCMD_MANAGE, tr(lang, "管理快捷命令...", "Manage Quick Commands..."));
             append_menu_item(tools_menu, IDM_KNOWN_HOSTS_MGR, tr(lang, "SSH 主机指纹与密钥管理...", "SSH Known Hosts & Keys..."));
+            AppendMenuW(tools_menu, MF_SEPARATOR, 0, ptr::null());
+            append_menu_item(tools_menu, IDM_TUNNEL_MGR, tr(lang, "独立 SSH 隧道管理...", "SSH Tunnel Manager..."));
+            append_menu_item(tools_menu, IDM_PLAYBOOK_MGR, tr(lang, "Playbook 自动化剧本...", "Playbook Automation..."));
+            append_menu_item(tools_menu, IDM_PLAYBOOK_CANCEL, tr(lang, "取消运行中的 Playbook", "Cancel Running Playbook"));
+            AppendMenuW(tools_menu, MF_SEPARATOR, 0, ptr::null());
+            append_menu_item(tools_menu, IDM_PROFILE_BACKUP, tr(lang, "备份资料库...", "Backup Profile Database..."));
+            append_menu_item(tools_menu, IDM_PROFILE_RESTORE, tr(lang, "恢复资料库...", "Restore Profile Database..."));
             AppendMenuW(tools_menu, MF_SEPARATOR, 0, ptr::null());
             append_menu_item(tools_menu, IDM_TAB_RECONNECT, tr(lang, "重新连接当前窗格", "Reconnect Current Pane"));
             append_menu_item(tools_menu, IDM_TAB_RECONNECT_ALL, tr(lang, "重新连接全部窗格", "Reconnect All Panes"));

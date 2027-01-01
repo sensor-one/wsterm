@@ -2654,3 +2654,387 @@ pub fn show_transfer_queue_dialog(
         _ => TransferQueueAction::None,
     }
 }
+
+/// M14: Action returned from the Standalone SSH Tunnel Manager modal.
+pub enum TunnelManagerAction {
+    None,
+    Save(Vec<fosterm_core::StandaloneTunnel>),
+    Start(String, Vec<fosterm_core::StandaloneTunnel>),
+    Stop(String, Vec<fosterm_core::StandaloneTunnel>),
+    StopAll(Vec<fosterm_core::StandaloneTunnel>),
+}
+
+/// M14: Modal manager for standalone SSH local port-forwarding tunnels.
+pub fn show_tunnel_manager_dialog(
+    hinst: HINSTANCE,
+    owner: HWND,
+    initial: &[fosterm_core::StandaloneTunnel],
+    ssh_sessions: &[(String, String)],
+    status_rows: &[(String, String)],
+) -> TunnelManagerAction {
+    const ID_LIST: u16 = 950;
+    const ID_ADD: u16 = 951;
+    const ID_DEL: u16 = 952;
+    const ID_START: u16 = 953;
+    const ID_STOP: u16 = 954;
+    const ID_STOP_ALL: u16 = 955;
+    const ID_SAVE: u16 = 956;
+    const ID_CLOSE: u16 = 957;
+
+    let items = std::rc::Rc::new(std::cell::RefCell::new(initial.to_vec()));
+    let sessions_rc = std::rc::Rc::new(ssh_sessions.to_vec());
+    let status_rc = std::rc::Rc::new(status_rows.to_vec());
+    let lb_cell = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+    let ed_name = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+    let cb_sess = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+    let ed_lhost = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+    let ed_lport = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+    let ed_rhost = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+    let ed_rport = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+    let chk_lan = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+    let out_action = std::rc::Rc::new(std::cell::RefCell::new(TunnelManagerAction::None));
+
+    let refresh_lb = {
+        let lb_cell = lb_cell.clone();
+        let items = items.clone();
+        let status_rc = status_rc.clone();
+        move || {
+            let lb = lb_cell.get();
+            unsafe { SendMessageW(lb, LB_RESETCONTENT, 0, 0) };
+            for t in items.borrow().iter() {
+                let st = status_rc
+                    .iter()
+                    .find(|(id, _)| id == &t.id)
+                    .map(|(_, s)| s.as_str())
+                    .unwrap_or("已停止");
+                let line = format!(
+                    "[{}] {}  ({}:{} -> {}:{})",
+                    st, t.name, t.local_host, t.local_port, t.remote_host, t.remote_port
+                );
+                let w = to_wide(&line);
+                unsafe { SendMessageW(lb, LB_ADDSTRING, 0, w.as_ptr() as isize) };
+            }
+        }
+    };
+
+    let lb_build = lb_cell.clone();
+    let ed_name_b = ed_name.clone();
+    let cb_sess_b = cb_sess.clone();
+    let ed_lhost_b = ed_lhost.clone();
+    let ed_lport_b = ed_lport.clone();
+    let ed_rhost_b = ed_rhost.clone();
+    let ed_rport_b = ed_rport.clone();
+    let chk_lan_b = chk_lan.clone();
+    let sessions_b = sessions_rc.clone();
+    let refresh_b = refresh_lb.clone();
+
+    let lb_cmd = lb_cell.clone();
+    let items_cmd = items.clone();
+    let sessions_cmd = sessions_rc.clone();
+    let out_cmd = out_action.clone();
+
+    let _ = run_modal_window(
+        hinst,
+        owner,
+        owner,
+        "独立 SSH 隧道管理 (M14)",
+        560,
+        395,
+        |dlg, font, dpi| {
+            let s = |v| scale_px(v, dpi);
+            let lb = mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "LISTBOX",
+                "",
+                WS_BORDER | WS_VSCROLL | LBS_NOTIFY as u32 | WS_TABSTOP,
+                s(14),
+                s(12),
+                s(516),
+                s(135),
+                ID_LIST,
+            );
+            lb_build.set(lb);
+            refresh_b();
+
+            mk_ctrl(hinst, dlg, font, "STATIC", "名称:", 0, s(14), s(160), s(50), s(20), 0);
+            ed_name_b.set(mk_ctrl(hinst, dlg, font, "EDIT", "DB-Tunnel", WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(66), s(156), s(170), s(24), 0));
+
+            mk_ctrl(hinst, dlg, font, "STATIC", "SSH 网关:", 0, s(250), s(160), s(65), s(20), 0);
+            let cb = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_VSCROLL | WS_TABSTOP, s(318), s(156), s(212), s(180), 0);
+            for (_, label) in sessions_b.iter() {
+                let w = to_wide(label);
+                unsafe { SendMessageW(cb, CB_ADDSTRING, 0, w.as_ptr() as isize) };
+            }
+            if !sessions_b.is_empty() {
+                unsafe { SendMessageW(cb, CB_SETCURSEL, 0, 0) };
+            }
+            cb_sess_b.set(cb);
+
+            mk_ctrl(hinst, dlg, font, "STATIC", "本地监听:", 0, s(14), s(194), s(60), s(20), 0);
+            ed_lhost_b.set(mk_ctrl(hinst, dlg, font, "EDIT", "127.0.0.1", WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(76), s(190), s(110), s(24), 0));
+            ed_lport_b.set(mk_ctrl(hinst, dlg, font, "EDIT", "15432", WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(192), s(190), s(60), s(24), 0));
+
+            mk_ctrl(hinst, dlg, font, "STATIC", "远端目标:", 0, s(262), s(194), s(60), s(20), 0);
+            ed_rhost_b.set(mk_ctrl(hinst, dlg, font, "EDIT", "127.0.0.1", WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(324), s(190), s(136), s(24), 0));
+            ed_rport_b.set(mk_ctrl(hinst, dlg, font, "EDIT", "5432", WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(466), s(190), s(64), s(24), 0));
+
+            chk_lan_b.set(mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "BUTTON",
+                "允许非本机环回地址 (0.0.0.0 / 局域网) 接入",
+                BS_AUTOCHECKBOX as u32 | WS_TABSTOP,
+                s(14),
+                s(224),
+                s(340),
+                s(22),
+                0,
+            ));
+
+            mk_ctrl(hinst, dlg, font, "BUTTON", "添加隧道", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(14), s(258), s(82), s(28), ID_ADD);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "删除选中", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(102), s(258), s(82), s(28), ID_DEL);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "启动选中", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(194), s(258), s(82), s(28), ID_START);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "停止选中", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(282), s(258), s(82), s(28), ID_STOP);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "全部停止", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(370), s(258), s(82), s(28), ID_STOP_ALL);
+
+            mk_ctrl(hinst, dlg, font, "BUTTON", "保存并关闭", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(340), s(310), s(96), s(28), ID_SAVE);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "取消", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(444), s(310), s(86), s(28), ID_CLOSE);
+        },
+        move |dlg, cmd| match cmd {
+            ID_ADD => {
+                let name = get_window_text(ed_name.get()).trim().to_string();
+                let lhost = get_window_text(ed_lhost.get()).trim().to_string();
+                let lport = get_window_text(ed_lport.get()).trim().parse::<u16>().unwrap_or(0);
+                let rhost = get_window_text(ed_rhost.get()).trim().to_string();
+                let rport = get_window_text(ed_rport.get()).trim().parse::<u16>().unwrap_or(0);
+                let allow_lan = unsafe { SendMessageW(chk_lan.get(), BM_GETCHECK, 0, 0) } == BST_CHECKED as isize;
+                let s_idx = unsafe { SendMessageW(cb_sess.get(), CB_GETCURSEL, 0, 0) };
+                let sid = if s_idx >= 0 {
+                    sessions_cmd.get(s_idx as usize).map(|(id, _)| id.clone()).unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                let mut tun = fosterm_core::StandaloneTunnel::new(name, sid, lport, rhost, rport);
+                tun.local_host = if lhost.is_empty() { "127.0.0.1".into() } else { lhost };
+                tun.allow_lan = allow_lan;
+                if let Err(e) = tun.validate() {
+                    let m = to_wide(&e);
+                    let t = to_wide("隧道配置校验失败");
+                    unsafe {
+                        windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(
+                            dlg,
+                            m.as_ptr(),
+                            t.as_ptr(),
+                            windows_sys::Win32::UI::WindowsAndMessaging::MB_OK
+                                | windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONWARNING,
+                        );
+                    }
+                    return None;
+                }
+                items_cmd.borrow_mut().push(tun);
+                refresh_lb();
+                None
+            }
+            ID_DEL => {
+                let sel = unsafe { SendMessageW(lb_cmd.get(), LB_GETCURSEL, 0, 0) };
+                if sel >= 0 && (sel as usize) < items_cmd.borrow().len() {
+                    items_cmd.borrow_mut().remove(sel as usize);
+                    refresh_lb();
+                }
+                None
+            }
+            ID_START => {
+                let sel = unsafe { SendMessageW(lb_cmd.get(), LB_GETCURSEL, 0, 0) };
+                if sel >= 0 {
+                    if let Some(t) = items_cmd.borrow().get(sel as usize) {
+                        *out_cmd.borrow_mut() =
+                            TunnelManagerAction::Start(t.id.clone(), items_cmd.borrow().clone());
+                        return Some(ID_START);
+                    }
+                }
+                None
+            }
+            ID_STOP => {
+                let sel = unsafe { SendMessageW(lb_cmd.get(), LB_GETCURSEL, 0, 0) };
+                if sel >= 0 {
+                    if let Some(t) = items_cmd.borrow().get(sel as usize) {
+                        *out_cmd.borrow_mut() =
+                            TunnelManagerAction::Stop(t.id.clone(), items_cmd.borrow().clone());
+                        return Some(ID_STOP);
+                    }
+                }
+                None
+            }
+            ID_STOP_ALL => {
+                *out_cmd.borrow_mut() = TunnelManagerAction::StopAll(items_cmd.borrow().clone());
+                Some(ID_STOP_ALL)
+            }
+            ID_SAVE => {
+                *out_cmd.borrow_mut() = TunnelManagerAction::Save(items_cmd.borrow().clone());
+                Some(ID_SAVE)
+            }
+            ID_CLOSE => Some(ID_CLOSE),
+            _ => None,
+        },
+    );
+
+    let res = std::mem::replace(&mut *out_action.borrow_mut(), TunnelManagerAction::None);
+    res
+}
+
+/// M14: Action returned from the Playbook Automation Manager modal.
+pub enum PlaybookManagerAction {
+    None,
+    Save(Vec<fosterm_core::PlaybookProfile>),
+    Run(String, Vec<fosterm_core::PlaybookProfile>),
+    CancelRunning(Vec<fosterm_core::PlaybookProfile>),
+}
+
+/// M14: Modal manager for reusable multi-step cancellable Playbooks.
+pub fn show_playbook_manager_dialog(
+    hinst: HINSTANCE,
+    owner: HWND,
+    initial: &[fosterm_core::PlaybookProfile],
+    is_running: bool,
+) -> PlaybookManagerAction {
+    const ID_LIST: u16 = 960;
+    const ID_ADD: u16 = 961;
+    const ID_DEL: u16 = 962;
+    const ID_RUN: u16 = 963;
+    const ID_CANCEL_RUN: u16 = 964;
+    const ID_SAVE: u16 = 965;
+    const ID_CLOSE: u16 = 966;
+
+    let items = std::rc::Rc::new(std::cell::RefCell::new(initial.to_vec()));
+    let lb_cell = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+    let ed_name = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+    let ed_script = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+    let out_action = std::rc::Rc::new(std::cell::RefCell::new(PlaybookManagerAction::None));
+
+    let refresh_lb = {
+        let lb_cell = lb_cell.clone();
+        let items = items.clone();
+        move || {
+            let lb = lb_cell.get();
+            unsafe { SendMessageW(lb, LB_RESETCONTENT, 0, 0) };
+            for p in items.borrow().iter() {
+                let first_line = p.script.lines().next().unwrap_or("");
+                let line = format!("{}  —  {}", p.name, first_line);
+                let w = to_wide(&line);
+                unsafe { SendMessageW(lb, LB_ADDSTRING, 0, w.as_ptr() as isize) };
+            }
+        }
+    };
+
+    let lb_b = lb_cell.clone();
+    let ed_name_b = ed_name.clone();
+    let ed_script_b = ed_script.clone();
+    let refresh_b = refresh_lb.clone();
+    let items_cmd = items.clone();
+    let lb_cmd = lb_cell.clone();
+    let out_cmd = out_action.clone();
+
+    let _ = run_modal_window(
+        hinst,
+        owner,
+        owner,
+        "Playbook 自动化剧本 (M14)",
+        540,
+        420,
+        |dlg, font, dpi| {
+            let s = |v| scale_px(v, dpi);
+            let lb = mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "LISTBOX",
+                "",
+                WS_BORDER | WS_VSCROLL | LBS_NOTIFY as u32 | WS_TABSTOP,
+                s(14),
+                s(12),
+                s(496),
+                s(125),
+                ID_LIST,
+            );
+            lb_b.set(lb);
+            refresh_b();
+
+            mk_ctrl(hinst, dlg, font, "STATIC", "剧本名称:", 0, s(14), s(148), s(65), s(20), 0);
+            ed_name_b.set(mk_ctrl(hinst, dlg, font, "EDIT", "服务器巡检", WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(82), s(144), s(428), s(24), 0));
+
+            mk_ctrl(hinst, dlg, font, "STATIC", "步骤脚本（支持 @delay 500ms / @sleep 1s）:", 0, s(14), s(174), s(350), s(20), 0);
+            ed_script_b.set(mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "EDIT",
+                "uname -a\r\n@delay 300ms\r\ndf -h",
+                WS_BORDER | WS_VSCROLL | ES_MULTILINE as u32 | ES_WANTRETURN as u32 | WS_TABSTOP,
+                s(14),
+                s(196),
+                s(496),
+                s(96),
+                0,
+            ));
+
+            mk_ctrl(hinst, dlg, font, "BUTTON", "添加剧本", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(14), s(304), s(82), s(28), ID_ADD);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "删除选中", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(102), s(304), s(82), s(28), ID_DEL);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "在当前窗格执行", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(194), s(304), s(112), s(28), ID_RUN);
+            if is_running {
+                mk_ctrl(hinst, dlg, font, "BUTTON", "取消运行中", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(314), s(304), s(96), s(28), ID_CANCEL_RUN);
+            }
+
+            mk_ctrl(hinst, dlg, font, "BUTTON", "保存并关闭", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(324), s(344), s(96), s(28), ID_SAVE);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "关闭", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(428), s(344), s(82), s(28), ID_CLOSE);
+        },
+        move |_dlg, cmd| match cmd {
+            ID_ADD => {
+                let name = get_window_text(ed_name.get()).trim().to_string();
+                let script = get_window_text(ed_script.get());
+                if !name.is_empty() && !script.trim().is_empty() {
+                    items_cmd
+                        .borrow_mut()
+                        .push(fosterm_core::PlaybookProfile::new(name, "", script));
+                    refresh_lb();
+                }
+                None
+            }
+            ID_DEL => {
+                let sel = unsafe { SendMessageW(lb_cmd.get(), LB_GETCURSEL, 0, 0) };
+                if sel >= 0 && (sel as usize) < items_cmd.borrow().len() {
+                    items_cmd.borrow_mut().remove(sel as usize);
+                    refresh_lb();
+                }
+                None
+            }
+            ID_RUN => {
+                let sel = unsafe { SendMessageW(lb_cmd.get(), LB_GETCURSEL, 0, 0) };
+                if sel >= 0 {
+                    if let Some(p) = items_cmd.borrow().get(sel as usize) {
+                        *out_cmd.borrow_mut() =
+                            PlaybookManagerAction::Run(p.id.clone(), items_cmd.borrow().clone());
+                        return Some(ID_RUN);
+                    }
+                }
+                None
+            }
+            ID_CANCEL_RUN => {
+                *out_cmd.borrow_mut() =
+                    PlaybookManagerAction::CancelRunning(items_cmd.borrow().clone());
+                Some(ID_CANCEL_RUN)
+            }
+            ID_SAVE => {
+                *out_cmd.borrow_mut() = PlaybookManagerAction::Save(items_cmd.borrow().clone());
+                Some(ID_SAVE)
+            }
+            ID_CLOSE => Some(ID_CLOSE),
+            _ => None,
+        },
+    );
+
+    let res = std::mem::replace(&mut *out_action.borrow_mut(), PlaybookManagerAction::None);
+    res
+}
