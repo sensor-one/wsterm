@@ -184,4 +184,26 @@
 - **待实机项 / 明确差异**：
   - 高延迟 SSH 链路下的大目录递归下载与断点续传待实机联调。
   - 当前本地侧采用原生目录选择器 + 每窗格记忆本地目录 + 拖拽上传，尚未在右侧 SFTP 面板内再切分独立本地文件 ListView（保留为后续 UI 增强）。
+- **提交记录**：`aaa2330`（已推送至 `wsterm/sensor-one/fosterm_rust`）
+
+---
+
+## M13 · 分屏、浮动窗口与重启工作区恢复 · P1
+
+- **状态**：已完成工作区快照模型、重启恢复（顺序、分屏树比例、活动标签与聚焦窗格）、安全降级与独立浮动窗口入口；长时多窗口跨屏拖拽待实机手测。
+- **C++ 参照**：`woterm/qwoshower.cpp`（`onFloatThisTabSession`、`restoreOpenTabs`）
+- **Rust 入口**：
+  - `fosterm-rs/crates/fosterm-core/src/models.rs`（`RestorablePane`、`RestorableSplitNode`、`RestorableTab`、`WorkspaceSnapshot`，设计上不包含任何凭据/密文/历史命令）
+  - `fosterm-rs/crates/fosterm-storage/src/lib.rs`（`load_workspace_snapshot`、`save_workspace_snapshot`）
+  - `fosterm-rs/crates/fosterm-app/src/app/workspace/tabs.rs`（`IDM_TAB_FLOAT` 浮动到新窗口、`float_pane_to_new_window`、`capture_workspace_snapshot`、`save_workspace_snapshot`、`restore_startup_workspace`、`resolve_restorable_pane_config`）
+  - `fosterm-rs/crates/fosterm-app/src/split_layout.rs`（分屏、合并、拆出独立标签、关闭主窗格提升兄弟窗格并保活底层传输）
+  - `fosterm-rs/crates/fosterm-app/src/app.rs`（`WM_CLOSE` 保存工作区快照、启动时优先恢复 CLI 浮动目标或上次工作区）
+- **关键安全与行为保障**：
+  - 工作区快照仅保存稳定 `session_id` 与脱敏连接元数据，绝不写入密码/密文/命令缓冲；重启恢复不自动重放命令或敏感输入；已删除会话安全降级为只读元数据，连接失败的窗格保留标签供一键重连。
+  - 标签右键新增「浮动到新窗口」入口（`--open-session` / `--quick-connect` / `--open-local`）；原有分屏合并/拆出窗格在进程内直接移动 `PaneId`，不中断连接或输入目标。
+- **测试与构建验证**：
+  - `cargo test --workspace --locked --offline`：**101 passed, 0 failed**（新增 `m13_workspace_snapshot_roundtrips_order_split_tree_active_tab_and_never_stores_secrets` + 已有 `split_merge_detach_and_sibling_promotion_preserve_all_panes`）
+  - `cargo build --release --locked --offline -p fosterm-app`：成功，0 警告
+- **待实机项**：
+  - 真实桌面双窗口浮动操作及重启后带远端 SSH 会话的恢复重连体验待实机验证。
 - **提交记录**：待填

@@ -4,7 +4,10 @@
 //! group memory, sanitized command history, and global settings in `%LOCALAPPDATA%\FOSTerm\fosterm.db`.
 
 use chrono::{DateTime, Utc};
-use fosterm_core::{AppSettings, AuthMethod, Protocol, QuickCommand, RdpConfig, SessionConfig, SshTunnelRule};
+use fosterm_core::{
+    AppSettings, AuthMethod, Protocol, QuickCommand, RdpConfig, SessionConfig, SshTunnelRule,
+    WorkspaceSnapshot,
+};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -717,6 +720,33 @@ impl Storage {
         let json = serde_json::to_string(settings)?;
         self.conn.execute(
             "INSERT INTO kv_settings (key, value) VALUES ('app_settings', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![json],
+        )?;
+        Ok(())
+    }
+
+    // ==================== Workspace Restore Snapshot (M13) ====================
+
+    pub fn load_workspace_snapshot(&self) -> Result<WorkspaceSnapshot, StorageError> {
+        let raw: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM kv_settings WHERE key = 'workspace_snapshot'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match raw {
+            Some(json) => Ok(serde_json::from_str(&json).unwrap_or_default()),
+            None => Ok(WorkspaceSnapshot::default()),
+        }
+    }
+
+    pub fn save_workspace_snapshot(&self, snap: &WorkspaceSnapshot) -> Result<(), StorageError> {
+        let json = serde_json::to_string(snap)?;
+        self.conn.execute(
+            "INSERT INTO kv_settings (key, value) VALUES ('workspace_snapshot', ?1)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             params![json],
         )?;

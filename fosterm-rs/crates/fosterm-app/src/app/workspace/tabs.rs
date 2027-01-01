@@ -1,4 +1,5 @@
 use crate::app::*;
+use crate::split_layout::SplitNode;
 
 impl MainApp {
     pub(in crate::app) fn open_session(&mut self, session: &SessionConfig, override_password: Option<String>) {
@@ -120,6 +121,7 @@ impl MainApp {
             if !is_split {
                 EnableMenuItem(pop, IDM_SPLIT_DETACH_PANE as u32, MF_BYCOMMAND | MF_GRAYED);
             }
+            append_menu_item(pop, IDM_TAB_FLOAT, "在独立新窗口打开此会话（浮动）");
             AppendMenuW(pop, MF_SEPARATOR, 0, ptr::null());
             append_menu_item(pop, IDM_TAB_RECONNECT, "重新连接当前窗格");
             append_menu_item(pop, IDM_TAB_RECONNECT_ALL, "重新连接全部窗格");
@@ -169,6 +171,7 @@ impl MainApp {
                     self.activate_tab(idx);
                     self.detach_focused_pane_to_new_tab();
                 }
+                IDM_TAB_FLOAT => self.float_pane_to_new_window(focused_pid),
                 IDM_TAB_RECONNECT => self.reconnect_pane(focused_pid),
                 IDM_TAB_RECONNECT_ALL => {
                     let ids: Vec<PaneId> = self.panes.iter().map(|p| p.pane_id).collect();
@@ -345,5 +348,353 @@ impl MainApp {
             ts.dark = self.dark_mode;
             unsafe { InvalidateRect(self.tab_strip, ptr::null(), 0) };
         }
+    }
+
+    /// Spawn an independent FOSTerm window targeting the focused pane's session (M13 float parity).
+    pub(in crate::app) fn float_pane_to_new_window(&mut self, pane_id: PaneId) {
+        let Some((sid, cfg)) = self
+            .pane_by_id(pane_id)
+            .map(|p| (p.session_id.clone(), p.launch_config.clone()))
+        else {
+            return;
+        };
+        let Ok(exe) = std::env::current_exe() else {
+            self.toast_msg = "无法定位程序路径，浮动窗口启动失败".to_string();
+            self.update_status_bar();
+            return;
+        };
+        let mut cmd = std::process::Command::new(exe);
+        if let Some(id) = sid {
+            cmd.arg("--open-session").arg(id);
+        } else if cfg.protocol == Protocol::Ssh && !cfg.host.is_empty() {
+            let target = if cfg.username.is_empty() {
+                format!("{}:{}", cfg.host, cfg.port)
+            } else {
+                format!("{}@{}:{}", cfg.username, cfg.host, cfg.port)
+            };
+            cmd.arg("--quick-connect").arg(target);
+        } else {
+            cmd.arg("--open-local");
+        }
+        match cmd.spawn() {
+            Ok(_) => {
+                self.toast_msg = format!("已在独立窗口打开「{}」", cfg.name);
+            }
+            Err(e) => {
+                self.toast_msg = format!("启动独立浮动窗口失败: {e}");
+            }
+        }
+        self.update_status_bar();
+    }
+
+    /// Capture the current tabs, split trees, ratios, and active tab without any secrets or commands.
+    pub(in crate::app) fn capture_workspace_snapshot(&self) -> fosterm_core::WorkspaceSnapshot {
+        let mut tabs = Vec::with_capacity(self.workspaces.len());
+        for ws in &self.workspaces {
+            let leaf_ids = ws.pane_ids();
+            let focused_leaf_index = leaf_ids
+                .iter()
+                .position(|&id| id == ws.focused_pane)
+                .unwrap_or(0);
+            if let Some(root) = self.serialize_split_node(&ws.root) {
+                tabs.push(fosterm_core::RestorableTab {
+                    root,
+                    focused_leaf_index,
+                });
+            }
+        }
+        fosterm_core::WorkspaceSnapshot {
+            tabs,
+            active_tab: self.active_tab,
+        }
+    }
+
+    fn serialize_split_node(&self, node: &SplitNode) -> Option<fosterm_core::RestorableSplitNode> {
+        match node {
+            SplitNode::Leaf(pid) => {
+                let p = self.pane_by_id(*pid)?;
+                Some(fosterm_core::RestorableSplitNode::Leaf(
+                    fosterm_core::RestorablePane {
+                        session_id: p.session_id.clone(),
+                        protocol: p.protocol,
+                        title: p.title.clone(),
+                        host: p.launch_config.host.clone(),
+                        port: p.launch_config.port,
+                        username: p.launch_config.username.clone(),
+                        term_type: p.launch_config.term_type.clone(),
+                        encoding: p.launch_config.encoding.clone(),
+                        sftp_only_tab: p.sftp_only_tab,
+                        quick_cmd_group: p
+                            .quick_cmd_group
+                            .clone()
+                            .or_else(|| p.launch_config.quick_cmd_group.clone()),
+                    },
+                ))
+            }
+            SplitNode::Split {
+                orientation,
+                ratio,
+                first,
+                second,
+            } => {
+                let f = self.serialize_split_node(first)?;
+                let s = self.serialize_split_node(second)?;
+                Some(fosterm_core::RestorableSplitNode::Split {
+                    vertical: *orientation == SplitOrientation::Vertical,
+                    ratio: *ratio,
+                    first: Box::new(f),
+                    second: Box::new(s),
+                })
+            }
+        }
+    }
+
+    pub(in crate::app) fn save_workspace_snapshot(&self) {
+        if self.storage.is_temporary() {
+            return;
+        }
+        let snap = self.capture_workspace_snapshot();
+        let _ = self.storage.save_workspace_snapshot(&snap);
+    }
+
+    /// Restore CLI-targeted floated session OR persisted workspace tabs & split layout on startup.
+    /// Never replays commands or sensitive inputs; failed connections stay open for one-click retry.
+    pub(in crate::app) fn restore_startup_workspace(&mut self) -> bool {
+        let args: Vec<String> = std::env::args().collect();
+        if let Some(pos) = args.iter().position(|a| a == "--open-session") {
+            if let Some(sid) = args.get(pos + 1) {
+                if let Some(sess) = self.sessions.iter().find(|s| &s.id == sid).cloned() {
+                    self.open_session(&sess, None);
+                    return true;
+                }
+            }
+        }
+        if let Some(pos) = args.iter().position(|a| a == "--quick-connect") {
+            if let Some(target) = args.get(pos + 1) {
+                if let Ok(parsed) = parse_quick_connect_checked(target) {
+                    if parsed.protocol == Protocol::Ssh {
+                        let s = SessionConfig::new_ssh(
+                            format!("{}@{}", parsed.username, parsed.host),
+                            parsed.host,
+                            parsed.port,
+                            parsed.username,
+                        );
+                        self.open_session(&s, None);
+                        return true;
+                    }
+                }
+            }
+        }
+        if args.iter().any(|a| a == "--open-local") {
+            let s = SessionConfig::new_local("Local PowerShell");
+            self.open_session(&s, None);
+            return true;
+        }
+
+        if self.storage.is_temporary() {
+            return false;
+        }
+        let Ok(snap) = self.storage.load_workspace_snapshot() else {
+            return false;
+        };
+        if snap.tabs.is_empty() {
+            return false;
+        }
+
+        let rc = self.center_canvas_rc;
+        for tab in &snap.tabs {
+            let mut created_leaves = Vec::new();
+            let root = self.materialize_restorable_node(&tab.root, rc, &mut created_leaves);
+            if let Some(root_node) = root {
+                let focused = created_leaves
+                    .get(tab.focused_leaf_index)
+                    .copied()
+                    .unwrap_or_else(|| root_node.first_pane());
+                let mut ws = TabWorkspace::new(focused);
+                ws.root = root_node;
+                ws.focused_pane = focused;
+                self.workspaces.push(ws);
+            }
+        }
+        if self.workspaces.is_empty() {
+            return false;
+        }
+        let target_tab = snap.active_tab.min(self.workspaces.len() - 1);
+        self.activate_tab(target_tab);
+        true
+    }
+
+    fn materialize_restorable_node(
+        &mut self,
+        node: &fosterm_core::RestorableSplitNode,
+        rc: RECT,
+        leaves_out: &mut Vec<PaneId>,
+    ) -> Option<SplitNode> {
+        match node {
+            fosterm_core::RestorableSplitNode::Leaf(rp) => {
+                let cfg = resolve_restorable_pane_config(rp, &self.sessions);
+                let pid = self.create_pane(&cfg, None, rc, rp.sftp_only_tab);
+                leaves_out.push(pid);
+                Some(SplitNode::Leaf(pid))
+            }
+            fosterm_core::RestorableSplitNode::Split {
+                vertical,
+                ratio,
+                first,
+                second,
+            } => {
+                let f = self.materialize_restorable_node(first, rc, leaves_out);
+                let s = self.materialize_restorable_node(second, rc, leaves_out);
+                match (f, s) {
+                    (Some(fn1), Some(sn1)) => Some(SplitNode::Split {
+                        orientation: if *vertical {
+                            SplitOrientation::Vertical
+                        } else {
+                            SplitOrientation::Horizontal
+                        },
+                        ratio: ratio.clamp(0.15, 0.85),
+                        first: Box::new(fn1),
+                        second: Box::new(sn1),
+                    }),
+                    (Some(only), None) | (None, Some(only)) => Some(only),
+                    (None, None) => None,
+                }
+            }
+        }
+    }
+}
+
+/// Resolve a `RestorablePane` into a clean `SessionConfig` (preferring the live saved session by
+/// stable `session_id`, falling back to sanitized metadata if deleted; never replaying commands).
+pub(crate) fn resolve_restorable_pane_config(
+    rp: &fosterm_core::RestorablePane,
+    saved_sessions: &[SessionConfig],
+) -> SessionConfig {
+    if let Some(sid) = rp.session_id.as_deref() {
+        if let Some(found) = saved_sessions.iter().find(|s| s.id == sid) {
+            return found.clone();
+        }
+    }
+    let mut cfg = match rp.protocol {
+        Protocol::Ssh => SessionConfig::new_ssh(&rp.title, &rp.host, rp.port, &rp.username),
+        Protocol::Sftp => SessionConfig::new_sftp(&rp.title, &rp.host, rp.port, &rp.username),
+        Protocol::Telnet => SessionConfig::new_telnet(&rp.title, &rp.host, rp.port),
+        Protocol::RLogin => SessionConfig::new_rlogin(&rp.title, &rp.host, rp.port, &rp.username),
+        Protocol::Serial => SessionConfig::new_serial(&rp.title, &rp.host, 115200),
+        Protocol::Rdp => SessionConfig::new_rdp(&rp.title, &rp.host, rp.port, &rp.username),
+        Protocol::Vnc => SessionConfig::new_vnc(&rp.title, &rp.host, rp.port),
+        Protocol::Web => SessionConfig::new_web(&rp.title, &rp.host),
+        Protocol::LocalShell => SessionConfig::new_local(&rp.title),
+    };
+    cfg.term_type = rp.term_type.clone();
+    cfg.encoding = if rp.encoding.trim().is_empty() {
+        "UTF-8".to_string()
+    } else {
+        rp.encoding.clone()
+    };
+    cfg.quick_cmd_group = rp.quick_cmd_group.clone();
+    cfg
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fosterm_core::{RestorablePane, RestorableSplitNode, RestorableTab, WorkspaceSnapshot};
+
+    #[test]
+    fn m13_workspace_snapshot_roundtrips_order_split_tree_active_tab_and_never_stores_secrets() {
+        let tmp_db =
+            std::env::temp_dir().join(format!("fosterm_m13_{}.db", Uuid::new_v4().simple()));
+        let mut s1 = SessionConfig::new_ssh("Prod-Web", "10.0.0.10", 2222, "ops");
+        s1.encrypted_password = Some("ENC_SECRET_SHOULD_NEVER_BE_IN_WORKSPACE_SNAPSHOT".into());
+        let s2 = SessionConfig::new_local("Local-Shell");
+
+        let snap = WorkspaceSnapshot {
+            tabs: vec![
+                RestorableTab {
+                    root: RestorableSplitNode::Split {
+                        vertical: true,
+                        ratio: 0.35,
+                        first: Box::new(RestorableSplitNode::Leaf(RestorablePane {
+                            session_id: Some(s1.id.clone()),
+                            protocol: Protocol::Ssh,
+                            title: s1.name.clone(),
+                            host: s1.host.clone(),
+                            port: s1.port,
+                            username: s1.username.clone(),
+                            term_type: String::new(),
+                            encoding: "UTF-8".to_string(),
+                            sftp_only_tab: false,
+                            quick_cmd_group: Some("Prod".to_string()),
+                        })),
+                        second: Box::new(RestorableSplitNode::Leaf(RestorablePane {
+                            session_id: None,
+                            protocol: Protocol::LocalShell,
+                            title: s2.name.clone(),
+                            host: "localhost".to_string(),
+                            port: 0,
+                            username: String::new(),
+                            term_type: String::new(),
+                            encoding: "UTF-8".to_string(),
+                            sftp_only_tab: false,
+                            quick_cmd_group: None,
+                        })),
+                    },
+                    focused_leaf_index: 1,
+                },
+                RestorableTab {
+                    root: RestorableSplitNode::Leaf(RestorablePane {
+                        session_id: Some("deleted-session-id".to_string()),
+                        protocol: Protocol::Telnet,
+                        title: "Old-Switch".to_string(),
+                        host: "192.168.1.254".to_string(),
+                        port: 23,
+                        username: String::new(),
+                        term_type: "vt100".to_string(),
+                        encoding: "GBK".to_string(),
+                        sftp_only_tab: false,
+                        quick_cmd_group: None,
+                    }),
+                    focused_leaf_index: 0,
+                },
+            ],
+            active_tab: 1,
+        };
+
+        let debug_repr = format!("{snap:?}");
+        assert!(!debug_repr.contains("ENC_SECRET"));
+
+        {
+            let storage = Storage::open(&tmp_db).unwrap();
+            storage.save_workspace_snapshot(&snap).unwrap();
+        }
+        // Verify raw SQLite bytes for workspace snapshot never contain secrets
+        let raw_db_bytes = std::fs::read(&tmp_db).unwrap();
+        assert!(!String::from_utf8_lossy(&raw_db_bytes).contains("ENC_SECRET"));
+
+        {
+            let storage = Storage::open(&tmp_db).unwrap();
+            storage.upsert_session(&s1).unwrap();
+        }
+        {
+            let reopened = Storage::open(&tmp_db).unwrap();
+            let sessions = reopened.list_sessions().unwrap();
+            let loaded = reopened.load_workspace_snapshot().unwrap();
+            assert_eq!(loaded.tabs.len(), 2);
+            assert_eq!(loaded.active_tab, 1);
+            assert_eq!(loaded.tabs[0].focused_leaf_index, 1);
+
+            // Deleted session falls back safely to sanitized metadata without crashing
+            if let RestorableSplitNode::Leaf(ref rp) = loaded.tabs[1].root {
+                let resolved = resolve_restorable_pane_config(rp, &sessions);
+                assert_eq!(resolved.protocol, Protocol::Telnet);
+                assert_eq!(resolved.host, "192.168.1.254");
+                assert_eq!(resolved.term_type, "vt100");
+                assert_eq!(resolved.encoding, "GBK");
+            } else {
+                panic!("expected Leaf");
+            }
+        }
+        let _ = std::fs::remove_file(&tmp_db);
     }
 }

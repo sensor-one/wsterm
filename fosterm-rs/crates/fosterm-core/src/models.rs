@@ -614,6 +614,46 @@ impl Default for AppSettings {
     }
 }
 
+/// Sanitized, secret-free pane descriptor persisted for workspace restart restoration (M13).
+/// Never stores plaintext passwords, passphrases, command history, or replayable commands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestorablePane {
+    pub session_id: Option<String>,
+    pub protocol: Protocol,
+    pub title: String,
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub term_type: String,
+    pub encoding: String,
+    pub sftp_only_tab: bool,
+    pub quick_cmd_group: Option<String>,
+}
+
+/// Serializable split-pane layout tree for restart workspace restoration (M13).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum RestorableSplitNode {
+    Leaf(RestorablePane),
+    Split {
+        vertical: bool,
+        ratio: f32,
+        first: Box<RestorableSplitNode>,
+        second: Box<RestorableSplitNode>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RestorableTab {
+    pub root: RestorableSplitNode,
+    pub focused_leaf_index: usize,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct WorkspaceSnapshot {
+    pub tabs: Vec<RestorableTab>,
+    pub active_tab: usize,
+}
+
 /// Recognized local shell variant parsed from quick-connect input.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LocalShellKind {
