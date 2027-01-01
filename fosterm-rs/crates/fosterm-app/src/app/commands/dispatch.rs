@@ -172,47 +172,10 @@ impl MainApp {
             }
             IDC_BC_SEND => self.send_broadcast_command(),
             IDC_BC_STOP => self.stop_broadcast(),
-            IDM_IMPORT_CRT_SESSIONS => {
-                if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-                    match import_securecrt_sessions_dir(&dir) {
-                        Ok(list) => {
-                            let mut ok_n = 0usize;
-                            for s in list {
-                                if self.storage.upsert_session(&s).is_ok() {
-                                    ok_n += 1;
-                                }
-                            }
-                            self.sessions = self.storage.list_sessions().unwrap_or_default();
-                            self.refresh_session_tree();
-                            self.toast_msg = format!("已导入 {ok_n} 个 SecureCRT 会话");
-                            self.update_status_bar();
-                        }
-                        Err(e) => {
-                            self.toast_msg = format!("导入 SecureCRT 会话失败: {e}");
-                            self.update_status_bar();
-                        }
-                    }
-                }
-            }
-            IDM_IMPORT_CRT_BUTTONS => {
-                if let Some(file) = rfd::FileDialog::new().add_filter("INI", &["ini"]).pick_file() {
-                    if let Ok(text) = std::fs::read_to_string(&file) {
-                        let cmds = parse_securecrt_buttonbar_ini(&text);
-                        let mut ok_n = 0usize;
-                        for c in cmds {
-                            if self.storage.upsert_quick_command(&c).is_ok() {
-                                ok_n += 1;
-                            }
-                        }
-                        self.quick_commands = self.storage.list_quick_commands().unwrap_or_default();
-                        self.refresh_quick_cmd_groups();
-                        self.relayout();
-                        self.toast_msg = format!("已导入 {ok_n} 个 SecureCRT 快捷按钮");
-                        self.update_status_bar();
-                    }
-                }
-            }
+            IDM_IMPORT_CRT_SESSIONS => self.import_securecrt_sessions(),
+            IDM_IMPORT_CRT_BUTTONS => self.import_securecrt_buttons(),
             IDM_IMPORT_WINDTERM => self.import_windterm(),
+            IDM_IMPORT_XSHELL => self.import_xshell_sessions(),
             IDM_EXIT => unsafe {
                 PostMessageW(self.hwnd, WM_CLOSE, 0, 0);
             },

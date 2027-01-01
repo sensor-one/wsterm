@@ -190,6 +190,10 @@ impl Storage {
             "ALTER TABLE sessions ADD COLUMN ext_json TEXT NOT NULL DEFAULT '{}'",
             [],
         );
+        let _ = self.conn.execute(
+            "ALTER TABLE quick_commands ADD COLUMN color TEXT NOT NULL DEFAULT ''",
+            [],
+        );
         Ok(())
     }
 
@@ -506,7 +510,7 @@ impl Storage {
     pub fn list_quick_commands(&self) -> Result<Vec<QuickCommand>, StorageError> {
         let mut stmt = self.conn.prepare(
             "SELECT id, group_name, label, command, auto_enter, parse_escapes,
-                    securecrt_mode, description, sort_order
+                    securecrt_mode, description, sort_order, COALESCE(color, '')
              FROM quick_commands
              ORDER BY group_name COLLATE NOCASE ASC, sort_order ASC, label COLLATE NOCASE ASC",
         )?;
@@ -516,6 +520,7 @@ impl Storage {
                 group: row.get(1)?,
                 label: row.get(2)?,
                 command: row.get(3)?,
+                color: row.get(9)?,
                 auto_enter: row.get::<_, i64>(4)? != 0,
                 parse_escapes: row.get::<_, i64>(5)? != 0,
                 securecrt_mode: row.get::<_, i64>(6)? != 0,
@@ -534,8 +539,8 @@ impl Storage {
         self.conn.execute(
             "INSERT INTO quick_commands (
                 id, group_name, label, command, auto_enter, parse_escapes,
-                securecrt_mode, description, sort_order
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                securecrt_mode, description, sort_order, color
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(id) DO UPDATE SET
                 group_name = excluded.group_name,
                 label = excluded.label,
@@ -544,7 +549,8 @@ impl Storage {
                 parse_escapes = excluded.parse_escapes,
                 securecrt_mode = excluded.securecrt_mode,
                 description = excluded.description,
-                sort_order = excluded.sort_order",
+                sort_order = excluded.sort_order,
+                color = excluded.color",
             params![
                 cmd.id,
                 if cmd.group.trim().is_empty() { "Default" } else { cmd.group.trim() },
@@ -555,8 +561,18 @@ impl Storage {
                 cmd.securecrt_mode as i64,
                 cmd.description,
                 cmd.sort_order as i64,
+                cmd.color,
             ],
         )?;
+        Ok(())
+    }
+
+    pub fn import_quick_commands(&self, batch: &[QuickCommand]) -> Result<(), StorageError> {
+        let tx = self.conn.unchecked_transaction()?;
+        for cmd in batch {
+            self.upsert_quick_command(cmd)?;
+        }
+        tx.commit()?;
         Ok(())
     }
 

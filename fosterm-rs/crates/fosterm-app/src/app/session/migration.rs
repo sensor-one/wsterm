@@ -1,7 +1,12 @@
 use crate::app::*;
-use crate::dialogs::{show_import_preview_dialog_titled, show_windterm_source_dialog};
+use crate::dialogs::{
+    show_import_preview_dialog_titled, show_securecrt_source_dialog, show_windterm_source_dialog,
+    show_xshell_source_dialog,
+};
 use fosterm_import::{
-    find_default_windterm_session_files, legacy::DuplicatePolicy, parse_windterm_from_path,
+    find_default_securecrt_sessions_dir, find_default_windterm_session_files,
+    find_default_xshell_sessions_dirs, legacy::DuplicatePolicy, parse_securecrt_buttonbar_file,
+    parse_securecrt_from_path, parse_windterm_from_path, parse_xshell_sessions_dir,
 };
 use std::path::Path;
 
@@ -69,6 +74,44 @@ pub fn preview_windterm_path(
             format!("未找到可导入的 WindTerm 会话：{w}")
         } else {
             "未找到可导入的 WindTerm 会话。".to_string()
+        };
+        return Err(detail);
+    }
+    Ok(parsed.to_import_preview(path.display().to_string()))
+}
+
+/// Parse a SecureCRT directory or XML file and convert into a preview ready for UI confirmation.
+pub fn preview_securecrt_path(
+    path: &Path,
+) -> Result<fosterm_import::legacy::LegacyImportPreview, String> {
+    if !path.exists() {
+        return Err(format!("找不到 SecureCRT 路径: {}", path.display()));
+    }
+    let parsed = parse_securecrt_from_path(path);
+    if parsed.sessions.is_empty() {
+        let detail = if let Some(w) = parsed.warnings.first() {
+            format!("未找到可导入的 SecureCRT 会话：{w}")
+        } else {
+            "未找到可导入的 SecureCRT 会话。".to_string()
+        };
+        return Err(detail);
+    }
+    Ok(parsed.to_import_preview(path.display().to_string()))
+}
+
+/// Parse an XShell Sessions directory and convert into a preview ready for UI confirmation.
+pub fn preview_xshell_path(
+    path: &Path,
+) -> Result<fosterm_import::legacy::LegacyImportPreview, String> {
+    if !path.is_dir() {
+        return Err(format!("请选择有效的 XShell Sessions 目录: {}", path.display()));
+    }
+    let parsed = parse_xshell_sessions_dir(path);
+    if parsed.sessions.is_empty() {
+        let detail = if let Some(w) = parsed.warnings.first() {
+            format!("未找到可导入的 XShell 会话：{w}")
+        } else {
+            "未找到可导入的 XShell 会话（*.xsh）。".to_string()
         };
         return Err(detail);
     }
@@ -164,6 +207,149 @@ impl MainApp {
             Err(e) => {
                 let w_msg = to_wide(&e);
                 let w_ttl = to_wide("导入 WindTerm 会话失败");
+                unsafe {
+                    MessageBoxW(self.hwnd, w_msg.as_ptr(), w_ttl.as_ptr(), MB_OK | MB_ICONWARNING)
+                };
+            }
+        }
+    }
+
+    pub(in crate::app) fn import_securecrt_sessions(&mut self) {
+        let detected = find_default_securecrt_sessions_dir();
+        let Some(selected_path) =
+            show_securecrt_source_dialog(self.hinst, self.hwnd, detected.as_deref())
+        else {
+            return;
+        };
+
+        match preview_securecrt_path(&selected_path) {
+            Ok(preview) => {
+                let Some(policy) = show_import_preview_dialog_titled(
+                    self.hinst,
+                    self.hwnd,
+                    "预览并导入 SecureCRT 会话",
+                    &preview,
+                ) else {
+                    self.toast_msg = "已取消 SecureCRT 会话导入".to_string();
+                    self.update_status_bar();
+                    return;
+                };
+
+                match commit_import_preview(&self.storage, &preview, policy) {
+                    Ok(summary) => {
+                        self.sessions =
+                            self.storage.list_sessions().unwrap_or_else(|_| Vec::new());
+                        self.refresh_session_tree();
+                        self.toast_msg = format!(
+                            "SecureCRT 导入完成：解析 {} / 已写 {}，跳过同名 {}，重命名 {}，跳过条目 {}",
+                            summary.parsed_count,
+                            summary.written_count,
+                            summary.skipped_duplicates,
+                            summary.renamed_duplicates,
+                            summary.skipped_items_count,
+                        );
+                    }
+                    Err(e) => {
+                        self.toast_msg = e;
+                    }
+                }
+                self.update_status_bar();
+            }
+            Err(e) => {
+                let w_msg = to_wide(&e);
+                let w_ttl = to_wide("导入 SecureCRT 会话失败");
+                unsafe {
+                    MessageBoxW(self.hwnd, w_msg.as_ptr(), w_ttl.as_ptr(), MB_OK | MB_ICONWARNING)
+                };
+            }
+        }
+    }
+
+    pub(in crate::app) fn import_securecrt_buttons(&mut self) {
+        let Some(file) = rfd::FileDialog::new()
+            .add_filter("SecureCRT ButtonBar (ButtonBarV4.ini)", &["ini"])
+            .pick_file()
+        else {
+            return;
+        };
+
+        match parse_securecrt_buttonbar_file(&file) {
+            Ok(res) => {
+                if res.buttons.is_empty() {
+                    self.toast_msg = format!(
+                        "未在按钮栏文件中找到可导入的 SEND 命令（跳过非发送动作 {} 项）",
+                        res.skipped_non_send
+                    );
+                    self.update_status_bar();
+                    return;
+                }
+                if let Err(e) = self.storage.import_quick_commands(&res.buttons) {
+                    self.toast_msg = format!("导入 SecureCRT 快捷按钮失败，已回滚 ({e})");
+                    self.update_status_bar();
+                    return;
+                }
+                self.quick_commands = self.storage.list_quick_commands().unwrap_or_default();
+                self.refresh_quick_cmd_groups();
+                self.relayout();
+                self.toast_msg = format!(
+                    "已导入 {} 个 SecureCRT 快捷按钮（{} 个分组，跳过非发送动作 {} 项）",
+                    res.buttons.len(),
+                    res.groups.len(),
+                    res.skipped_non_send,
+                );
+                self.update_status_bar();
+            }
+            Err(e) => {
+                self.toast_msg = format!("读取 SecureCRT 快捷按钮文件失败: {e}");
+                self.update_status_bar();
+            }
+        }
+    }
+
+    pub(in crate::app) fn import_xshell_sessions(&mut self) {
+        let detected = find_default_xshell_sessions_dirs();
+        let default_dir = detected.first().map(|p| p.as_path());
+        let Some(selected_dir) = show_xshell_source_dialog(self.hinst, self.hwnd, default_dir)
+        else {
+            return;
+        };
+
+        match preview_xshell_path(&selected_dir) {
+            Ok(preview) => {
+                let Some(policy) = show_import_preview_dialog_titled(
+                    self.hinst,
+                    self.hwnd,
+                    "预览并导入 XShell 会话",
+                    &preview,
+                ) else {
+                    self.toast_msg = "已取消 XShell 会话导入".to_string();
+                    self.update_status_bar();
+                    return;
+                };
+
+                match commit_import_preview(&self.storage, &preview, policy) {
+                    Ok(summary) => {
+                        self.sessions =
+                            self.storage.list_sessions().unwrap_or_else(|_| Vec::new());
+                        self.refresh_session_tree();
+                        self.toast_msg = format!(
+                            "XShell 导入完成：解析 {} / 已写 {}，跳过同名 {}，重命名 {}，跳过条目 {}",
+                            summary.parsed_count,
+                            summary.written_count,
+                            summary.skipped_duplicates,
+                            summary.renamed_duplicates,
+                            summary.skipped_items_count,
+                        );
+                    }
+                    Err(e) => {
+                        self.toast_msg = e;
+                    }
+                }
+                self.update_status_bar();
+            }
+            Err(e) => {
+                let w_msg = to_wide(&e);
+                let w_ttl = to_wide("导入 XShell 会话失败");
                 unsafe {
                     MessageBoxW(self.hwnd, w_msg.as_ptr(), w_ttl.as_ptr(), MB_OK | MB_ICONWARNING)
                 };
@@ -333,6 +519,94 @@ mod tests {
                 before_count,
                 "failed batch must roll back completely"
             );
+        }
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn m8_2_securecrt_dir_xml_buttonbar_and_xshell_persist_reopen() {
+        let tmp_dir =
+            std::env::temp_dir().join(format!("fosterm_m8_2_{}", Uuid::new_v4().simple()));
+        let crt_dir = tmp_dir.join("crt_sessions");
+        let xsh_dir = tmp_dir.join("xshell_sessions");
+        std::fs::create_dir_all(crt_dir.join("Net/Core")).unwrap();
+        std::fs::create_dir_all(xsh_dir.join("Cloud")).unwrap();
+
+        std::fs::write(
+            crt_dir.join("Net/Core/SW1.ini"),
+            "S:\"Protocol Name\"=SSH2\r\nS:\"Hostname\"=10.1.0.1\r\nS:\"Username\"=netops\r\nD:\"[SSH2] Port\"=000008ae\r\nS:\"Emulation\"=VT100\r\n",
+        )
+        .unwrap();
+        let xml_path = tmp_dir.join("crt_export.xml");
+        std::fs::write(
+            &xml_path,
+            r#"<VanDyke><key name="Sessions"><key name="DC2"><key name="Console-COM6"><string name="Protocol Name">Serial</string><string name="Com Port">COM6</string><dword name="Baud Rate">115200</dword><dword name="Parity">2</dword><dword name="Stop Bits">2</dword><dword name="RTS/CTS Flow Control">1</dword></key></key></key></VanDyke>"#,
+        )
+        .unwrap();
+        let btn_path = tmp_dir.join("ButtonBarV4.ini");
+        std::fs::write(
+            &btn_path,
+            "Z:\"NetOps\"=00000001\r\n SEND,conf t\\\\r\\\\psh run\\\\r,Conf,004ec9b0,,,0,0,\r\n",
+        )
+        .unwrap();
+        std::fs::write(
+            xsh_dir.join("Cloud/Files.xsh"),
+            "[CONNECTION]\r\nProtocol=SFTP\r\nHost=10.2.0.5\r\nPort=2222\r\nUserName=uploader\r\n",
+        )
+        .unwrap();
+
+        let db_path = tmp_dir.join("fosterm.db");
+        {
+            let storage = Storage::open(&db_path).unwrap();
+            let p_crt_dir = preview_securecrt_path(&crt_dir).unwrap();
+            let s1 = commit_import_preview(&storage, &p_crt_dir, DuplicatePolicy::Skip).unwrap();
+            assert_eq!(s1.written_count, 1);
+
+            let p_crt_xml = preview_securecrt_path(&xml_path).unwrap();
+            let s2 = commit_import_preview(&storage, &p_crt_xml, DuplicatePolicy::Skip).unwrap();
+            assert_eq!(s2.written_count, 1);
+
+            let p_xsh = preview_xshell_path(&xsh_dir).unwrap();
+            let s3 = commit_import_preview(&storage, &p_xsh, DuplicatePolicy::Skip).unwrap();
+            assert_eq!(s3.written_count, 1);
+
+            let btns = parse_securecrt_buttonbar_file(&btn_path).unwrap();
+            assert_eq!(btns.buttons.len(), 1);
+            storage.import_quick_commands(&btns.buttons).unwrap();
+        }
+
+        // Reopen DB and verify every imported session and quick command persisted intact
+        {
+            let reopened = Storage::open(&db_path).unwrap();
+            let sessions = reopened.list_sessions().unwrap();
+            assert_eq!(sessions.len(), 3);
+
+            let sw = sessions.iter().find(|s| s.name == "SW1").unwrap();
+            assert_eq!(sw.protocol, Protocol::Ssh);
+            assert_eq!(sw.port, 2222);
+            assert_eq!(sw.group, "Net/Core");
+            assert_eq!(sw.term_type, "vt100");
+
+            let ser = sessions.iter().find(|s| s.name == "Console-COM6").unwrap();
+            assert_eq!(ser.protocol, Protocol::Serial);
+            assert_eq!(ser.group, "DC2");
+            assert_eq!(ser.serial.parity, SerialParity::Even);
+            assert_eq!(ser.serial.stop_bits, 2);
+            assert_eq!(ser.serial.flow_control, SerialFlowControl::Hardware);
+
+            let xsh = sessions.iter().find(|s| s.name == "Files").unwrap();
+            assert_eq!(xsh.protocol, Protocol::Sftp);
+            assert_eq!(xsh.group, "Cloud");
+            assert_eq!(xsh.port, 2222);
+
+            let qcs = reopened.list_quick_commands().unwrap();
+            assert_eq!(qcs.len(), 1);
+            assert_eq!(qcs[0].group, "NetOps");
+            assert_eq!(qcs[0].color, "#4ec9b0");
+            assert_eq!(qcs[0].command, "conf t\n@delay 1\nsh run");
+            assert!(qcs[0].auto_enter);
+            assert!(qcs[0].securecrt_mode);
         }
 
         let _ = std::fs::remove_dir_all(&tmp_dir);

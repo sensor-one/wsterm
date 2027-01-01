@@ -484,6 +484,8 @@ pub struct QuickCommand {
     pub group: String,
     pub label: String,
     pub command: String,
+    #[serde(default)]
+    pub color: String,
     pub auto_enter: bool,
     pub parse_escapes: bool,
     pub securecrt_mode: bool,
@@ -498,6 +500,7 @@ impl QuickCommand {
             group: group.into(),
             label: label.into(),
             command: command.into(),
+            color: String::new(),
             auto_enter: true,
             parse_escapes: false,
             securecrt_mode: false,

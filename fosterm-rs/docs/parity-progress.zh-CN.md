@@ -43,3 +43,33 @@
 - **待实机项**：
   - 在 Windows 桌面实机手工点开「导入 WindTerm 会话」对话框，验证文件选择、目录选择、自动探测与预览滚动条交互。
 - **变更文件**：`fosterm-core/src/models.rs`、`fosterm-import/src/{lib,legacy,windterm}.rs`、`fosterm-app/src/{app,dialogs}.rs`、`fosterm-app/src/app/{session/migration,session/connection,workspace/tabs,commands/dispatch,transfer/controller}.rs`、`fosterm-rs/docs/parity-progress.zh-CN.md`
+- **提交记录**：`5fd2936`（已推送至 `wsterm/sensor-one/fosterm_rust`）
+
+---
+
+### M8.2 · SecureCRT（目录 / XML / 按钮栏）与 XShell 目录导入对标（已完成自动化对标，待 GUI 交互实测）
+
+- **状态**：自动化对标测试全部通过；GUI 导入弹窗手工交互待实机目检。
+- **C++ 参照**：
+  - `woterm/qwocrtsessionparser.h`（`SecureCRTSessionParser::parseSessionsDirectory` / `parseXmlBytes` / `parseXmlFile` / `buildHostInfo`）
+  - `woterm/qwocrtbuttonbarparser.h`（`CrtButtonBarParser::parseText` / `parseFile` / `convertCrtSendCommand` / `buildCommandSteps`）
+  - `woterm/qwodbmigratedialog.cpp`（`SourceSecureCRTDir` / `SourceSecureCRTXml` / `SourceXShellDir` / `handleXShellSessionImport`）
+  - `tests/test_windterm_import.cpp`（第 6、7、8 组 SecureCRT `.ini`/`.xml`/`$TERM` 样本）
+  - `tests/test_crt_buttonbar.cpp`（第 1–5 组 ButtonBarV4/V5 与定时执行步骤样本）
+- **Rust 入口**：
+  - `fosterm-rs/crates/fosterm-core/src/models.rs`（`QuickCommand.color` 字段）
+  - `fosterm-rs/crates/fosterm-core/src/quick_command.rs`（统一 `parse_quick_command_steps`：支持 `@delay`/`@sleep`/`@wait` 独立与行内前缀、`\xHH`、`\e`、`\t`、`\r\n` 及 `SecureCrt` 模式的 `\p`/`\b`/八进制 `\nnn`）
+  - `fosterm-rs/crates/fosterm-storage/src/lib.rs`（`quick_commands.color` 迁移列 + `import_quick_commands` 事务批量写入）
+  - `fosterm-rs/crates/fosterm-import/src/securecrt.rs`（SecureCRT `.ini` 目录 + `<VanDyke>` XML + `ButtonBarV4/V5` 解析器 + UTF-8/UTF-16/GB18030 解码）
+  - `fosterm-rs/crates/fosterm-import/src/xshell.rs`（XShell `.xsh` 递归目录解析与默认路径探测）
+  - `fosterm-rs/crates/fosterm-app/src/{dialogs.rs,app/session/migration.rs,app/commands/dispatch.rs,app.rs}`
+- **修复前后差异**：
+  - **SecureCRT 会话**：补齐 `SSH`/`SSH2`/`SSH1`（端口优先级 `[SSH2] Port` > `[SSH1] Port` > `Port`）、`Telnet`/`Telnet/SSL`、`RLogin`、`RDP`、`Serial`（`RTS/CTS Flow Control`/`XON/XOFF Flow Control`/DCB 校验与停止位）、多行 `Description`、`Character Encoding`、`Emulation`（串口不写 `$TERM`，自定义名称保留大小写）、点号文件名、多级嵌套目录、重复叶名消歧以及 `<VanDyke>` XML 导入入口。
+  - **SecureCRT 按钮栏**：支持真实 `ButtonBarV4/V5` 的 `Z:"Group"=hex` 与缩进 `SEND`/`SEND_STRING` CSV（`\,`/`\\` 反转义、双反斜杠 `\\r`/`\\p`/`\\003`、`@delay` 转换、`y\p\r` 单 CR 回归、颜色 `#rrggbb`、UTF-8 BOM/UTF-16/GB18030 编码探测），保留旧 `[Group]` 兼容。
+  - **XShell 目录导入**：新增文件菜单入口「导入 XShell 会话目录...」、默认路径探测与递归 `.xsh` 解析（`SSH`/`SFTP`/`TELNET`/`RLOGIN`、UTF-16LE/GB18030、嵌套分组与统一预览事务写入）。
+- **测试与构建验证**：
+  - `cargo test --workspace --locked --offline`：**87 passed, 0 failed**（新增 8 项核心与导入对标测试）
+  - `cargo build --release --locked --offline -p fosterm-app`：成功，0 警告
+- **待实机项**：
+  - 在 Windows 桌面实机手工验收 SecureCRT（目录/XML/按钮栏）与 XShell 目录导入弹窗及菜单项。
+- **提交记录**：待填

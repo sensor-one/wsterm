@@ -49,7 +49,6 @@ use fosterm_core::{
     AppTheme, EscapeMode, LocalShellKind, Protocol, QuickCommand, SessionConfig,
 };
 use fosterm_import::legacy::{preview_legacy_server_db, resolve_import_duplicates};
-use fosterm_import::{import_securecrt_sessions_dir, parse_securecrt_buttonbar_ini};
 use fosterm_net::local_pty::spawn_local_shell;
 use fosterm_net::rlogin::{spawn_rlogin, RLoginConnectParams};
 use fosterm_net::serial::{list_serial_ports, spawn_serial};
@@ -142,6 +141,7 @@ const IDM_IMPORT_LEGACY_DB: u16 = 1008;
 const IDM_IMPORT_CRT_SESSIONS: u16 = 1004;
 const IDM_IMPORT_CRT_BUTTONS: u16 = 1005;
 const IDM_IMPORT_WINDTERM: u16 = 1006;
+const IDM_IMPORT_XSHELL: u16 = 1014;
 const IDM_OPEN_DATA_DIR: u16 = 1009;
 const IDM_EXIT: u16 = 1007;
 
@@ -673,9 +673,10 @@ impl MainApp {
 
             AppendMenuW(file_menu, MF_SEPARATOR, 0, ptr::null());
             append_menu_item(file_menu, IDM_IMPORT_LEGACY_DB, tr(lang, "从旧版 FOSTerm (server.db) 迁移导入...", "Import Legacy FOSTerm (server.db)..."));
-            append_menu_item(file_menu, IDM_IMPORT_CRT_SESSIONS, tr(lang, "导入 SecureCRT 会话目录...", "Import SecureCRT Sessions..."));
+            append_menu_item(file_menu, IDM_IMPORT_CRT_SESSIONS, tr(lang, "导入 SecureCRT 会话 (目录/XML)...", "Import SecureCRT Sessions (Dir/XML)..."));
             append_menu_item(file_menu, IDM_IMPORT_CRT_BUTTONS, tr(lang, "导入 SecureCRT 快捷按钮 (.ini)...", "Import SecureCRT ButtonBar (.ini)..."));
-            append_menu_item(file_menu, IDM_IMPORT_WINDTERM, tr(lang, "导入 WindTerm 会话 (.sessions)...", "Import WindTerm Sessions (.sessions)..."));
+            append_menu_item(file_menu, IDM_IMPORT_WINDTERM, tr(lang, "导入 WindTerm 会话 (文件/目录)...", "Import WindTerm Sessions (File/Dir)..."));
+            append_menu_item(file_menu, IDM_IMPORT_XSHELL, tr(lang, "导入 XShell 会话目录...", "Import XShell Sessions..."));
             AppendMenuW(file_menu, MF_SEPARATOR, 0, ptr::null());
             append_menu_item(file_menu, IDM_OPEN_DATA_DIR, tr(lang, "打开数据目录...", "Open Data Directory..."));
             append_menu_item(file_menu, IDM_EXIT, tr(lang, "退出(&X)", "E&xit"));

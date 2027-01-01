@@ -1746,7 +1746,232 @@ pub fn show_windterm_source_dialog(
     }
 }
 
-/// Native Win32 System Options Dialog (includes TUI right-click policy & Herdr priority preset).
+/// Source selection dialog for SecureCRT session import (Sessions directory, XML export, or auto-detect).
+pub fn show_securecrt_source_dialog(
+    hinst: HINSTANCE,
+    owner: HWND,
+    default_detected: Option<&std::path::Path>,
+) -> Option<std::path::PathBuf> {
+    const ID_OK: u16 = 601;
+    const ID_CANCEL: u16 = 602;
+    const ID_BROWSE_DIR: u16 = 603;
+    const ID_BROWSE_XML: u16 = 604;
+    const ID_AUTO: u16 = 605;
+
+    let edit_cell = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+    let edit_build = edit_cell.clone();
+    let edit_cmd = edit_cell.clone();
+    let out_slot = std::rc::Rc::new(std::cell::RefCell::new(None::<std::path::PathBuf>));
+    let out_cmd = out_slot.clone();
+    let initial = default_detected
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
+    let auto_path = default_detected.map(|p| p.to_path_buf());
+
+    let cmd = run_modal_window(
+        hinst,
+        owner,
+        owner,
+        "导入 SecureCRT 会话（目录或 XML）",
+        500,
+        215,
+        |dlg, font, dpi| {
+            let s = |v| scale_px(v, dpi);
+            mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "STATIC",
+                "支持导入 SecureCRT 的 Sessions 目录（*.ini）或导出的 XML 备份文件。\r\n将保留 SSH/Telnet/RLogin/RDP/Serial、多级分组、编码、终端类型与备注；不导入加密密码。",
+                0,
+                s(14),
+                s(12),
+                s(456),
+                s(38),
+                0,
+            );
+            let h_ed = mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "EDIT",
+                &initial,
+                WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP,
+                s(14),
+                s(58),
+                s(456),
+                s(24),
+                606,
+            );
+            edit_build.set(h_ed);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "选择会话目录...", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(14), s(92), s(112), s(26), ID_BROWSE_DIR);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "选择 XML 文件...", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(134), s(92), s(114), s(26), ID_BROWSE_XML);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "自动探测默认路径", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(256), s(92), s(124), s(26), ID_AUTO);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "下一步（预览）", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(276), s(138), s(106), s(28), ID_OK);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "取消", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(390), s(138), s(80), s(28), ID_CANCEL);
+            unsafe { SetFocus(h_ed) };
+        },
+        move |dlg, cmd| match cmd {
+            ID_BROWSE_DIR => {
+                if let Some(p) = rfd::FileDialog::new().pick_folder() {
+                    set_window_text(edit_cmd.get(), &p.display().to_string());
+                }
+                None
+            }
+            ID_BROWSE_XML => {
+                if let Some(p) = rfd::FileDialog::new()
+                    .add_filter("SecureCRT XML", &["xml"])
+                    .pick_file()
+                {
+                    set_window_text(edit_cmd.get(), &p.display().to_string());
+                }
+                None
+            }
+            ID_AUTO => {
+                if let Some(ref p) = auto_path {
+                    set_window_text(edit_cmd.get(), &p.display().to_string());
+                } else {
+                    let msg = to_wide("未自动探测到 SecureCRT 默认 Sessions 目录，请手动选择目录或 XML 文件。");
+                    let ttl = to_wide("自动探测 SecureCRT");
+                    unsafe {
+                        windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(
+                            dlg,
+                            msg.as_ptr(),
+                            ttl.as_ptr(),
+                            windows_sys::Win32::UI::WindowsAndMessaging::MB_OK
+                                | windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION,
+                        );
+                    }
+                }
+                None
+            }
+            ID_OK => {
+                let raw = get_window_text(edit_cmd.get()).trim().to_string();
+                if raw.is_empty() {
+                    return None;
+                }
+                *out_cmd.borrow_mut() = Some(std::path::PathBuf::from(raw));
+                Some(ID_OK)
+            }
+            ID_CANCEL => Some(ID_CANCEL),
+            _ => None,
+        },
+    );
+
+    if cmd == ID_OK {
+        out_slot.borrow_mut().take()
+    } else {
+        None
+    }
+}
+
+/// Source selection dialog for XShell Sessions directory import (with auto-detect).
+pub fn show_xshell_source_dialog(
+    hinst: HINSTANCE,
+    owner: HWND,
+    default_detected: Option<&std::path::Path>,
+) -> Option<std::path::PathBuf> {
+    const ID_OK: u16 = 611;
+    const ID_CANCEL: u16 = 612;
+    const ID_BROWSE_DIR: u16 = 613;
+    const ID_AUTO: u16 = 614;
+
+    let edit_cell = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+    let edit_build = edit_cell.clone();
+    let edit_cmd = edit_cell.clone();
+    let out_slot = std::rc::Rc::new(std::cell::RefCell::new(None::<std::path::PathBuf>));
+    let out_cmd = out_slot.clone();
+    let initial = default_detected
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
+    let auto_path = default_detected.map(|p| p.to_path_buf());
+
+    let cmd = run_modal_window(
+        hinst,
+        owner,
+        owner,
+        "导入 XShell 会话目录",
+        500,
+        215,
+        |dlg, font, dpi| {
+            let s = |v| scale_px(v, dpi);
+            mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "STATIC",
+                "支持递归导入 XShell 的 Sessions 目录（*.xsh），保留 SSH/SFTP/Telnet/RLogin 及嵌套分组；不导入加密密码。",
+                0,
+                s(14),
+                s(12),
+                s(456),
+                s(38),
+                0,
+            );
+            let h_ed = mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "EDIT",
+                &initial,
+                WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP,
+                s(14),
+                s(58),
+                s(456),
+                s(24),
+                615,
+            );
+            edit_build.set(h_ed);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "选择 Sessions 目录...", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(14), s(92), s(134), s(26), ID_BROWSE_DIR);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "自动探测默认路径", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(156), s(92), s(124), s(26), ID_AUTO);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "下一步（预览）", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(276), s(138), s(106), s(28), ID_OK);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "取消", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(390), s(138), s(80), s(28), ID_CANCEL);
+            unsafe { SetFocus(h_ed) };
+        },
+        move |dlg, cmd| match cmd {
+            ID_BROWSE_DIR => {
+                if let Some(p) = rfd::FileDialog::new().pick_folder() {
+                    set_window_text(edit_cmd.get(), &p.display().to_string());
+                }
+                None
+            }
+            ID_AUTO => {
+                if let Some(ref p) = auto_path {
+                    set_window_text(edit_cmd.get(), &p.display().to_string());
+                } else {
+                    let msg = to_wide("未自动探测到 XShell 默认 Sessions 目录，请手动选择目录。");
+                    let ttl = to_wide("自动探测 XShell");
+                    unsafe {
+                        windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(
+                            dlg,
+                            msg.as_ptr(),
+                            ttl.as_ptr(),
+                            windows_sys::Win32::UI::WindowsAndMessaging::MB_OK
+                                | windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION,
+                        );
+                    }
+                }
+                None
+            }
+            ID_OK => {
+                let raw = get_window_text(edit_cmd.get()).trim().to_string();
+                if raw.is_empty() {
+                    return None;
+                }
+                *out_cmd.borrow_mut() = Some(std::path::PathBuf::from(raw));
+                Some(ID_OK)
+            }
+            ID_CANCEL => Some(ID_CANCEL),
+            _ => None,
+        },
+    );
+
+    if cmd == ID_OK {
+        out_slot.borrow_mut().take()
+    } else {
+        None
+    }
+}
 pub fn show_settings_dialog(
     hinst: HINSTANCE,
     owner: HWND,
