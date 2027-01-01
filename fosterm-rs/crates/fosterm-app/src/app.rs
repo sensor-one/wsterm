@@ -11,16 +11,19 @@
 #![allow(unsafe_code)]
 
 use crate::dialogs::{
+    show_auth_prompt_dialog, show_host_key_dialog, show_import_preview_dialog,
     show_quick_cmd_dialog, show_session_editor_dialog, show_settings_dialog,
-    show_sftp_conflict_dialog,
+    show_sftp_conflict_dialog, show_storage_error_dialog, show_text_input_dialog,
+    StorageFailureAction,
 };
 use crate::pane::{
     ConnectionEpoch, PaneId, PaneSelection, PendingPasteTimer, SftpAsyncMsg, TabSftpState,
     TerminalPane,
 };
+use crate::shells::{build_local_shell_session, discover_available_shells, DiscoveredShell};
 use crate::tab_strip::{
     create_tab_strip, tab_strip_state_mut, TabItemInfo, TabStatus, TabStripState, WM_TAB_ACTIVATE,
-    WM_TAB_CLOSE, WM_TAB_NEW, WM_TAB_REORDER,
+    WM_TAB_CLOSE, WM_TAB_CONTEXT_MENU, WM_TAB_NEW, WM_TAB_REORDER,
 };
 use crate::term_canvas::{
     canvas_state_mut, create_canvas_window, invalidate_canvas, CanvasEvent, CanvasState,
@@ -35,22 +38,23 @@ use fosterm_core::sftp_policy::{
     ExistingEntry, TransferCandidate, TransferDirection,
 };
 use fosterm_core::{
-    normalize_term_type, parse_quick_command_steps, parse_quick_connect, AppSettings, AppTheme,
-    EscapeMode, Protocol, QuickCommand, SessionConfig,
+    normalize_term_type, parse_quick_command_steps, parse_quick_connect_checked, AppSettings,
+    AppTheme, EscapeMode, LocalShellKind, Protocol, QuickCommand, SessionConfig,
 };
+use fosterm_import::legacy::{preview_legacy_server_db, resolve_import_duplicates};
 use fosterm_import::{
     import_securecrt_sessions_dir, parse_securecrt_buttonbar_ini, parse_windterm_sessions_json,
 };
 use fosterm_net::local_pty::spawn_local_shell;
 use fosterm_net::serial::spawn_serial;
 use fosterm_net::ssh::{spawn_ssh, SshConnectParams};
-use fosterm_net::TransportEvent;
+use fosterm_net::{HostKeyDecision, TransportEvent};
 use fosterm_storage::Storage;
 use fosterm_term::{
     encode_paste_bytes, KeyDecision, MouseDecision, PaneInputState, TerminalEngine,
 };
 use fosterm_vault::unprotect_secret;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -76,22 +80,25 @@ use windows_sys::Win32::UI::Controls::{
     TVM_DELETEITEM, TVM_EXPAND, TVM_GETNEXTITEM, TVM_HITTEST, TVM_INSERTITEMW, TVM_SELECTITEM,
     TVS_HASBUTTONS, TVS_HASLINES, TVS_LINESATROOT, TVS_SHOWSELALWAYS,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, SetFocus};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    EnableWindow, ReleaseCapture, SetCapture, SetFocus,
+};
 use windows_sys::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CheckMenuItem, CreateMenu, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
-    DestroyMenu, DestroyWindow, GetClientRect, GetCursorPos, GetParent, GetWindowLongPtrW,
-    KillTimer, LoadCursorW, MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassW,
-    SendMessageW, SetCursor, SetMenu, SetTimer, SetWindowLongPtrW, ShowWindow, TrackPopupMenu,
-    BS_PUSHBUTTON, CBN_SELCHANGE, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT,
-    CB_SETCURSEL, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, EN_CHANGE, ES_AUTOHSCROLL, ES_PASSWORD,
-    GWLP_USERDATA, IDC_ARROW, IDC_SIZEWE, IDYES, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK,
-    MB_YESNO, MF_BYCOMMAND, MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, SW_HIDE,
-    SW_SHOW, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TPM_TOPALIGN, WM_APP, WM_CLOSE,
-    WM_COMMAND, WM_CREATE, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NOTIFY, WM_PAINT, WM_SETCURSOR, WM_SETFONT,
-    WM_SIZE, WM_TIMER, WNDCLASSW, WS_BORDER, WS_CHILD, WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
-    WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    DeleteMenu, DestroyMenu, DestroyWindow, EnableMenuItem, GetClientRect, GetCursorPos,
+    GetMenuItemCount, GetParent, GetWindowLongPtrW, KillTimer, LoadCursorW, MessageBoxW,
+    MoveWindow, PostMessageW, PostQuitMessage, RegisterClassW, SendMessageW, SetCursor, SetMenu,
+    SetTimer, SetWindowLongPtrW, ShowWindow, TrackPopupMenu, BS_PUSHBUTTON, CBN_SELCHANGE,
+    CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CS_HREDRAW,
+    CS_VREDRAW, CW_USEDEFAULT, EN_CHANGE, ES_AUTOHSCROLL, ES_PASSWORD, GWLP_USERDATA, IDC_ARROW,
+    IDC_SIZEWE, IDYES, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_YESNO, MF_BYCOMMAND,
+    MF_BYPOSITION, MF_CHECKED, MF_ENABLED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING,
+    MF_UNCHECKED, SW_HIDE, SW_SHOW, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TPM_TOPALIGN,
+    WM_APP, WM_CLOSE, WM_COMMAND, WM_CREATE, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED,
+    WM_DROPFILES, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NOTIFY, WM_PAINT, WM_SETCURSOR,
+    WM_SETFONT, WM_SIZE, WM_TIMER, WNDCLASSW, WS_BORDER, WS_CHILD, WS_CLIPCHILDREN,
+    WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
 pub const MAIN_CLASS: &str = "FOSTermMainWnd";
@@ -99,6 +106,8 @@ const PANEL_HOST_CLASS: &str = "FOSTermPanelHost";
 
 /// Coalesced wake message posted from background Tokio / PTY threads.
 const WM_APP_NET_WAKE: u32 = WM_APP + 10;
+/// Global tab shortcut message posted from `main.rs` message loop.
+pub const WM_APP_SHORTCUT: u32 = WM_APP + 11;
 
 /// Win32 Timer IDs
 const TIMER_ID_SYNC_FLUSH: usize = 9001;
@@ -108,10 +117,15 @@ const TIMER_ID_RIGHT_CLICK_PASTE: usize = 9002;
 const IDM_NEW_SSH: u16 = 1001;
 const IDM_NEW_SERIAL: u16 = 1002;
 const IDM_NEW_LOCAL: u16 = 1003;
+const IDM_IMPORT_LEGACY_DB: u16 = 1008;
 const IDM_IMPORT_CRT_SESSIONS: u16 = 1004;
 const IDM_IMPORT_CRT_BUTTONS: u16 = 1005;
 const IDM_IMPORT_WINDTERM: u16 = 1006;
+const IDM_OPEN_DATA_DIR: u16 = 1009;
 const IDM_EXIT: u16 = 1007;
+
+const IDM_SHELL_BASE: u16 = 1030;
+const IDM_RECENT_BASE: u16 = 1060;
 
 const IDM_TOGGLE_LEFT: u16 = 1101;
 const IDM_TOGGLE_RIGHT: u16 = 1102;
@@ -126,13 +140,24 @@ const IDM_ABOUT: u16 = 1301;
 // Context menu IDs
 const IDM_CTX_SESS_CONNECT: u16 = 1501;
 const IDM_CTX_SESS_EDIT: u16 = 1502;
+const IDM_CTX_SESS_RENAME: u16 = 1504;
+const IDM_CTX_SESS_DUPLICATE: u16 = 1505;
 const IDM_CTX_SESS_DELETE: u16 = 1503;
 
 const IDM_CTX_SFTP_DOWNLOAD: u16 = 1601;
+const IDM_CTX_SFTP_RENAME: u16 = 1603;
 const IDM_CTX_SFTP_DELETE: u16 = 1602;
 
 const IDM_CTX_TERM_COPY: u16 = 1701;
 const IDM_CTX_TERM_PASTE: u16 = 1702;
+
+const IDM_TAB_DUPLICATE: u16 = 1801;
+const IDM_TAB_RECONNECT: u16 = 1802;
+const IDM_TAB_RECONNECT_ALL: u16 = 1803;
+const IDM_TAB_DISCONNECT: u16 = 1804;
+const IDM_TAB_SAVE_AS: u16 = 1805;
+const IDM_TAB_CLOSE_OTHERS: u16 = 1806;
+const IDM_TAB_CLOSE_THIS: u16 = 1807;
 
 // Child control IDs
 const IDC_QC_TARGET: u16 = 2001;
@@ -187,6 +212,9 @@ struct MainApp {
     hinst: HINSTANCE,
     hwnd: HWND,
     hmenu: windows_sys::Win32::UI::WindowsAndMessaging::HMENU,
+    recent_menu: windows_sys::Win32::UI::WindowsAndMessaging::HMENU,
+    discovered_shells: Vec<DiscoveredShell>,
+    recent_session_ids: Vec<String>,
     rt: tokio::runtime::Runtime,
     storage: Storage,
     settings: AppSettings,
@@ -275,19 +303,61 @@ struct MainApp {
 }
 
 impl MainApp {
-    fn new(hinst: HINSTANCE, hwnd: HWND) -> Self {
+    fn open_storage_interactive(hinst: HINSTANCE, hwnd: HWND) -> Option<Storage> {
+        loop {
+            match Storage::open_default() {
+                Ok(s) => return Some(s),
+                Err(err) => {
+                    let db_path = Storage::default_db_path().display().to_string();
+                    match show_storage_error_dialog(hinst, hwnd, &db_path, &err.to_string()) {
+                        StorageFailureAction::Retry => continue,
+                        StorageFailureAction::OpenDataDir => {
+                            let dir = Storage::default_data_dir();
+                            let _ = std::fs::create_dir_all(&dir);
+                            let _ = std::process::Command::new("explorer.exe").arg(&dir).spawn();
+                            continue;
+                        }
+                        StorageFailureAction::TemporaryMemoryMode => {
+                            return Storage::open_in_memory().ok();
+                        }
+                        StorageFailureAction::Exit => return None,
+                    }
+                }
+            }
+        }
+    }
+
+    fn new(hinst: HINSTANCE, hwnd: HWND) -> Option<Self> {
         let rt = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .thread_name("fosterm-net")
             .build()
             .expect("failed to build Tokio runtime");
 
-        let storage = Storage::open_default()
-            .or_else(|_| Storage::open_in_memory())
-            .expect("failed to initialize FOSTerm SQLite storage");
-        let settings = storage.load_settings().unwrap_or_default();
-        let sessions = storage.list_sessions().unwrap_or_default();
+        let storage = Self::open_storage_interactive(hinst, hwnd)?;
+        let mut init_toast = if storage.is_temporary() {
+            "【临时模式】资料库未能打开，本次修改不会保存到磁盘".to_string()
+        } else {
+            "FOSTerm 就绪 (纯 Rust + Win32 原生引擎)".to_string()
+        };
+
+        let settings = match storage.load_settings() {
+            Ok(s) => s,
+            Err(e) => {
+                init_toast = format!("读取设置失败，已使用默认值: {e}");
+                AppSettings::default()
+            }
+        };
+        let sessions = match storage.list_sessions() {
+            Ok(list) => list,
+            Err(e) => {
+                init_toast = format!("读取会话列表失败: {e}");
+                Vec::new()
+            }
+        };
         let quick_commands = storage.list_quick_commands().unwrap_or_default();
+        let discovered_shells = discover_available_shells();
+        let recent_session_ids = storage.list_recent_session_ids(8).unwrap_or_default();
         let dark_mode = !matches!(settings.theme, AppTheme::Light);
 
         let dpi = window_dpi(hwnd);
@@ -297,10 +367,13 @@ impl MainApp {
         let bg_brush = unsafe { CreateSolidBrush(bg_col) };
         let panel_brush = unsafe { CreateSolidBrush(panel_col) };
 
-        Self {
+        Some(Self {
             hinst,
             hwnd,
             hmenu: ptr::null_mut(),
+            recent_menu: ptr::null_mut(),
+            discovered_shells,
+            recent_session_ids,
             rt,
             storage,
             show_left: settings.show_session_sidebar,
@@ -369,8 +442,8 @@ impl MainApp {
             qcmd_groups: vec!["Default".to_string()],
             active_qcmd_group: "Default".to_string(),
             status_bar: ptr::null_mut(),
-            toast_msg: "FOSTerm 就绪 (纯 Rust + Win32 原生引擎)".to_string(),
-        }
+            toast_msg: init_toast,
+        })
     }
 
     fn palette_colors(dark: bool) -> (u32, u32) {
@@ -401,12 +474,27 @@ impl MainApp {
             let file_menu = CreatePopupMenu();
             append_menu_item(file_menu, IDM_NEW_SSH, "新建 SSH 会话(&S)...");
             append_menu_item(file_menu, IDM_NEW_SERIAL, "新建串口会话(&R)...");
-            append_menu_item(file_menu, IDM_NEW_LOCAL, "新建本地终端(&L)");
+            append_menu_item(file_menu, IDM_NEW_LOCAL, "新建默认本地终端(&L)\tCtrl+Shift+T");
+
+            // Discovered local shells & WSL distributions submenu (Task 1.3)
+            let shell_menu = CreatePopupMenu();
+            for (i, sh) in self.discovered_shells.iter().take(20).enumerate() {
+                append_menu_item(shell_menu, IDM_SHELL_BASE + i as u16, &sh.label);
+            }
+            append_submenu(file_menu, shell_menu, "打开本地终端 / WSL");
+
+            // Recent connections submenu (Task 1.2)
+            let recent_menu = CreatePopupMenu();
+            self.recent_menu = recent_menu;
+            append_submenu(file_menu, recent_menu, "最近连接");
+
             AppendMenuW(file_menu, MF_SEPARATOR, 0, ptr::null());
+            append_menu_item(file_menu, IDM_IMPORT_LEGACY_DB, "从旧版 FOSTerm (server.db) 迁移导入...");
             append_menu_item(file_menu, IDM_IMPORT_CRT_SESSIONS, "导入 SecureCRT 会话目录...");
             append_menu_item(file_menu, IDM_IMPORT_CRT_BUTTONS, "导入 SecureCRT 快捷按钮 (.ini)...");
             append_menu_item(file_menu, IDM_IMPORT_WINDTERM, "导入 WindTerm 会话 (.sessions)...");
             AppendMenuW(file_menu, MF_SEPARATOR, 0, ptr::null());
+            append_menu_item(file_menu, IDM_OPEN_DATA_DIR, "打开数据目录...");
             append_menu_item(file_menu, IDM_EXIT, "退出(&X)");
             append_submenu(menu, file_menu, "文件(&F)");
 
@@ -422,6 +510,10 @@ impl MainApp {
             append_menu_item(tools_menu, IDM_CONNECT_SFTP, "连接当前会话 SFTP");
             append_menu_item(tools_menu, IDM_LOCATE_SFTP_CWD, "定位 SFTP 到 SSH 当前目录");
             AppendMenuW(tools_menu, MF_SEPARATOR, 0, ptr::null());
+            append_menu_item(tools_menu, IDM_TAB_RECONNECT, "重新连接当前标签");
+            append_menu_item(tools_menu, IDM_TAB_RECONNECT_ALL, "重新连接全部标签");
+            append_menu_item(tools_menu, IDM_TAB_DISCONNECT, "断开当前标签");
+            AppendMenuW(tools_menu, MF_SEPARATOR, 0, ptr::null());
             append_menu_item(tools_menu, IDM_SETTINGS, "系统选项(&O)...");
             append_submenu(menu, tools_menu, "工具(&T)");
 
@@ -431,7 +523,75 @@ impl MainApp {
 
             SetMenu(self.hwnd, menu);
             self.hmenu = menu;
+            self.refresh_recent_menu();
             self.sync_menu_checks();
+        }
+    }
+
+    fn refresh_recent_menu(&mut self) {
+        if self.recent_menu.is_null() {
+            return;
+        }
+        self.recent_session_ids = self.storage.list_recent_session_ids(8).unwrap_or_default();
+        unsafe {
+            while GetMenuItemCount(self.recent_menu) > 0 {
+                DeleteMenu(self.recent_menu, 0, MF_BYPOSITION);
+            }
+            let mut added = 0usize;
+            for sid in &self.recent_session_ids {
+                if let Some(s) = self.sessions.iter().find(|x| &x.id == sid) {
+                    let lbl = format!("[{}] {} ({})", s.protocol.label(), s.name, s.group);
+                    append_menu_item(self.recent_menu, IDM_RECENT_BASE + added as u16, &lbl);
+                    added += 1;
+                }
+            }
+            if added == 0 {
+                append_menu_item(self.recent_menu, IDM_RECENT_BASE, "(暂无最近连接)");
+                EnableMenuItem(self.recent_menu, IDM_RECENT_BASE as u32, MF_BYCOMMAND | MF_GRAYED);
+            }
+        }
+    }
+
+    /// Unified action enablement across menu & toolbar controls based on active pane state (Task 0.4).
+    fn sync_action_states(&self) {
+        let pane = self.active_pane_ref();
+        let has_tab = pane.is_some();
+        let is_connected = pane.map(|p| p.status == TabStatus::Connected).unwrap_or(false);
+        let is_ssh_connected = pane
+            .map(|p| p.protocol == Protocol::Ssh && p.status == TabStatus::Connected)
+            .unwrap_or(false);
+        let has_sftp = pane.map(|p| p.sftp.client.is_some()).unwrap_or(false);
+
+        unsafe {
+            let set_menu = |id: u16, enabled: bool| {
+                if !self.hmenu.is_null() {
+                    EnableMenuItem(
+                        self.hmenu,
+                        id as u32,
+                        MF_BYCOMMAND | if enabled { MF_ENABLED } else { MF_GRAYED },
+                    );
+                }
+            };
+            set_menu(IDM_CONNECT_SFTP, is_ssh_connected && !has_sftp);
+            set_menu(IDM_LOCATE_SFTP_CWD, has_sftp);
+            set_menu(IDM_TAB_DISCONNECT, is_connected);
+            set_menu(IDM_TAB_RECONNECT, has_tab);
+            set_menu(IDM_TAB_RECONNECT_ALL, has_tab);
+
+            let set_btn = |h: HWND, enabled: bool| {
+                if !h.is_null() {
+                    EnableWindow(h, if enabled { 1 } else { 0 });
+                }
+            };
+            set_btn(self.sftp_btn_connect, is_ssh_connected && !has_sftp);
+            set_btn(self.sftp_btn_home, has_sftp);
+            set_btn(self.sftp_btn_up, has_sftp);
+            set_btn(self.sftp_btn_refresh, has_sftp);
+            set_btn(self.sftp_btn_locate, has_sftp);
+            set_btn(self.sftp_btn_upload, has_sftp);
+            set_btn(self.sftp_btn_download, has_sftp);
+            set_btn(self.sftp_btn_mkdir, has_sftp);
+            set_btn(self.sftp_btn_go, has_sftp);
         }
     }
 
@@ -1153,6 +1313,7 @@ impl MainApp {
             SendMessageW(self.sess_tree, TVM_DELETEITEM, 0, TVI_ROOT);
         }
 
+        // True multi-level hierarchical group tree (`Prod/Core/Router` -> nested folder nodes, Task 1.2).
         let mut grouped: BTreeMap<String, Vec<&SessionConfig>> = BTreeMap::new();
         for s in &self.sessions {
             if !filter.is_empty()
@@ -1165,14 +1326,32 @@ impl MainApp {
             let grp = if s.group.trim().is_empty() {
                 "Default".to_string()
             } else {
-                s.group.trim().to_string()
+                s.group.trim().trim_matches('/').to_string()
             };
             grouped.entry(grp).or_default().push(s);
         }
 
-        for (grp, list) in grouped {
-            let grp_label = format!("{} ({})", grp, list.len());
-            let h_grp = tv_insert_item(self.sess_tree, TVI_ROOT, &grp_label);
+        let mut folder_handles: HashMap<String, isize> = HashMap::new();
+        let mut all_folders: Vec<isize> = Vec::new();
+
+        for (grp_path, list) in grouped {
+            let mut parent = TVI_ROOT;
+            let mut acc_path = String::new();
+            for part in grp_path.split('/').filter(|p| !p.trim().is_empty()) {
+                let seg = part.trim();
+                if !acc_path.is_empty() {
+                    acc_path.push('/');
+                }
+                acc_path.push_str(seg);
+                if let Some(&existing_h) = folder_handles.get(&acc_path) {
+                    parent = existing_h;
+                } else {
+                    let h_folder = tv_insert_item(self.sess_tree, parent, seg);
+                    folder_handles.insert(acc_path.clone(), h_folder);
+                    all_folders.push(h_folder);
+                    parent = h_folder;
+                }
+            }
             for s in list {
                 let tag = match s.protocol {
                     Protocol::Ssh => "[SSH]",
@@ -1180,11 +1359,14 @@ impl MainApp {
                     Protocol::LocalShell => "[LOC]",
                 };
                 let label = format!("{tag} {}", s.name);
-                let h_item = tv_insert_item(self.sess_tree, h_grp, &label);
+                let h_item = tv_insert_item(self.sess_tree, parent, &label);
                 self.tree_item_to_session.insert(h_item, s.id.clone());
             }
+        }
+
+        for h_folder in all_folders {
             unsafe {
-                SendMessageW(self.sess_tree, TVM_EXPAND, TVE_EXPAND as usize, h_grp);
+                SendMessageW(self.sess_tree, TVM_EXPAND, TVE_EXPAND as usize, h_folder);
             }
         }
     }
@@ -1284,29 +1466,34 @@ impl MainApp {
         self.panes.get_mut(self.active_tab)
     }
 
-    fn open_session(&mut self, session: &SessionConfig, override_password: Option<String>) {
-        let (cols, rows, cell_w, cell_h) = canvas_state_mut(self.canvas)
-            .map(|cs| {
-                let (c, r) = cs.measure_grid(self.canvas);
-                (c as usize, r as usize, cs.cell_w.max(1) as u16, cs.cell_h.max(1) as u16)
-            })
-            .unwrap_or((100, 30, 8, 16));
-
-        let mut engine = TerminalEngine::new(cols, rows, self.settings.scrollback_lines);
-        engine.set_cell_metrics(cell_w, cell_h);
-
+    fn spawn_transport_for_session(
+        &self,
+        session: &SessionConfig,
+        override_password: Option<String>,
+        cols: u16,
+        rows: u16,
+    ) -> (
+        Option<fosterm_net::TransportHandle>,
+        Option<mpsc::Receiver<TransportEvent>>,
+        TabStatus,
+        String,
+    ) {
         let wake = self.wake_callback();
         let term_type = normalize_term_type(&session.term_type);
-
-        let (transport, event_rx, status, status_text) = match session.protocol {
+        match session.protocol {
             Protocol::LocalShell => match spawn_local_shell(
                 session.local_shell.clone(),
-                term_type.clone(),
-                cols as u16,
-                rows as u16,
+                term_type,
+                cols,
+                rows,
                 wake,
             ) {
-                Ok((h, rx)) => (Some(h), Some(rx), TabStatus::Connected, "本地终端已就绪".to_string()),
+                Ok((h, rx)) => (
+                    Some(h),
+                    Some(rx),
+                    TabStatus::Connected,
+                    format!("本地终端已就绪 ({})", session.local_shell.program),
+                ),
                 Err(e) => (None, None, TabStatus::Disconnected, format!("本地终端启动失败: {e}")),
             },
             Protocol::Serial => match spawn_serial(session.serial.clone(), wake) {
@@ -1319,6 +1506,14 @@ impl MainApp {
                 Err(e) => (None, None, TabStatus::Disconnected, format!("串口打开失败: {e}")),
             },
             Protocol::Ssh => {
+                let port = if session.port == 0 { 22 } else { session.port };
+                let expected_host_fingerprint = self
+                    .storage
+                    .get_known_host(&session.host, port)
+                    .ok()
+                    .flatten()
+                    .map(|r| r.fingerprint);
+
                 let password = override_password.or_else(|| {
                     session
                         .encrypted_password
@@ -1334,7 +1529,7 @@ impl MainApp {
 
                 let params = SshConnectParams {
                     host: session.host.clone(),
-                    port: if session.port == 0 { 22 } else { session.port },
+                    port,
                     username: if session.username.is_empty() {
                         "root".to_string()
                     } else {
@@ -1344,10 +1539,11 @@ impl MainApp {
                     password,
                     private_key_path: session.private_key_path.clone(),
                     passphrase,
-                    term_type: term_type.clone(),
+                    expected_host_fingerprint,
+                    term_type,
                     keepalive_secs: self.settings.ssh_keepalive_secs,
-                    cols: cols as u16,
-                    rows: rows as u16,
+                    cols,
+                    rows,
                     auto_open_sftp: self.settings.auto_connect_sftp,
                 };
                 let (h, rx) = spawn_ssh(self.rt.handle(), params, wake);
@@ -1355,10 +1551,35 @@ impl MainApp {
                     Some(h),
                     Some(rx),
                     TabStatus::Connecting,
-                    format!("正在连接 {}@{}:{}...", session.username, session.host, session.port),
+                    format!("正在连接 {}@{}:{port}...", session.username, session.host),
                 )
             }
-        };
+        }
+    }
+
+    fn open_session(&mut self, session: &SessionConfig, override_password: Option<String>) {
+        self.open_session_at(session, override_password, self.panes.len());
+    }
+
+    fn open_session_at(
+        &mut self,
+        session: &SessionConfig,
+        override_password: Option<String>,
+        insert_idx: usize,
+    ) {
+        let (cols, rows, cell_w, cell_h) = canvas_state_mut(self.canvas)
+            .map(|cs| {
+                let (c, r) = cs.measure_grid(self.canvas);
+                (c as usize, r as usize, cs.cell_w.max(1) as u16, cs.cell_h.max(1) as u16)
+            })
+            .unwrap_or((100, 30, 8, 16));
+
+        let mut engine = TerminalEngine::new(cols, rows, self.settings.scrollback_lines);
+        engine.set_cell_metrics(cell_w, cell_h);
+
+        let term_type = normalize_term_type(&session.term_type);
+        let (transport, event_rx, status, status_text) =
+            self.spawn_transport_for_session(session, override_password, cols as u16, rows as u16);
 
         let pane_id = PaneId(self.next_pane_id);
         self.next_pane_id += 1;
@@ -1366,6 +1587,8 @@ impl MainApp {
         self.next_epoch += 1;
 
         let saved_session_id = if self.sessions.iter().any(|s| s.id == session.id) {
+            let _ = self.storage.mark_session_connected(&session.id);
+            self.refresh_recent_menu();
             Some(session.id.clone())
         } else {
             None
@@ -1375,6 +1598,7 @@ impl MainApp {
             epoch,
             alive_token: Arc::new(AtomicBool::new(true)),
             session_id: saved_session_id,
+            launch_config: session.clone(),
             title: session.name.clone(),
             protocol: session.protocol,
             term_type,
@@ -1390,9 +1614,165 @@ impl MainApp {
             quick_cmd_group: session.quick_cmd_group.clone(),
             last_pty_size: (cols as u16, rows as u16),
         };
-        self.panes.push(pane);
-        let new_idx = self.panes.len() - 1;
-        self.activate_tab(new_idx);
+        let pos = insert_idx.min(self.panes.len());
+        self.panes.insert(pos, pane);
+        self.activate_tab(pos);
+    }
+
+    /// Reconnect a tab IN PLACE without creating a new tab (increments `ConnectionEpoch`, Task 1.4).
+    fn reconnect_tab(&mut self, idx: usize) {
+        if idx >= self.panes.len() {
+            return;
+        }
+        let cfg = self.panes[idx].launch_config.clone();
+        let (cols, rows) = (
+            self.panes[idx].engine.cols() as u16,
+            self.panes[idx].engine.rows() as u16,
+        );
+        self.panes[idx].shutdown();
+
+        let (transport, event_rx, status, status_text) =
+            self.spawn_transport_for_session(&cfg, None, cols, rows);
+
+        let new_epoch = ConnectionEpoch(self.next_epoch);
+        self.next_epoch += 1;
+
+        let pane = &mut self.panes[idx];
+        pane.epoch = new_epoch;
+        pane.alive_token = Arc::new(AtomicBool::new(true));
+        pane.transport = transport;
+        pane.event_rx = event_rx;
+        pane.status = status;
+        pane.status_text = status_text;
+        pane.sftp = TabSftpState::new();
+        let _ = pane
+            .engine
+            .feed(b"\r\n\x1b[36m[FOSTerm: \xe6\xad\xa3\xe5\x9c\xa8\xe9\x87\x8d\xe6\x96\xb0\xe8\xbf\x9e\xe6\x8e\xa5...]\x1b[0m\r\n");
+
+        self.sync_tab_strip();
+        self.sync_action_states();
+        if idx == self.active_tab {
+            self.refresh_sftp_list_ui();
+            self.sync_canvas_snapshot();
+            self.update_status_bar();
+        }
+    }
+
+    fn disconnect_tab(&mut self, idx: usize) {
+        if idx >= self.panes.len() {
+            return;
+        }
+        self.panes[idx].shutdown();
+        self.panes[idx].status = TabStatus::Disconnected;
+        self.panes[idx].status_text = "已手动断开".to_string();
+        let _ = self.panes[idx]
+            .engine
+            .feed(b"\r\n\x1b[33m[\xe5\xb7\xb2\xe6\x89\x8b\xe5\x8a\xa8\xe6\x96\xad\xe5\xbc\x80\xe8\xbf\x9e\xe6\x8e\xa5]\x1b[0m\r\n");
+        self.sync_tab_strip();
+        self.sync_action_states();
+        if idx == self.active_tab {
+            self.sync_canvas_snapshot();
+            self.update_status_bar();
+        }
+    }
+
+    fn save_tab_as_session(&mut self, idx: usize) {
+        let Some(pane) = self.panes.get(idx) else {
+            return;
+        };
+        let mut draft = pane.launch_config.clone();
+        draft.id = Uuid::new_v4().to_string();
+        if let Some(saved) = show_session_editor_dialog(self.hinst, self.hwnd, &draft, true) {
+            if let Err(e) = self.storage.upsert_session(&saved) {
+                self.toast_msg = format!("另存为会话失败: {e}");
+            } else {
+                self.sessions = self.storage.list_sessions().unwrap_or_default();
+                self.refresh_session_tree();
+                if let Some(p) = self.panes.get_mut(idx) {
+                    p.session_id = Some(saved.id.clone());
+                    p.launch_config = saved.clone();
+                    p.title = saved.name.clone();
+                }
+                self.sync_tab_strip();
+                self.toast_msg = if self.storage.is_temporary() {
+                    format!("已在临时模式添加「{}」（重启后不保留）", saved.name)
+                } else {
+                    format!("已另存为正式会话「{}」", saved.name)
+                };
+            }
+            self.update_status_bar();
+        }
+    }
+
+    fn show_tab_context_menu(&mut self, idx: usize) {
+        if idx >= self.panes.len() {
+            return;
+        }
+        let is_connected = self.panes[idx].status == TabStatus::Connected;
+        let has_others = self.panes.len() > 1;
+        let mut pt = POINT { x: 0, y: 0 };
+        unsafe {
+            GetCursorPos(&mut pt);
+            let pop = CreatePopupMenu();
+            append_menu_item(pop, IDM_TAB_DUPLICATE, "复制标签到相邻位置");
+            append_menu_item(pop, IDM_TAB_RECONNECT, "重新连接");
+            append_menu_item(pop, IDM_TAB_RECONNECT_ALL, "重新连接全部标签");
+            append_menu_item(pop, IDM_TAB_DISCONNECT, "断开连接");
+            if !is_connected {
+                EnableMenuItem(pop, IDM_TAB_DISCONNECT as u32, MF_BYCOMMAND | MF_GRAYED);
+            }
+            AppendMenuW(pop, MF_SEPARATOR, 0, ptr::null());
+            append_menu_item(pop, IDM_TAB_SAVE_AS, "另存为会话...");
+            AppendMenuW(pop, MF_SEPARATOR, 0, ptr::null());
+            append_menu_item(pop, IDM_TAB_CLOSE_OTHERS, "关闭其他标签");
+            if !has_others {
+                EnableMenuItem(pop, IDM_TAB_CLOSE_OTHERS as u32, MF_BYCOMMAND | MF_GRAYED);
+            }
+            append_menu_item(pop, IDM_TAB_CLOSE_THIS, "关闭当前标签");
+
+            let cmd = TrackPopupMenu(
+                pop,
+                TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                pt.x,
+                pt.y,
+                0,
+                self.hwnd,
+                ptr::null(),
+            ) as u16;
+            DestroyMenu(pop);
+
+            match cmd {
+                IDM_TAB_DUPLICATE => {
+                    let cfg = self.panes[idx].launch_config.clone();
+                    self.open_session_at(&cfg, None, idx + 1);
+                }
+                IDM_TAB_RECONNECT => self.reconnect_tab(idx),
+                IDM_TAB_RECONNECT_ALL => {
+                    for i in 0..self.panes.len() {
+                        self.reconnect_tab(i);
+                    }
+                }
+                IDM_TAB_DISCONNECT => self.disconnect_tab(idx),
+                IDM_TAB_SAVE_AS => self.save_tab_as_session(idx),
+                IDM_TAB_CLOSE_OTHERS => {
+                    let keep_id = self.panes[idx].pane_id;
+                    let mut i = 0;
+                    while i < self.panes.len() {
+                        if self.panes[i].pane_id != keep_id {
+                            if !self.close_tab(i) {
+                                i += 1;
+                            }
+                        } else {
+                            i += 1;
+                        }
+                    }
+                }
+                IDM_TAB_CLOSE_THIS => {
+                    let _ = self.close_tab(idx);
+                }
+                _ => {}
+            }
+        }
     }
 
     fn activate_tab(&mut self, idx: usize) {
@@ -1433,6 +1813,7 @@ impl MainApp {
         }
 
         self.sync_tab_strip();
+        self.sync_action_states();
         self.sync_active_tab_quick_group();
         self.refresh_sftp_list_ui();
         self.update_status_bar();
@@ -1440,9 +1821,23 @@ impl MainApp {
         unsafe { SetFocus(self.canvas) };
     }
 
-    fn close_tab(&mut self, idx: usize) {
+    /// Close a tab with busy SFTP transfer protection (Task 1.4). Returns true if closed.
+    fn close_tab(&mut self, idx: usize) -> bool {
         if idx >= self.panes.len() {
-            return;
+            return false;
+        }
+        if let Some(tr) = self.panes[idx].sftp.active_transfer.as_ref() {
+            let msg = to_wide(&format!(
+                "标签「{}」正在进行 SFTP 文件传输（{}，{}%），确定中止传输并关闭该标签吗？",
+                self.panes[idx].title, tr.file_name, tr.percent
+            ));
+            let ttl = to_wide("文件传输进行中");
+            let ans = unsafe {
+                MessageBoxW(self.hwnd, msg.as_ptr(), ttl.as_ptr(), MB_YESNO | MB_ICONWARNING)
+            };
+            if ans != IDYES {
+                return false;
+            }
         }
         self.cancel_right_click_paste_timer();
         let mut pane = self.panes.remove(idx);
@@ -1455,6 +1850,7 @@ impl MainApp {
         self.active_tab = next;
         self.activate_tab(next);
         self.update_sync_flush_timer();
+        true
     }
 
     fn reorder_tab(&mut self, from: usize, to: usize) {
@@ -1493,12 +1889,17 @@ impl MainApp {
     }
 
     fn update_status_bar(&self) {
+        let temp_prefix = if self.storage.is_temporary() {
+            "  [临时模式-未保存]"
+        } else {
+            ""
+        };
         let text = if let Some(pane) = self.active_pane_ref() {
             let cwd = pane.engine.current_cwd().unwrap_or("");
             let modes = pane.engine.mode_snapshot();
             let mode_badge = if modes.is_tui_active() { " [TUI]" } else { "" };
             format!(
-                "  [{}]{mode_badge} {}  |  $TERM={}  |  {}×{}  |  {}  |  {}",
+                "{temp_prefix}  [{}]{mode_badge} {}  |  $TERM={}  |  {}×{}  |  {}  |  {}",
                 pane.protocol.label(),
                 pane.title,
                 pane.term_type,
@@ -1508,7 +1909,7 @@ impl MainApp {
                 self.toast_msg
             )
         } else {
-            format!("  无活动会话  |  {}", self.toast_msg)
+            format!("{temp_prefix}  无活动会话  |  {}", self.toast_msg)
         };
         let w = to_wide(&text);
         unsafe {
@@ -1618,6 +2019,37 @@ impl MainApp {
                             sftp_changed = true;
                         }
                     }
+                    TransportEvent::HostKeyVerify(ch) => {
+                        let decision = show_host_key_dialog(
+                            self.hinst,
+                            self.hwnd,
+                            &ch.host,
+                            ch.port,
+                            &ch.key_type,
+                            &ch.fingerprint,
+                            ch.previous_fingerprint.as_deref(),
+                        );
+                        if decision == HostKeyDecision::TrustAndSave && !self.storage.is_temporary() {
+                            let _ = self.storage.upsert_known_host(
+                                &ch.host,
+                                ch.port,
+                                &ch.key_type,
+                                &ch.fingerprint,
+                                &ch.public_key_openssh,
+                            );
+                        }
+                        let _ = ch.respond.send(decision);
+                    }
+                    TransportEvent::AuthPrompt(ch) => {
+                        let answers = show_auth_prompt_dialog(
+                            self.hinst,
+                            self.hwnd,
+                            &ch.title,
+                            &ch.instruction,
+                            &ch.questions,
+                        );
+                        let _ = ch.respond.send(answers);
+                    }
                 }
             }
 
@@ -1682,6 +2114,7 @@ impl MainApp {
 
         if tabs_changed {
             self.sync_tab_strip();
+            self.sync_action_states();
         }
         if active_dirty {
             self.sync_canvas_snapshot();
@@ -1689,6 +2122,7 @@ impl MainApp {
         }
         if sftp_changed {
             self.refresh_sftp_list_ui();
+            self.sync_action_states();
             self.relayout();
         }
         if hit_budget {
@@ -2082,22 +2516,129 @@ impl MainApp {
 
     fn handle_quick_connect(&mut self) {
         let raw = get_window_text(self.qc_target);
-        let Some(parsed) = parse_quick_connect(&raw) else {
-            self.toast_msg = "快速连接格式示例: root@10.0.0.1:22 或 COM5 或 local".to_string();
-            self.update_status_bar();
-            return;
-        };
-        let pwd = get_window_text(self.qc_pwd);
-        let mut sess = match parsed.protocol {
-            Protocol::LocalShell => SessionConfig::new_local("Local PowerShell"),
-            Protocol::Serial => SessionConfig::new_serial(&parsed.host, &parsed.host, 115200),
-            Protocol::Ssh => {
-                let label = format!("{}@{}", parsed.username, parsed.host);
-                SessionConfig::new_ssh(label, parsed.host, parsed.port, parsed.username)
+        let parsed = match parse_quick_connect_checked(&raw) {
+            Ok(t) => t,
+            Err(err_msg) => {
+                self.toast_msg = err_msg.clone();
+                self.update_status_bar();
+                let w_msg = to_wide(&err_msg);
+                let w_ttl = to_wide("快速连接参数错误");
+                unsafe { MessageBoxW(self.hwnd, w_msg.as_ptr(), w_ttl.as_ptr(), MB_OK | MB_ICONWARNING) };
+                return;
             }
         };
-        sess.term_type = self.settings.default_term_type.clone();
+        let pwd = get_window_text(self.qc_pwd);
+        let sess = match parsed.protocol {
+            Protocol::LocalShell => {
+                let kind = parsed.local_kind.unwrap_or(LocalShellKind::PowerShell);
+                match build_local_shell_session(&kind, &self.settings.default_term_type) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        self.toast_msg = e.clone();
+                        self.update_status_bar();
+                        let w_msg = to_wide(&e);
+                        let w_ttl = to_wide("无法启动本地终端");
+                        unsafe { MessageBoxW(self.hwnd, w_msg.as_ptr(), w_ttl.as_ptr(), MB_OK | MB_ICONWARNING) };
+                        return;
+                    }
+                }
+            }
+            Protocol::Serial => {
+                let mut s = SessionConfig::new_serial(
+                    &parsed.host,
+                    &parsed.host,
+                    parsed.serial_baud.unwrap_or(115200),
+                );
+                s.term_type = self.settings.default_term_type.clone();
+                s
+            }
+            Protocol::Ssh => {
+                let label = format!("{}@{}", parsed.username, parsed.host);
+                let mut s = SessionConfig::new_ssh(label, parsed.host, parsed.port, parsed.username);
+                s.term_type = self.settings.default_term_type.clone();
+                s
+            }
+        };
         self.open_session(&sess, if pwd.is_empty() { None } else { Some(pwd) });
+    }
+
+    fn sftp_rename_selected(&mut self) {
+        let sel_idx = unsafe {
+            SendMessageW(self.sftp_list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize)
+        };
+        if sel_idx < 0 {
+            return;
+        }
+        let Some(tab) = self.active_pane_ref() else {
+            return;
+        };
+        let Some(entry) = tab.sftp.entries.get(sel_idx as usize).cloned() else {
+            return;
+        };
+        let Some(client) = tab.sftp.client.clone() else {
+            return;
+        };
+        let dir = tab.sftp.current_path.clone();
+        let Some(new_name) = show_text_input_dialog(
+            self.hinst,
+            self.hwnd,
+            self.sftp_host,
+            "重命名远端项",
+            &format!("将 \"{}\" 重命名为:", entry.name),
+            &entry.name,
+        ) else {
+            return;
+        };
+        if new_name == entry.name || new_name.contains('/') {
+            return;
+        }
+        let old_path = join_remote_path(&dir, &entry.name);
+        let new_path = join_remote_path(&dir, &new_name);
+        let tx = tab.sftp.async_tx.clone();
+        let wake = self.wake_callback();
+        self.rt.spawn(async move {
+            match client.rename(&old_path, &new_path).await {
+                Ok(()) => {
+                    if let Ok((abs, entries)) = client.list_dir(&dir).await {
+                        let _ = tx.send(SftpAsyncMsg::DirListed { path: abs, entries });
+                    }
+                }
+                Err(e) => {
+                    let _ = tx.send(SftpAsyncMsg::OpError(format!("重命名失败: {e}")));
+                }
+            }
+            wake();
+        });
+    }
+
+    fn handle_shortcut(&mut self, code: usize) {
+        match code {
+            1 => {
+                // Ctrl+Tab -> next tab
+                if self.panes.len() > 1 {
+                    let next = (self.active_tab + 1) % self.panes.len();
+                    self.activate_tab(next);
+                }
+            }
+            2 => {
+                // Ctrl+Shift+Tab -> previous tab
+                if self.panes.len() > 1 {
+                    let prev = (self.active_tab + self.panes.len() - 1) % self.panes.len();
+                    self.activate_tab(prev);
+                }
+            }
+            3 => {
+                // Ctrl+Shift+T -> new local terminal
+                let s = SessionConfig::new_local("PowerShell");
+                self.open_session(&s, None);
+            }
+            4 => {
+                // Ctrl+Shift+W -> close active tab
+                let idx = self.active_tab;
+                let _ = self.close_tab(idx);
+            }
+            _ => {}
+        }
     }
 
     fn handle_command(&mut self, id: u16, notify: u16) {
@@ -2133,6 +2674,29 @@ impl MainApp {
             return;
         }
 
+        if id >= IDM_SHELL_BASE && (id as usize) < (IDM_SHELL_BASE as usize + 20) {
+            let idx = (id - IDM_SHELL_BASE) as usize;
+            if let Some(sh) = self.discovered_shells.get(idx).cloned() {
+                match build_local_shell_session(&sh.kind, &self.settings.default_term_type) {
+                    Ok(s) => self.open_session(&s, None),
+                    Err(e) => {
+                        self.toast_msg = e;
+                        self.update_status_bar();
+                    }
+                }
+            }
+            return;
+        }
+        if id >= IDM_RECENT_BASE && (id as usize) < (IDM_RECENT_BASE as usize + 16) {
+            let idx = (id - IDM_RECENT_BASE) as usize;
+            if let Some(sid) = self.recent_session_ids.get(idx).cloned() {
+                if let Some(s) = self.sessions.iter().find(|x| x.id == sid).cloned() {
+                    self.open_session(&s, None);
+                }
+            }
+            return;
+        }
+
         if id >= IDC_QCMD_BTN_BASE
             && (id as usize) < (IDC_QCMD_BTN_BASE as usize + MAX_VISIBLE_QCMD_BTNS)
         {
@@ -2153,7 +2717,11 @@ impl MainApp {
                     } else {
                         self.sessions = self.storage.list_sessions().unwrap_or_default();
                         self.refresh_session_tree();
-                        self.toast_msg = format!("已保存会话「{}」", saved.name);
+                        self.toast_msg = if self.storage.is_temporary() {
+                            format!("已在临时模式添加「{}」（重启后不保留）", saved.name)
+                        } else {
+                            format!("已保存会话「{}」", saved.name)
+                        };
                     }
                     self.update_status_bar();
                 }
@@ -2176,6 +2744,61 @@ impl MainApp {
                 self.open_session(&s, None);
             }
             IDC_QC_CONNECT => self.handle_quick_connect(),
+            IDM_IMPORT_LEGACY_DB => {
+                if let Some(file) = rfd::FileDialog::new()
+                    .add_filter("旧版 FOSTerm 资料库 (server.db)", &["db"])
+                    .pick_file()
+                {
+                    match preview_legacy_server_db(&file) {
+                        Ok(preview) => {
+                            if let Some(policy) = show_import_preview_dialog(self.hinst, self.hwnd, &preview) {
+                                let existing_names: HashSet<String> =
+                                    self.sessions.iter().map(|s| s.name.clone()).collect();
+                                let plan = resolve_import_duplicates(&preview.sessions, &existing_names, policy);
+                                let mut imported = 0usize;
+                                for s in &plan.to_insert {
+                                    if self.storage.upsert_session(s).is_ok() {
+                                        imported += 1;
+                                    }
+                                }
+                                self.sessions = self.storage.list_sessions().unwrap_or_default();
+                                self.refresh_session_tree();
+                                self.toast_msg = format!(
+                                    "旧版迁移完成：导入 {} 个，跳过同名 {} 个，重命名 {} 个，暂不支持 {} 个",
+                                    imported,
+                                    plan.skipped_duplicates.len(),
+                                    plan.renamed_duplicates.len(),
+                                    preview.unsupported_items.len(),
+                                );
+                                self.update_status_bar();
+                            }
+                        }
+                        Err(e) => {
+                            let w_msg = to_wide(&e);
+                            let w_ttl = to_wide("旧版资料库导入失败");
+                            unsafe { MessageBoxW(self.hwnd, w_msg.as_ptr(), w_ttl.as_ptr(), MB_OK | MB_ICONWARNING) };
+                        }
+                    }
+                }
+            }
+            IDM_OPEN_DATA_DIR => {
+                let dir = Storage::default_data_dir();
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = std::process::Command::new("explorer.exe").arg(&dir).spawn();
+            }
+            IDM_TAB_RECONNECT => {
+                let idx = self.active_tab;
+                self.reconnect_tab(idx);
+            }
+            IDM_TAB_RECONNECT_ALL => {
+                for i in 0..self.panes.len() {
+                    self.reconnect_tab(i);
+                }
+            }
+            IDM_TAB_DISCONNECT => {
+                let idx = self.active_tab;
+                self.disconnect_tab(idx);
+            }
             IDM_IMPORT_CRT_SESSIONS => {
                 if let Some(dir) = rfd::FileDialog::new().pick_folder() {
                     match import_securecrt_sessions_dir(&dir) {
@@ -2306,23 +2929,33 @@ impl MainApp {
                 if let Some(tab) = self.active_pane_ref() {
                     if let Some(client) = tab.sftp.client.clone() {
                         let dir = tab.sftp.current_path.clone();
-                        let name = format!("new_folder_{}", &Uuid::new_v4().simple().to_string()[..4]);
-                        let target = join_remote_path(&dir, &name);
                         let tx = tab.sftp.async_tx.clone();
-                        let wake = self.wake_callback();
-                        self.rt.spawn(async move {
-                            match client.mkdir(&target).await {
-                                Ok(()) => {
-                                    if let Ok((abs, entries)) = client.list_dir(&dir).await {
-                                        let _ = tx.send(SftpAsyncMsg::DirListed { path: abs, entries });
+                        if let Some(name) = show_text_input_dialog(
+                            self.hinst,
+                            self.hwnd,
+                            self.sftp_host,
+                            "新建远端文件夹",
+                            "请输入新文件夹名称:",
+                            "new_folder",
+                        ) {
+                            if !name.contains('/') {
+                                let target = join_remote_path(&dir, &name);
+                                let wake = self.wake_callback();
+                                self.rt.spawn(async move {
+                                    match client.mkdir(&target).await {
+                                        Ok(()) => {
+                                            if let Ok((abs, entries)) = client.list_dir(&dir).await {
+                                                let _ = tx.send(SftpAsyncMsg::DirListed { path: abs, entries });
+                                            }
+                                        }
+                                        Err(e) => {
+                                            let _ = tx.send(SftpAsyncMsg::OpError(e.to_string()));
+                                        }
                                     }
-                                }
-                                Err(e) => {
-                                    let _ = tx.send(SftpAsyncMsg::OpError(e.to_string()));
-                                }
+                                    wake();
+                                });
                             }
-                            wake();
-                        });
+                        }
                     }
                 }
             }
@@ -2400,7 +3033,11 @@ impl MainApp {
                     self.sync_tab_strip();
                     self.relayout();
                     self.sync_canvas_snapshot();
-                    self.toast_msg = "系统选项已保存并生效".to_string();
+                    self.toast_msg = if self.storage.is_temporary() {
+                        "系统选项已在临时模式生效（重启后不保留）".to_string()
+                    } else {
+                        "系统选项已保存并生效".to_string()
+                    };
                     self.update_status_bar();
                 }
             }
@@ -2452,8 +3089,10 @@ impl MainApp {
                         let pop = CreatePopupMenu();
                         append_menu_item(pop, IDM_CTX_SESS_CONNECT, "连接会话");
                         append_menu_item(pop, IDM_CTX_SESS_EDIT, "编辑会话...");
+                        append_menu_item(pop, IDM_CTX_SESS_RENAME, "重命名会话...");
+                        append_menu_item(pop, IDM_CTX_SESS_DUPLICATE, "复制会话");
                         AppendMenuW(pop, MF_SEPARATOR, 0, ptr::null());
-                        append_menu_item(pop, IDM_CTX_SESS_DELETE, "删除会话");
+                        append_menu_item(pop, IDM_CTX_SESS_DELETE, "删除会话...");
                         let cmd = TrackPopupMenu(
                             pop,
                             TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD | TPM_RIGHTBUTTON,
@@ -2473,17 +3112,96 @@ impl MainApp {
                             IDM_CTX_SESS_EDIT => {
                                 if let Some(s) = self.sessions.iter().find(|s| s.id == sid).cloned() {
                                     if let Some(updated) = show_session_editor_dialog(self.hinst, self.hwnd, &s, false) {
-                                        if self.storage.upsert_session(&updated).is_ok() {
+                                        if let Err(e) = self.storage.upsert_session(&updated) {
+                                            self.toast_msg = format!("更新会话失败: {e}");
+                                        } else {
                                             self.sessions = self.storage.list_sessions().unwrap_or_default();
                                             self.refresh_session_tree();
+                                            for p in &mut self.panes {
+                                                if p.session_id.as_deref() == Some(&sid) {
+                                                    p.title = updated.name.clone();
+                                                    p.launch_config = updated.clone();
+                                                }
+                                            }
+                                            self.sync_tab_strip();
                                         }
+                                        self.update_status_bar();
+                                    }
+                                }
+                            }
+                            IDM_CTX_SESS_RENAME => {
+                                if let Some(s) = self.sessions.iter().find(|s| s.id == sid).cloned() {
+                                    if let Some(new_name) = show_text_input_dialog(
+                                        self.hinst,
+                                        self.hwnd,
+                                        self.sess_host,
+                                        "重命名会话",
+                                        "请输入新的会话名称:",
+                                        &s.name,
+                                    ) {
+                                        match self.storage.rename_session(&sid, &new_name) {
+                                            Ok(()) => {
+                                                self.sessions = self.storage.list_sessions().unwrap_or_default();
+                                                self.refresh_session_tree();
+                                                self.refresh_recent_menu();
+                                                // Sync all open tabs bound to this immutable SessionId (Task 1.2)!
+                                                for p in &mut self.panes {
+                                                    if p.session_id.as_deref() == Some(&sid) {
+                                                        p.title = new_name.clone();
+                                                        p.launch_config.name = new_name.clone();
+                                                    }
+                                                }
+                                                self.sync_tab_strip();
+                                                self.toast_msg = format!("已重命名为「{new_name}」");
+                                            }
+                                            Err(e) => {
+                                                self.toast_msg = format!("重命名失败: {e}");
+                                            }
+                                        }
+                                        self.update_status_bar();
+                                    }
+                                }
+                            }
+                            IDM_CTX_SESS_DUPLICATE => {
+                                if let Some(orig) = self.sessions.iter().find(|s| s.id == sid).cloned() {
+                                    let existing: HashSet<String> =
+                                        self.sessions.iter().map(|x| x.name.to_ascii_lowercase()).collect();
+                                    let mut n = 2usize;
+                                    let copy_name = loop {
+                                        let cand = format!("{} (副本 {n})", orig.name);
+                                        if !existing.contains(&cand.to_ascii_lowercase()) {
+                                            break cand;
+                                        }
+                                        n += 1;
+                                    };
+                                    let mut dup = orig;
+                                    dup.id = Uuid::new_v4().to_string();
+                                    dup.name = copy_name.clone();
+                                    if self.storage.upsert_session(&dup).is_ok() {
+                                        self.sessions = self.storage.list_sessions().unwrap_or_default();
+                                        self.refresh_session_tree();
+                                        self.toast_msg = format!("已复制会话「{copy_name}」");
+                                        self.update_status_bar();
                                     }
                                 }
                             }
                             IDM_CTX_SESS_DELETE => {
-                                let _ = self.storage.delete_session(&sid);
-                                self.sessions = self.storage.list_sessions().unwrap_or_default();
-                                self.refresh_session_tree();
+                                if let Some(s) = self.sessions.iter().find(|x| x.id == sid).cloned() {
+                                    let msg = to_wide(&format!("确定删除会话「{}」吗？", s.name));
+                                    let ttl = to_wide("确认删除会话");
+                                    if MessageBoxW(self.hwnd, msg.as_ptr(), ttl.as_ptr(), MB_YESNO | MB_ICONWARNING) == IDYES {
+                                        let _ = self.storage.delete_session(&sid);
+                                        // Detach deleted SessionId from open tabs so a later same-name session won't bind!
+                                        for p in &mut self.panes {
+                                            if p.session_id.as_deref() == Some(&sid) {
+                                                p.session_id = None;
+                                            }
+                                        }
+                                        self.sessions = self.storage.list_sessions().unwrap_or_default();
+                                        self.refresh_session_tree();
+                                        self.refresh_recent_menu();
+                                    }
+                                }
                             }
                             _ => {}
                         }
@@ -2518,6 +3236,8 @@ impl MainApp {
                     GetCursorPos(&mut pt);
                     let pop = CreatePopupMenu();
                     append_menu_item(pop, IDM_CTX_SFTP_DOWNLOAD, "下载到本地...");
+                    append_menu_item(pop, IDM_CTX_SFTP_RENAME, "重命名...");
+                    AppendMenuW(pop, MF_SEPARATOR, 0, ptr::null());
                     append_menu_item(pop, IDM_CTX_SFTP_DELETE, "删除远端项...");
                     let cmd = TrackPopupMenu(
                         pop,
@@ -2531,6 +3251,7 @@ impl MainApp {
                     DestroyMenu(pop);
                     match cmd {
                         IDM_CTX_SFTP_DOWNLOAD => self.sftp_download_selected(),
+                        IDM_CTX_SFTP_RENAME => self.sftp_rename_selected(),
                         IDM_CTX_SFTP_DELETE => self.sftp_delete_selected(),
                         _ => {}
                     }
@@ -2766,9 +3487,11 @@ unsafe extern "system" fn main_wnd_proc(
     if msg == WM_CREATE {
         let cs = &*(lparam as *const windows_sys::Win32::UI::WindowsAndMessaging::CREATESTRUCTW);
         let hinst = cs.hInstance;
-        let mut app = Box::new(MainApp::new(hinst, hwnd));
+        let Some(mut app) = MainApp::new(hinst, hwnd) else {
+            return -1;
+        };
         app.build_controls();
-        SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(app) as isize);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(Box::new(app)) as isize);
         return 0;
     }
 
@@ -2895,6 +3618,10 @@ unsafe extern "system" fn main_wnd_proc(
             app.poll_all_events();
             0
         }
+        WM_APP_SHORTCUT => {
+            app.handle_shortcut(wparam);
+            0
+        }
         WM_TIMER => {
             app.handle_timer(wparam);
             0
@@ -2911,16 +3638,20 @@ unsafe extern "system" fn main_wnd_proc(
             0
         }
         WM_TAB_CLOSE => {
-            app.close_tab(wparam);
+            let _ = app.close_tab(wparam);
             0
         }
         WM_TAB_NEW => {
-            let s = SessionConfig::new_local("Local PowerShell");
+            let s = SessionConfig::new_local("PowerShell");
             app.open_session(&s, None);
             0
         }
         WM_TAB_REORDER => {
             app.reorder_tab(wparam, lparam as usize);
+            0
+        }
+        WM_TAB_CONTEXT_MENU => {
+            app.show_tab_context_menu(wparam);
             0
         }
         WM_DPICHANGED => {

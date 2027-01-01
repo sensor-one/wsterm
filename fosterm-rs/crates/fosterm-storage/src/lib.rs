@@ -23,16 +23,39 @@ pub enum StorageError {
     NotFound(String),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnownHostRecord {
+    pub host: String,
+    pub port: u16,
+    pub key_type: String,
+    pub fingerprint: String,
+    pub public_key_b64: String,
+    pub updated_at: String,
+}
+
 pub struct Storage {
     conn: Connection,
+    db_path: Option<PathBuf>,
+    temporary: bool,
 }
 
 impl Storage {
-    /// Default per-user data directory (`%LOCALAPPDATA%\FOSTerm` on Windows).
+    /// Default per-user data directory.
+    /// Honors `FOSTERM_DATA_DIR` when set so tests & parallel profiles stay completely isolated.
     pub fn default_data_dir() -> PathBuf {
+        if let Ok(custom) = std::env::var("FOSTERM_DATA_DIR") {
+            let trimmed = custom.trim();
+            if !trimmed.is_empty() {
+                return PathBuf::from(trimmed);
+            }
+        }
         dirs::data_local_dir()
             .unwrap_or_else(|| PathBuf::from("."))
             .join("FOSTerm")
+    }
+
+    pub fn default_db_path() -> PathBuf {
+        Self::default_data_dir().join("fosterm.db")
     }
 
     pub fn open_default() -> Result<Self, StorageError> {
@@ -42,17 +65,41 @@ impl Storage {
     }
 
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StorageError> {
-        let conn = Connection::open(path)?;
-        let storage = Self { conn };
+        let path_buf = path.as_ref().to_path_buf();
+        let conn = Connection::open(&path_buf)?;
+        // Verify database integrity upfront so corrupted files never appear as empty profiles.
+        let check: String = conn.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+        if !check.eq_ignore_ascii_case("ok") {
+            return Err(StorageError::Sql(rusqlite::Error::InvalidParameterName(
+                format!("database integrity check failed: {check}"),
+            )));
+        }
+        let storage = Self {
+            conn,
+            db_path: Some(path_buf),
+            temporary: false,
+        };
         storage.init_schema()?;
         Ok(storage)
     }
 
     pub fn open_in_memory() -> Result<Self, StorageError> {
         let conn = Connection::open_in_memory()?;
-        let storage = Self { conn };
+        let storage = Self {
+            conn,
+            db_path: None,
+            temporary: true,
+        };
         storage.init_schema()?;
         Ok(storage)
+    }
+
+    pub fn is_temporary(&self) -> bool {
+        self.temporary
+    }
+
+    pub fn db_path(&self) -> Option<&Path> {
+        self.db_path.as_deref()
     }
 
     fn init_schema(&self) -> Result<(), StorageError> {
@@ -106,10 +153,24 @@ impl Storage {
                 use_count INTEGER NOT NULL DEFAULT 1,
                 last_used_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS known_hosts (
+                host TEXT NOT NULL,
+                port INTEGER NOT NULL,
+                key_type TEXT NOT NULL,
+                fingerprint TEXT NOT NULL,
+                public_key_b64 TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (host, port)
+            );
             "#,
         )?;
         let _ = self.conn.execute(
             "ALTER TABLE sessions ADD COLUMN input_overrides_json TEXT NOT NULL DEFAULT '{}'",
+            [],
+        );
+        let _ = self.conn.execute(
+            "ALTER TABLE sessions ADD COLUMN last_connected_at TEXT",
             [],
         );
         Ok(())
@@ -268,6 +329,94 @@ impl Storage {
 
     pub fn delete_session(&self, id: &str) -> Result<(), StorageError> {
         self.conn.execute("DELETE FROM sessions WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    /// Record the most recent connection timestamp for a saved session.
+    pub fn mark_session_connected(&self, id: &str) -> Result<(), StorageError> {
+        self.conn.execute(
+            "UPDATE sessions SET last_connected_at = ?1 WHERE id = ?2",
+            params![Utc::now().to_rfc3339(), id],
+        )?;
+        Ok(())
+    }
+
+    /// Return the most recently connected session IDs (newest first).
+    pub fn list_recent_session_ids(&self, limit: usize) -> Result<Vec<String>, StorageError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id FROM sessions
+             WHERE last_connected_at IS NOT NULL AND last_connected_at != ''
+             ORDER BY last_connected_at DESC
+             LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit as i64], |r| r.get(0))?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    // ==================== SSH Known Hosts (TOFU) ====================
+
+    pub fn get_known_host(&self, host: &str, port: u16) -> Result<Option<KnownHostRecord>, StorageError> {
+        let key_host = host.trim().to_ascii_lowercase();
+        let row = self
+            .conn
+            .query_row(
+                "SELECT host, port, key_type, fingerprint, public_key_b64, updated_at
+                 FROM known_hosts WHERE host = ?1 AND port = ?2",
+                params![key_host, port as i64],
+                |r| {
+                    Ok(KnownHostRecord {
+                        host: r.get(0)?,
+                        port: r.get::<_, i64>(1)? as u16,
+                        key_type: r.get(2)?,
+                        fingerprint: r.get(3)?,
+                        public_key_b64: r.get(4)?,
+                        updated_at: r.get(5)?,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(row)
+    }
+
+    pub fn upsert_known_host(
+        &self,
+        host: &str,
+        port: u16,
+        key_type: &str,
+        fingerprint: &str,
+        public_key_b64: &str,
+    ) -> Result<(), StorageError> {
+        let key_host = host.trim().to_ascii_lowercase();
+        self.conn.execute(
+            "INSERT INTO known_hosts (host, port, key_type, fingerprint, public_key_b64, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(host, port) DO UPDATE SET
+                key_type = excluded.key_type,
+                fingerprint = excluded.fingerprint,
+                public_key_b64 = excluded.public_key_b64,
+                updated_at = excluded.updated_at",
+            params![
+                key_host,
+                port as i64,
+                key_type,
+                fingerprint,
+                public_key_b64,
+                Utc::now().to_rfc3339(),
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_known_host(&self, host: &str, port: u16) -> Result<(), StorageError> {
+        let key_host = host.trim().to_ascii_lowercase();
+        self.conn.execute(
+            "DELETE FROM known_hosts WHERE host = ?1 AND port = ?2",
+            params![key_host, port as i64],
+        )?;
         Ok(())
     }
 
@@ -486,5 +635,27 @@ mod tests {
             db.search_command_history("kube", 5).unwrap(),
             vec!["kubectl get pods -A".to_string()]
         );
+    }
+
+    #[test]
+    fn known_hosts_tofu_and_corrupt_db_rejection() {
+        let db = Storage::open_in_memory().unwrap();
+        assert!(db.is_temporary());
+        assert!(db.get_known_host("10.0.0.1", 22).unwrap().is_none());
+
+        db.upsert_known_host("10.0.0.1", 22, "ssh-ed25519", "SHA256:abc", "AAAAB3...")
+            .unwrap();
+        let rec = db.get_known_host("10.0.0.1", 22).unwrap().unwrap();
+        assert_eq!(rec.fingerprint, "SHA256:abc");
+        assert_eq!(rec.key_type, "ssh-ed25519");
+        // Port separation: port 2222 is a distinct host identity!
+        assert!(db.get_known_host("10.0.0.1", 2222).unwrap().is_none());
+
+        // Corrupted database file MUST fail explicitly instead of silently returning empty!
+        let tmp = std::env::temp_dir().join(format!("fosterm_corrupt_{}.db", std::process::id()));
+        std::fs::write(&tmp, b"NOT A VALID SQLITE DATABASE CONTENT 1234567890").unwrap();
+        let open_res = Storage::open(&tmp);
+        let _ = std::fs::remove_file(&tmp);
+        assert!(open_res.is_err(), "corrupt DB must return Err");
     }
 }

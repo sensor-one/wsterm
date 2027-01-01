@@ -11,10 +11,45 @@ pub mod ssh;
 
 use chrono::{DateTime, Utc};
 use fosterm_core::TransferDirection;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
+
+/// User decision returned for an unknown or changed SSH host key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostKeyDecision {
+    Reject,
+    TrustOnce,
+    TrustAndSave,
+}
+
+/// Interactive host key verification challenge emitted BEFORE any authentication credentials are sent.
+pub struct HostKeyChallenge {
+    pub host: String,
+    pub port: u16,
+    pub key_type: String,
+    pub fingerprint: String,
+    pub public_key_openssh: String,
+    /// Present when this `(host, port)` already had a different saved fingerprint (MITM / rebuild warning!).
+    pub previous_fingerprint: Option<String>,
+    pub respond: oneshot::Sender<HostKeyDecision>,
+}
+
+/// Single prompt question inside a multi-step SSH authentication challenge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthPromptQuestion {
+    pub prompt: String,
+    pub echo: bool,
+}
+
+/// Interactive authentication challenge (password, passphrase, or multi-round keyboard-interactive OTP).
+pub struct AuthPromptChallenge {
+    pub title: String,
+    pub instruction: String,
+    pub questions: Vec<AuthPromptQuestion>,
+    /// Send `Some(answers)` (matching `questions.len()`) to continue, or `None` to cancel login.
+    pub respond: oneshot::Sender<Option<Vec<String>>>,
+}
 
 /// Events emitted by an active terminal transport (SSH, Serial, or Local PTY).
-#[derive(Debug, Clone)]
 pub enum TransportEvent {
     Connected,
     Output(Vec<u8>),
@@ -22,6 +57,10 @@ pub enum TransportEvent {
     Disconnected(String),
     /// Emitted once an SSH session is authenticated and ready to open on-demand SFTP channels.
     SftpReady(sftp::SftpClientHandle),
+    /// Host key verification required before proceeding with authentication.
+    HostKeyVerify(HostKeyChallenge),
+    /// Interactive authentication prompt (never logged, answered per question).
+    AuthPrompt(AuthPromptChallenge),
 }
 
 /// Commands sent from UI to an active terminal transport.

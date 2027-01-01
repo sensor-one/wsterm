@@ -284,37 +284,144 @@ impl Default for AppSettings {
     }
 }
 
-/// Parsed quick-connect target (e.g. `user@10.0.0.1:2222` or `COM5` or `local`).
+/// Recognized local shell variant parsed from quick-connect input.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LocalShellKind {
+    PowerShell,
+    Pwsh,
+    Cmd,
+    GitBash,
+    Wsl(Option<String>),
+}
+
+/// Parsed quick-connect target (e.g. `user@10.0.0.1:2222`, `COM5:115200`, `cmd`, `wsl:Ubuntu`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuickConnectTarget {
     pub protocol: Protocol,
     pub host: String,
     pub port: u16,
     pub username: String,
+    pub local_kind: Option<LocalShellKind>,
+    pub serial_baud: Option<u32>,
 }
 
-/// Parse a user-entered quick-connect string into a structured target.
-pub fn parse_quick_connect(input: &str) -> Option<QuickConnectTarget> {
+/// Strictly parse and validate a user-entered quick-connect string.
+/// Rejects unsupported URI schemes and invalid ports instead of silently falling back to SSH.
+pub fn parse_quick_connect_checked(input: &str) -> Result<QuickConnectTarget, String> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
-        return None;
+        return Err("请输入连接目标（如 root@10.0.0.1:22、COM5、cmd、pwsh、wsl:Ubuntu）".to_string());
     }
     let lower = trimmed.to_ascii_lowercase();
-    if lower == "local" || lower == "powershell" || lower == "cmd" || lower == "shell" {
-        return Some(QuickConnectTarget {
+
+    // 1. Local shell / WSL dispatch
+    if lower == "local" || lower == "powershell" || lower == "ps" || lower == "shell" {
+        return Ok(QuickConnectTarget {
             protocol: Protocol::LocalShell,
-            host: trimmed.to_string(),
+            host: "PowerShell".to_string(),
             port: 0,
             username: String::new(),
+            local_kind: Some(LocalShellKind::PowerShell),
+            serial_baud: None,
         });
     }
-    if lower.starts_with("com") && lower[3..].chars().all(|c| c.is_ascii_digit()) && lower.len() > 3 {
-        return Some(QuickConnectTarget {
-            protocol: Protocol::Serial,
-            host: trimmed.to_ascii_uppercase(),
+    if lower == "pwsh" || lower == "powershell7" {
+        return Ok(QuickConnectTarget {
+            protocol: Protocol::LocalShell,
+            host: "PowerShell 7 (pwsh)".to_string(),
             port: 0,
             username: String::new(),
+            local_kind: Some(LocalShellKind::Pwsh),
+            serial_baud: None,
         });
+    }
+    if lower == "cmd" || lower == "cmd.exe" {
+        return Ok(QuickConnectTarget {
+            protocol: Protocol::LocalShell,
+            host: "Command Prompt (cmd)".to_string(),
+            port: 0,
+            username: String::new(),
+            local_kind: Some(LocalShellKind::Cmd),
+            serial_baud: None,
+        });
+    }
+    if lower == "gitbash" || lower == "git-bash" || lower == "bash" {
+        return Ok(QuickConnectTarget {
+            protocol: Protocol::LocalShell,
+            host: "Git Bash".to_string(),
+            port: 0,
+            username: String::new(),
+            local_kind: Some(LocalShellKind::GitBash),
+            serial_baud: None,
+        });
+    }
+    if lower == "wsl" {
+        return Ok(QuickConnectTarget {
+            protocol: Protocol::LocalShell,
+            host: "WSL".to_string(),
+            port: 0,
+            username: String::new(),
+            local_kind: Some(LocalShellKind::Wsl(None)),
+            serial_baud: None,
+        });
+    }
+    if let Some(rest) = trimmed
+        .strip_prefix("wsl:")
+        .or_else(|| trimmed.strip_prefix("WSL:"))
+        .or_else(|| trimmed.strip_prefix("wsl://"))
+        .or_else(|| trimmed.strip_prefix("WSL://"))
+    {
+        let distro = rest.trim().trim_matches('/');
+        if distro.is_empty() {
+            return Err("WSL 发行版名称不能为空，示例：wsl:Ubuntu".to_string());
+        }
+        return Ok(QuickConnectTarget {
+            protocol: Protocol::LocalShell,
+            host: format!("WSL ({distro})"),
+            port: 0,
+            username: String::new(),
+            local_kind: Some(LocalShellKind::Wsl(Some(distro.to_string()))),
+            serial_baud: None,
+        });
+    }
+
+    // 2. Serial port (`COM5` or `COM5:9600`)
+    if lower.starts_with("com") {
+        let (port_part, baud_part) = match trimmed.split_once(':') {
+            Some((p, b)) => (p.trim(), Some(b.trim())),
+            None => (trimmed, None),
+        };
+        let port_digits = &port_part[3..];
+        if !port_digits.is_empty() && port_digits.chars().all(|c| c.is_ascii_digit()) {
+            let baud = if let Some(b_str) = baud_part {
+                let parsed: u32 = b_str
+                    .parse()
+                    .map_err(|_| format!("无效的串口波特率: '{b_str}'"))?;
+                if parsed == 0 {
+                    return Err("串口波特率必须大于 0".to_string());
+                }
+                Some(parsed)
+            } else {
+                None
+            };
+            return Ok(QuickConnectTarget {
+                protocol: Protocol::Serial,
+                host: port_part.to_ascii_uppercase(),
+                port: 0,
+                username: String::new(),
+                local_kind: None,
+                serial_baud: baud,
+            });
+        }
+    }
+
+    // 3. Reject unsupported URI schemes cleanly instead of falling back to SSH
+    if let Some((scheme, _)) = trimmed.split_once("://") {
+        if !scheme.eq_ignore_ascii_case("ssh") {
+            return Err(format!(
+                "快速连接暂不支持 '{scheme}://' 协议（支持 ssh://、COM 串口、cmd、pwsh、powershell、gitbash、wsl:<发行版>）"
+            ));
+        }
     }
 
     let stripped = trimmed
@@ -323,43 +430,72 @@ pub fn parse_quick_connect(input: &str) -> Option<QuickConnectTarget> {
         .unwrap_or(trimmed);
 
     let (username, host_port) = match stripped.rsplit_once('@') {
-        Some((u, hp)) => (u.trim().to_string(), hp.trim()),
+        Some((u, hp)) => {
+            let u = u.trim();
+            if u.is_empty() {
+                return Err("SSH 用户名不能为空".to_string());
+            }
+            (u.to_string(), hp.trim())
+        }
         None => ("root".to_string(), stripped),
     };
 
     if host_port.is_empty() {
-        return None;
+        return Err("SSH 主机地址不能为空".to_string());
     }
 
     // Handle bracketed IPv6 like `[2001:db8::1]:2222`.
     let (host, port) = if let Some(rest) = host_port.strip_prefix('[') {
-        if let Some((ipv6, tail)) = rest.split_once(']') {
-            let port = tail
-                .strip_prefix(':')
-                .and_then(|p| p.parse::<u16>().ok())
-                .unwrap_or(22);
-            (ipv6.to_string(), port)
+        let Some((ipv6, tail)) = rest.split_once(']') else {
+            return Err("IPv6 地址缺少右括号 ']'".to_string());
+        };
+        let port = if tail.is_empty() {
+            22
+        } else if let Some(p_str) = tail.strip_prefix(':') {
+            parse_valid_port(p_str)?
         } else {
-            return None;
-        }
+            return Err(format!("IPv6 地址后包含无效字符: '{tail}'"));
+        };
+        (ipv6.trim().to_string(), port)
     } else if host_port.matches(':').count() == 1 {
-        let (h, p) = host_port.split_once(':').unwrap();
-        let port = p.parse::<u16>().unwrap_or(22);
-        (h.to_string(), port)
+        let (h, p_str) = host_port.split_once(':').unwrap();
+        let port = parse_valid_port(p_str)?;
+        (h.trim().to_string(), port)
+    } else if host_port.matches(':').count() > 1 {
+        // Unbracketed IPv6 address without port.
+        (host_port.to_string(), 22)
     } else {
         (host_port.to_string(), 22)
     };
 
-    if host.is_empty() {
-        return None;
+    if host.is_empty() || host.contains(char::is_whitespace) {
+        return Err(format!("无效的主机地址: '{host}'"));
     }
 
-    Some(QuickConnectTarget {
+    Ok(QuickConnectTarget {
         protocol: Protocol::Ssh,
         host,
         port,
         username,
+        local_kind: None,
+        serial_baud: None,
     })
+}
+
+fn parse_valid_port(raw: &str) -> Result<u16, String> {
+    let trimmed = raw.trim();
+    let p: u16 = trimmed
+        .parse()
+        .map_err(|_| format!("端口号 '{trimmed}' 无效（必须是 1~65535 的整数）"))?;
+    if p == 0 {
+        return Err("端口号必须在 1~65535 之间".to_string());
+    }
+    Ok(p)
+}
+
+/// Convenience wrapper returning `Option<QuickConnectTarget>`.
+pub fn parse_quick_connect(input: &str) -> Option<QuickConnectTarget> {
+    parse_quick_connect_checked(input).ok()
 }
 
 #[cfg(test)]
@@ -379,12 +515,30 @@ mod tests {
         assert_eq!(ipv6.port, 2200);
         assert_eq!(ipv6.username, "ops");
 
-        let com = parse_quick_connect("com5").unwrap();
+        let com = parse_quick_connect("com5:9600").unwrap();
         assert_eq!(com.protocol, Protocol::Serial);
         assert_eq!(com.host, "COM5");
+        assert_eq!(com.serial_baud, Some(9600));
 
-        let loc = parse_quick_connect("local").unwrap();
-        assert_eq!(loc.protocol, Protocol::LocalShell);
+        let cmd = parse_quick_connect("cmd").unwrap();
+        assert_eq!(cmd.protocol, Protocol::LocalShell);
+        assert_eq!(cmd.local_kind, Some(LocalShellKind::Cmd));
+
+        let pwsh = parse_quick_connect("pwsh").unwrap();
+        assert_eq!(pwsh.local_kind, Some(LocalShellKind::Pwsh));
+
+        let wsl = parse_quick_connect("wsl:Ubuntu-22.04").unwrap();
+        assert_eq!(
+            wsl.local_kind,
+            Some(LocalShellKind::Wsl(Some("Ubuntu-22.04".into())))
+        );
+
+        // Invalid ports & unsupported URIs must return Err instead of silently falling back to SSH!
+        assert!(parse_quick_connect_checked("root@10.0.0.1:0").is_err());
+        assert!(parse_quick_connect_checked("root@10.0.0.1:99999").is_err());
+        assert!(parse_quick_connect_checked("root@10.0.0.1:abc").is_err());
+        assert!(parse_quick_connect_checked("http://example.com").is_err());
+        assert!(parse_quick_connect_checked("rdp://10.0.0.2").is_err());
     }
 
     #[test]

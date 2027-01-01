@@ -9,7 +9,8 @@
 
 use crate::tab_strip::TabStatus;
 use fosterm_core::{
-    resolve_effective_input_settings, InputSettings, Protocol, SessionInputOverrides,
+    resolve_effective_input_settings, InputSettings, Protocol, SessionConfig,
+    SessionInputOverrides,
 };
 use fosterm_net::sftp::SftpClientHandle;
 use fosterm_net::{RemoteDirEntry, TransferProgressUpdate, TransportEvent, TransportHandle};
@@ -137,6 +138,8 @@ pub struct TerminalPane {
     /// preventing any in-flight async delayed quick-command step from writing to a stale target.
     pub alive_token: Arc<AtomicBool>,
     pub session_id: Option<String>,
+    /// Launch parameters retained (without plaintext passwords) for Duplicate, Reconnect, and Save-As.
+    pub launch_config: SessionConfig,
     pub title: String,
     pub protocol: Protocol,
     pub term_type: String,
@@ -218,11 +221,14 @@ mod tests {
     use fosterm_term::{InputModifiers, KeyCode, KeyEvent, KeyEventKind, MouseAction, MouseButton, MouseDecision, MouseEvent};
 
     fn make_test_pane(id: u64, epoch: u64, session_id: &str) -> TerminalPane {
+        let mut cfg = SessionConfig::new_ssh(format!("pane-{id}"), "10.0.0.1", 22, "ops");
+        cfg.id = session_id.to_string();
         TerminalPane {
             pane_id: PaneId(id),
             epoch: ConnectionEpoch(epoch),
             alive_token: Arc::new(AtomicBool::new(true)),
             session_id: Some(session_id.to_string()),
+            launch_config: cfg,
             title: format!("pane-{id}"),
             protocol: Protocol::Ssh,
             term_type: "xterm-256color".to_string(),

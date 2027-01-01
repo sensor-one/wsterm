@@ -1,4 +1,4 @@
-//! Pure Win32 native modal dialogs:
+﻿//! Pure Win32 native modal dialogs:
 //! - Panel-scoped SFTP duplicate-file conflict dialog (strictly centered in SFTP panel HWND)
 //! - Session Editor (SSH / Serial / Local Shell, `$TERM` dropdown, DPAPI password encryption)
 //! - Quick Command Editor (Group, Label, Command, Auto-Enter, Escape/SecureCRT mode)
@@ -17,21 +17,24 @@ use fosterm_core::{
     normalize_term_type, AppSettings, AppTheme, AuthMethod, InputSettings, Protocol, QuickCommand,
     SessionConfig, TuiRightClickMode, SUPPORTED_TERM_TYPES,
 };
+use fosterm_import::legacy::{DuplicatePolicy, LegacyImportPreview};
 use fosterm_net::serial::list_serial_ports;
+use fosterm_net::{AuthPromptQuestion, HostKeyDecision};
 use fosterm_vault::{protect_secret, unprotect_secret};
 use std::ptr;
 use windows_sys::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{DeleteObject, GetSysColorBrush, HFONT, COLOR_BTNFACE};
 use windows_sys::Win32::UI::Controls::{BST_CHECKED, BST_UNCHECKED};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus, VK_ESCAPE};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
-    GetWindowLongPtrW, LoadCursorW, RegisterClassW, SendMessageW, SetWindowLongPtrW, ShowWindow,
-    TranslateMessage, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON,
-    CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, ES_AUTOHSCROLL, ES_MULTILINE,
-    ES_PASSWORD, ES_WANTRETURN, GWLP_USERDATA, IDC_ARROW, MSG, SW_SHOW, WM_CLOSE, WM_COMMAND,
-    WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_DLGMODALFRAME, WS_POPUP,
-    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    GetWindowLongPtrW, IsDialogMessageW, LoadCursorW, RegisterClassW, SendMessageW,
+    SetWindowLongPtrW, ShowWindow, TranslateMessage, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX,
+    BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL,
+    ES_AUTOHSCROLL, ES_MULTILINE, ES_PASSWORD, ES_READONLY, ES_WANTRETURN, GWLP_USERDATA,
+    IDC_ARROW, MSG, SW_SHOW, WM_CLOSE, WM_COMMAND, WM_KEYDOWN, WM_SETFONT, WNDCLASSW, WS_BORDER,
+    WS_CAPTION, WS_CHILD, WS_EX_DLGMODALFRAME, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    WS_VSCROLL,
 };
 
 const MODAL_CLASS: &str = "FOSTermModalDlg";
@@ -147,8 +150,15 @@ where
 
         let mut msg: MSG = std::mem::zeroed();
         while !(*st_ptr).done && GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
+            if msg.message == WM_KEYDOWN && (msg.wParam as u16) == VK_ESCAPE {
+                (*st_ptr).result_cmd = 0;
+                (*st_ptr).done = true;
+                break;
+            }
+            if IsDialogMessageW(dlg, &msg) == 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
         }
 
         let res = (*st_ptr).result_cmd;
@@ -621,6 +631,410 @@ pub fn show_quick_cmd_dialog(
     }
 }
 
+/// Action chosen when opening the SQLite database fails (Task 0.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StorageFailureAction {
+    Retry,
+    OpenDataDir,
+    TemporaryMemoryMode,
+    Exit,
+}
+
+/// Explicit startup storage failure dialog — never silently falls back to an empty in-memory DB!
+pub fn show_storage_error_dialog(
+    hinst: HINSTANCE,
+    owner: HWND,
+    db_path: &str,
+    error_detail: &str,
+) -> StorageFailureAction {
+    const ID_RETRY: u16 = 501;
+    const ID_OPEN_DIR: u16 = 502;
+    const ID_TEMP: u16 = 503;
+    const ID_EXIT: u16 = 504;
+
+    let msg = format!(
+        "无法打开或校验 FOSTerm 资料库，已阻止静默进入空库以防覆盖已有数据。\r\n\r\n\
+         数据库路径：{db_path}\r\n\
+         错误原因：{error_detail}\r\n\r\n\
+         您可以重试、打开数据目录检查文件权限/损坏情况，或明确进入「临时模式」（本次修改不会保存）。"
+    );
+
+    let cmd = run_modal_window(
+        hinst,
+        owner,
+        owner,
+        "资料库打开失败",
+        470,
+        240,
+        |dlg, font, dpi| {
+            let s = |v| scale_px(v, dpi);
+            mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "EDIT",
+                &msg,
+                WS_BORDER | ES_MULTILINE as u32 | ES_READONLY as u32 | WS_VSCROLL,
+                s(14),
+                s(12),
+                s(426),
+                s(136),
+                0,
+            );
+            mk_ctrl(hinst, dlg, font, "BUTTON", "重试打开", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(14), s(160), s(86), s(28), ID_RETRY);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "打开数据目录", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(108), s(160), s(100), s(28), ID_OPEN_DIR);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "临时模式运行", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(216), s(160), s(104), s(28), ID_TEMP);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "退出", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(360), s(160), s(80), s(28), ID_EXIT);
+        },
+        move |_dlg, cmd| match cmd {
+            ID_RETRY | ID_OPEN_DIR | ID_TEMP | ID_EXIT => Some(cmd),
+            _ => None,
+        },
+    );
+
+    match cmd {
+        ID_RETRY => StorageFailureAction::Retry,
+        ID_OPEN_DIR => StorageFailureAction::OpenDataDir,
+        ID_TEMP => StorageFailureAction::TemporaryMemoryMode,
+        _ => StorageFailureAction::Exit,
+    }
+}
+
+/// Interactive SSH host key verification dialog (TOFU & MITM key-change warning, Task 0.3).
+pub fn show_host_key_dialog(
+    hinst: HINSTANCE,
+    owner: HWND,
+    host: &str,
+    port: u16,
+    key_type: &str,
+    fingerprint: &str,
+    previous_fingerprint: Option<&str>,
+) -> HostKeyDecision {
+    const ID_TRUST_SAVE: u16 = 521;
+    const ID_TRUST_ONCE: u16 = 522;
+    const ID_REJECT: u16 = 523;
+
+    let (title, body) = if let Some(prev) = previous_fingerprint {
+        (
+            "警告：SSH 主机密钥已发生变化！",
+            format!(
+                "【高风险安全告警】主机 {host}:{port} 的 SSH 主机指纹与上次信任记录不一致！\r\n\
+                 这可能表示服务器重装了系统，或存在中间人攻击（MITM）。\r\n\r\n\
+                 密钥算法：{key_type}\r\n\
+                 原有指纹：{prev}\r\n\
+                 当前指纹：{fingerprint}\r\n\r\n\
+                 若无法确认服务器曾变更密钥，请立即点击「拒绝连接」。"
+            ),
+        )
+    } else {
+        (
+            "首次连接：确认 SSH 主机指纹",
+            format!(
+                "正在首次连接到主机 {host}:{port}，本地尚未记录该主机指纹。\r\n\r\n\
+                 密钥算法：{key_type}\r\n\
+                 SHA-256 指纹：{fingerprint}\r\n\r\n\
+                 确认指纹无误后，选择「信任并保存」以继续登录，或点击「拒绝」中止连接。"
+            ),
+        )
+    };
+
+    let cmd = run_modal_window(
+        hinst,
+        owner,
+        owner,
+        title,
+        470,
+        248,
+        |dlg, font, dpi| {
+            let s = |v| scale_px(v, dpi);
+            mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "EDIT",
+                &body,
+                WS_BORDER | ES_MULTILINE as u32 | ES_READONLY as u32 | WS_VSCROLL,
+                s(14),
+                s(12),
+                s(426),
+                s(144),
+                0,
+            );
+            let default_reject = previous_fingerprint.is_some();
+            mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "BUTTON",
+                if default_reject { "更新并信任" } else { "信任并保存" },
+                if default_reject { BS_PUSHBUTTON as u32 } else { BS_DEFPUSHBUTTON as u32 } | WS_TABSTOP,
+                s(108),
+                s(168),
+                s(104),
+                s(28),
+                ID_TRUST_SAVE,
+            );
+            mk_ctrl(hinst, dlg, font, "BUTTON", "仅本次信任", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(220), s(168), s(100), s(28), ID_TRUST_ONCE);
+            mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "BUTTON",
+                "拒绝连接",
+                if default_reject { BS_DEFPUSHBUTTON as u32 } else { BS_PUSHBUTTON as u32 } | WS_TABSTOP,
+                s(328),
+                s(168),
+                s(112),
+                s(28),
+                ID_REJECT,
+            );
+        },
+        move |_dlg, cmd| match cmd {
+            ID_TRUST_SAVE | ID_TRUST_ONCE | ID_REJECT => Some(cmd),
+            _ => None,
+        },
+    );
+
+    match cmd {
+        ID_TRUST_SAVE => HostKeyDecision::TrustAndSave,
+        ID_TRUST_ONCE => HostKeyDecision::TrustOnce,
+        _ => HostKeyDecision::Reject,
+    }
+}
+
+/// Multi-question interactive SSH authentication dialog (password / passphrase / 2FA OTP, Task 0.3).
+pub fn show_auth_prompt_dialog(
+    hinst: HINSTANCE,
+    owner: HWND,
+    title: &str,
+    instruction: &str,
+    questions: &[AuthPromptQuestion],
+) -> Option<Vec<String>> {
+    const ID_OK: u16 = 541;
+    const ID_CANCEL: u16 = 542;
+
+    let count = questions.len().max(1);
+    let has_instr = !instruction.trim().is_empty();
+    let dlg_h = 115 + if has_instr { 40 } else { 0 } + (count as i32) * 52;
+
+    let edits = std::rc::Rc::new(std::cell::RefCell::new(Vec::<HWND>::new()));
+    let edits_build = edits.clone();
+    let edits_cmd = edits.clone();
+    let out_slot = std::rc::Rc::new(std::cell::RefCell::new(None::<Vec<String>>));
+    let out_cmd = out_slot.clone();
+
+    let cmd = run_modal_window(
+        hinst,
+        owner,
+        owner,
+        title,
+        420,
+        dlg_h.clamp(165, 420),
+        |dlg, font, dpi| {
+            let s = |v| scale_px(v, dpi);
+            let mut y = 12;
+            if has_instr {
+                mk_ctrl(hinst, dlg, font, "STATIC", instruction, 0, s(14), s(y), s(376), s(34), 0);
+                y += 40;
+            }
+            let mut list = Vec::new();
+            for (i, q) in questions.iter().enumerate() {
+                let lbl = if q.prompt.trim().is_empty() { "请输入:" } else { q.prompt.trim() };
+                mk_ctrl(hinst, dlg, font, "STATIC", lbl, 0, s(14), s(y), s(376), s(18), 0);
+                let mut style = WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP;
+                if !q.echo {
+                    style |= ES_PASSWORD as u32;
+                }
+                let h_ed = mk_ctrl(hinst, dlg, font, "EDIT", "", style, s(14), s(y + 20), s(376), s(24), 550 + i as u16);
+                list.push(h_ed);
+                y += 52;
+            }
+            if let Some(&first) = list.first() {
+                unsafe { SetFocus(first) };
+            }
+            mk_ctrl(hinst, dlg, font, "BUTTON", "确定", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(222), s(y + 6), s(80), s(28), ID_OK);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "取消", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(310), s(y + 6), s(80), s(28), ID_CANCEL);
+            *edits_build.borrow_mut() = list;
+        },
+        move |_dlg, cmd| match cmd {
+            ID_OK => {
+                let answers: Vec<String> = edits_cmd.borrow().iter().map(|&h| get_window_text(h)).collect();
+                *out_cmd.borrow_mut() = Some(answers);
+                Some(ID_OK)
+            }
+            ID_CANCEL => Some(ID_CANCEL),
+            _ => None,
+        },
+    );
+
+    if cmd == ID_OK {
+        out_slot.borrow_mut().take()
+    } else {
+        None
+    }
+}
+
+/// Reusable single-line text prompt dialog (for SFTP MkDir, SFTP Rename, Session Rename, Save-As).
+pub fn show_text_input_dialog(
+    hinst: HINSTANCE,
+    owner: HWND,
+    anchor: HWND,
+    title: &str,
+    prompt: &str,
+    initial_value: &str,
+) -> Option<String> {
+    const ID_OK: u16 = 561;
+    const ID_CANCEL: u16 = 562;
+
+    let edit_cell = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+    let edit_build = edit_cell.clone();
+    let edit_cmd = edit_cell.clone();
+    let out_slot = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
+    let out_cmd = out_slot.clone();
+
+    let cmd = run_modal_window(
+        hinst,
+        owner,
+        anchor,
+        title,
+        360,
+        152,
+        |dlg, font, dpi| {
+            let s = |v| scale_px(v, dpi);
+            mk_ctrl(hinst, dlg, font, "STATIC", prompt, 0, s(14), s(14), s(316), s(20), 0);
+            let h_ed = mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "EDIT",
+                initial_value,
+                WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP,
+                s(14),
+                s(38),
+                s(316),
+                s(24),
+                565,
+            );
+            edit_build.set(h_ed);
+            unsafe { SetFocus(h_ed) };
+            mk_ctrl(hinst, dlg, font, "BUTTON", "确定", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(166), s(74), s(78), s(26), ID_OK);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "取消", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(252), s(74), s(78), s(26), ID_CANCEL);
+        },
+        move |_dlg, cmd| match cmd {
+            ID_OK => {
+                let txt = get_window_text(edit_cmd.get()).trim().to_string();
+                if txt.is_empty() {
+                    return None;
+                }
+                *out_cmd.borrow_mut() = Some(txt);
+                Some(ID_OK)
+            }
+            ID_CANCEL => Some(ID_CANCEL),
+            _ => None,
+        },
+    );
+
+    if cmd == ID_OK {
+        out_slot.borrow_mut().take()
+    } else {
+        None
+    }
+}
+
+/// Legacy `server.db` import preview & duplicate-policy selection dialog (Task 1.1).
+pub fn show_import_preview_dialog(
+    hinst: HINSTANCE,
+    owner: HWND,
+    preview: &LegacyImportPreview,
+) -> Option<DuplicatePolicy> {
+    const ID_OK: u16 = 581;
+    const ID_CANCEL: u16 = 582;
+
+    let mut summary = format!(
+        "来源文件：{}\r\n\
+         可导入会话：{} 个（SSH / 串口）\r\n\
+         暂不支持协议：{} 个\r\n\
+         需重新填写密码：{} 个\r\n\r\n",
+        preview.source_label,
+        preview.sessions.len(),
+        preview.unsupported_items.len(),
+        preview.credentials_needing_reentry.len(),
+    );
+    if !preview.unsupported_items.is_empty() {
+        summary.push_str("【暂未迁移的项目（原文件保持不变）】\r\n");
+        for item in preview.unsupported_items.iter().take(12) {
+            summary.push_str(&format!("  • {} ({}) - {}\r\n", item.name, item.host, item.protocol_label));
+        }
+        if preview.unsupported_items.len() > 12 {
+            summary.push_str(&format!("  ... 及另外 {} 项\r\n", preview.unsupported_items.len() - 12));
+        }
+        summary.push_str("\r\n");
+    }
+    if !preview.credentials_needing_reentry.is_empty() {
+        summary.push_str("【说明】旧版加密密码不跨版迁移，上述会话首次连接时将弹出原生密码/交互框重新输入。\r\n");
+    }
+
+    let combo_cell = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+    let combo_build = combo_cell.clone();
+    let combo_cmd = combo_cell.clone();
+    let out_slot = std::rc::Rc::new(std::cell::Cell::new(DuplicatePolicy::Skip));
+    let out_cmd = out_slot.clone();
+
+    let cmd = run_modal_window(
+        hinst,
+        owner,
+        owner,
+        "预览并导入旧版 FOSTerm 资料库",
+        470,
+        320,
+        |dlg, font, dpi| {
+            let s = |v| scale_px(v, dpi);
+            mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "EDIT",
+                &summary,
+                WS_BORDER | ES_MULTILINE as u32 | ES_READONLY as u32 | WS_VSCROLL,
+                s(14),
+                s(12),
+                s(426),
+                s(180),
+                0,
+            );
+            mk_ctrl(hinst, dlg, font, "STATIC", "遇到同名会话时:", 0, s(14), s(204), s(112), s(20), 0);
+            let h_cb = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(130), s(200), s(310), s(90), 585);
+            add_combo_items(
+                h_cb,
+                &["跳过同名（重复导入不产生副本，推荐）", "自动重命名保留（如 name (2)）"],
+                0,
+            );
+            combo_build.set(h_cb);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "确认导入", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(266), s(242), s(84), s(28), ID_OK);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "取消", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(358), s(242), s(82), s(28), ID_CANCEL);
+        },
+        move |_dlg, cmd| match cmd {
+            ID_OK => {
+                let idx = unsafe { SendMessageW(combo_cmd.get(), CB_GETCURSEL, 0, 0) };
+                out_cmd.set(if idx == 1 {
+                    DuplicatePolicy::Rename
+                } else {
+                    DuplicatePolicy::Skip
+                });
+                Some(ID_OK)
+            }
+            ID_CANCEL => Some(ID_CANCEL),
+            _ => None,
+        },
+    );
+
+    if cmd == ID_OK {
+        Some(out_slot.get())
+    } else {
+        None
+    }
+}
+
 /// Native Win32 System Options Dialog (includes TUI right-click policy & Herdr priority preset).
 pub fn show_settings_dialog(
     hinst: HINSTANCE,
@@ -779,3 +1193,4 @@ pub fn show_settings_dialog(
         None
     }
 }
+

@@ -20,8 +20,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, GetClientRect, GetWindowLongPtrW, LoadCursorW, PostMessageW,
     RegisterClassW, SetWindowLongPtrW, CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, IDC_ARROW, WM_APP,
-    WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WNDCLASSW,
-    WS_CHILD, WS_VISIBLE,
+    WM_DESTROY, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONUP, WM_MOUSEMOVE, WM_PAINT,
+    WM_RBUTTONUP, WNDCLASSW, WS_CHILD, WS_VISIBLE,
 };
 
 pub const TAB_STRIP_CLASS: &str = "FOSTermTabStrip";
@@ -30,6 +30,7 @@ pub const WM_TAB_ACTIVATE: u32 = WM_APP + 30;
 pub const WM_TAB_CLOSE: u32 = WM_APP + 31;
 pub const WM_TAB_NEW: u32 = WM_APP + 32;
 pub const WM_TAB_REORDER: u32 = WM_APP + 33;
+pub const WM_TAB_CONTEXT_MENU: u32 = WM_APP + 34;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TabStatus {
@@ -451,6 +452,19 @@ unsafe extern "system" fn tab_strip_wnd_proc(
             if let Some(idx) = st.hit_test_tab(x, y) {
                 PostMessageW(st.parent_hwnd, WM_TAB_CLOSE, idx, 0);
             }
+            0
+        }
+        WM_RBUTTONUP => {
+            let x = (lparam as i32 & 0xFFFF) as i16 as i32;
+            let y = ((lparam as i32 >> 16) & 0xFFFF) as i16 as i32;
+            if let Some(idx) = st.hit_test_tab(x, y) {
+                PostMessageW(st.parent_hwnd, WM_TAB_CONTEXT_MENU, idx, 0);
+            }
+            0
+        }
+        WM_DESTROY => {
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+            drop(Box::from_raw(ptr_st));
             0
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),

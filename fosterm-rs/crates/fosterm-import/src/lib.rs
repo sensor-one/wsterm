@@ -1,4 +1,6 @@
-//! Importers for SecureCRT (sessions & button bars) and WindTerm sessions.
+//! Importers for legacy FOSTerm databases, SecureCRT (sessions & button bars), and WindTerm sessions.
+
+pub mod legacy;
 
 use fosterm_core::{
     normalize_term_type, Protocol, QuickCommand, SerialFlowControl, SerialParity, SessionConfig,

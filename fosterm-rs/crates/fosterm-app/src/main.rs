@@ -9,6 +9,7 @@
 mod app;
 mod dialogs;
 mod pane;
+mod shells;
 mod tab_strip;
 mod term_canvas;
 mod win_util;
@@ -19,9 +20,15 @@ use windows_sys::Win32::UI::Controls::{
     InitCommonControlsEx, ICC_BAR_CLASSES, ICC_LISTVIEW_CLASSES, ICC_PROGRESS_CLASS,
     ICC_STANDARD_CLASSES, ICC_TREEVIEW_CLASSES, INITCOMMONCONTROLSEX,
 };
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_SHIFT, VK_TAB};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetMessageW, ShowWindow, TranslateMessage, MSG, SW_SHOW,
+    DispatchMessageW, GetMessageW, PostMessageW, ShowWindow, TranslateMessage, MSG, SW_SHOW,
+    WM_KEYDOWN,
 };
+
+fn key_held(vk: u16) -> bool {
+    unsafe { (GetKeyState(vk as i32) as u16 & 0x8000) != 0 }
+}
 
 fn main() {
     let _ = tracing_subscriber::fmt()
@@ -56,6 +63,24 @@ fn main() {
 
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
+            // Global tab shortcuts that never collide with Herdr / vim / bash Ctrl+T / Ctrl+W:
+            // Ctrl+Tab / Ctrl+Shift+Tab cycle tabs; Ctrl+Shift+T new local; Ctrl+Shift+W close tab.
+            if msg.message == WM_KEYDOWN && key_held(VK_CONTROL) {
+                let vk = msg.wParam as u16;
+                let shift = key_held(VK_SHIFT);
+                if vk == VK_TAB {
+                    PostMessageW(hwnd, app::WM_APP_SHORTCUT, if shift { 2 } else { 1 }, 0);
+                    continue;
+                }
+                if shift && vk == b'T' as u16 {
+                    PostMessageW(hwnd, app::WM_APP_SHORTCUT, 3, 0);
+                    continue;
+                }
+                if shift && vk == b'W' as u16 {
+                    PostMessageW(hwnd, app::WM_APP_SHORTCUT, 4, 0);
+                    continue;
+                }
+            }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
