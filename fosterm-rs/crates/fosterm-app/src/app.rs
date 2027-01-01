@@ -207,6 +207,7 @@ const IDM_TAB_DISCONNECT: u16 = 1804;
 const IDM_TAB_SAVE_AS: u16 = 1805;
 const IDM_TAB_CLOSE_OTHERS: u16 = 1806;
 const IDM_TAB_CLOSE_THIS: u16 = 1807;
+const IDM_TAB_FLOAT: u16 = 1808;
 
 // Child control IDs
 const IDC_QC_TARGET: u16 = 2001;
@@ -1091,8 +1092,10 @@ impl MainApp {
         self.refresh_session_tree();
         self.refresh_quick_cmd_groups();
 
-        let welcome = SessionConfig::new_local("Local PowerShell");
-        self.open_session(&welcome, None);
+        if !self.restore_startup_workspace() {
+            let welcome = SessionConfig::new_local("Local PowerShell");
+            self.open_session(&welcome, None);
+        }
         self.relayout();
     }
 
@@ -1714,6 +1717,7 @@ unsafe extern "system" fn main_wnd_proc(
                     return 0;
                 }
             }
+            app.save_workspace_snapshot();
             DestroyWindow(hwnd);
             0
         }
