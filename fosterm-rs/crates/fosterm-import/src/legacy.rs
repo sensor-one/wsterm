@@ -258,7 +258,7 @@ fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImp
             .and_then(|m| m.get("termType").map(String::as_str))
             .or_else(|| prop_val.get("termType").and_then(|v| v.as_str()))
             .and_then(|raw| map_external_term_type(raw).or_else(|| Some(normalize_term_type(raw))))
-            .unwrap_or_else(|| if host_type == 4 { "xterm" } else { "xterm-256color" }.to_string());
+            .unwrap_or_default();
         let encoding = qt
             .as_ref()
             .and_then(|m| m.get("textCodec").or_else(|| m.get("textcodec")).map(String::as_str))

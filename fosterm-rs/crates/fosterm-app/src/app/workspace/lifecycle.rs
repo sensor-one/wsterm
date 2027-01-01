@@ -125,7 +125,7 @@ impl MainApp {
             let _ = engine.feed(banner.as_bytes());
         }
 
-        let term_type = normalize_term_type(&session.term_type);
+        let term_type = session.effective_term_type(&self.settings.default_term_type);
         let (transport, event_rx, status, status_text) = self.spawn_transport_for_session(
             session,
             override_password,

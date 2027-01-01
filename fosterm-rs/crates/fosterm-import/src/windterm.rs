@@ -1164,7 +1164,8 @@ mod tests {
         let vt220 = res.sessions.iter().find(|s| s.name == "WT-VT220").unwrap();
         assert_eq!(vt220.term_type, "vt220");
         let def = res.sessions.iter().find(|s| s.name == "WT-Default").unwrap();
-        assert_eq!(def.term_type, "xterm-256color");
+        assert!(def.inherits_global_term_type());
+        assert_eq!(def.effective_term_type(""), "xterm");
     }
 
     #[test]

@@ -1647,7 +1647,7 @@ mod tests {
         assert_eq!(s1.serial.parity, SerialParity::Odd);
         assert_eq!(s1.serial.stop_bits, 1);
         assert_eq!(s1.serial.flow_control, SerialFlowControl::Software);
-        assert_eq!(s1.term_type, "xterm-256color", "Serial ignores Emulation wire $TERM");
+        assert!(s1.term_type.is_empty(), "Serial ignores Emulation wire $TERM");
 
         let s2 = &res.sessions[2];
         assert_eq!(s2.protocol, Protocol::Telnet);

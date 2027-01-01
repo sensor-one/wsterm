@@ -29,6 +29,7 @@ impl MainApp {
                     self.active_qcmd_group = grp.clone();
                     if let Some(tab) = self.active_pane_mut() {
                         tab.quick_cmd_group = Some(grp.clone());
+                        tab.launch_config.quick_cmd_group = Some(grp.clone());
                         if let Some(sid) = tab.session_id.clone() {
                             let _ = self.storage.set_session_quick_cmd_group(&sid, Some(&grp));
                             if let Some(s) = self.sessions.iter_mut().find(|s| s.id == sid) {
@@ -77,8 +78,7 @@ impl MainApp {
 
         match id {
             IDM_NEW_SSH | IDC_SESS_NEW => {
-                let mut draft = SessionConfig::new_ssh("新建 SSH", "", 22, "root");
-                draft.term_type = self.settings.default_term_type.clone();
+                let draft = SessionConfig::new_ssh("新建 SSH", "", 22, "root");
                 if let Some(saved) =
                     show_session_editor_dialog(self.hinst, self.hwnd, &draft, true, &self.sessions)
                 {
@@ -97,13 +97,12 @@ impl MainApp {
                 }
             }
             IDM_NEW_TELNET | IDM_NEW_RLOGIN | IDM_NEW_RDP | IDM_NEW_WEB => {
-                let mut draft = match id {
+                let draft = match id {
                     IDM_NEW_TELNET => SessionConfig::new_telnet("新建 Telnet", "", 23),
                     IDM_NEW_RLOGIN => SessionConfig::new_rlogin("新建 RLogin", "", 513, "root"),
                     IDM_NEW_RDP => SessionConfig::new_rdp("新建 RDP", "", 3389, "Administrator"),
                     _ => SessionConfig::new_web("新建 Web", "https://"),
                 };
-                draft.term_type = self.settings.default_term_type.clone();
                 if let Some(saved) =
                     show_session_editor_dialog(self.hinst, self.hwnd, &draft, true, &self.sessions)
                 {
@@ -118,8 +117,7 @@ impl MainApp {
                 }
             }
             IDM_NEW_SERIAL => {
-                let mut draft = SessionConfig::new_serial("新建串口", "COM1", 115200);
-                draft.term_type = self.settings.default_term_type.clone();
+                let draft = SessionConfig::new_serial("新建串口", "COM1", 115200);
                 if let Some(saved) =
                     show_session_editor_dialog(self.hinst, self.hwnd, &draft, true, &self.sessions)
                 {
@@ -132,6 +130,7 @@ impl MainApp {
                     self.update_status_bar();
                 }
             }
+            IDM_SESSION_MANAGER => self.open_session_manager(),
             IDM_NEW_LOCAL | IDC_QC_LOCAL => {
                 let s = SessionConfig::new_local("Local PowerShell");
                 self.open_session(&s, None);

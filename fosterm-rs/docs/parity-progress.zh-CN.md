@@ -120,4 +120,30 @@
   - [ ] SSH Linux 主机同标签分屏（左窗格 Herdr + 右窗格普通 Shell）：核对按键、Kitty 释放、鼠标拖拽、滚轮、Shift 选字、中文 IME、OSC 52/99、断线重连及退出 Herdr 后普通 Shell 状态。
   - [ ] Windows ConPTY 本地终端运行 Herdr：核对 ConPTY 转义、宽字符框线、窗口缩放与退出恢复。
   - [ ] Windows ConPTY 进入 WSL 运行 Herdr：核对嵌套 PTY 下的焦点、快捷键让行与括号粘贴。
+- **提交记录**：`830767d`（已推送至 `wsterm/sensor-one/fosterm_rust`）
+
+---
+
+## M10 · 会话管理、`$TERM` 继承与快捷命令 · P0
+
+### M10.1–M10.3 · 会话管理器、`$TERM` 继承/覆盖与临时会话选组另存修复（已完成自动化验证，待 GUI 交互目检）
+
+- **状态**：自动化测试全部通过；会话管理器弹窗与编辑对话框交互待实机目检。
+- **C++ 参照**：
+  - `woterm/qwomainwindow.cpp`（`onOpenSessionManagerTab`）与 `tests/test_pane_lifecycle.cpp`
+  - `woterm/qwosessionttyproperty.cpp`（第 400 行协议默认 / 继承全局 / 显式覆盖）
+  - `woterm/qwoquickcommandbar.cpp`（`tempHostPromoted` 临时会话选组迁移）
+- **Rust 入口**：
+  - `fosterm-rs/crates/fosterm-core/src/models.rs`（`SessionConfig.sort_order`、`protocol_default_term_type`、`effective_term_type`、`inherits_global_term_type`；新建会话默认空串继承全局）
+  - `fosterm-rs/crates/fosterm-storage/src/lib.rs`（`sessions.sort_order` 列与排序、`batch_move_sessions_group`、`batch_delete_sessions` 跳板保护、`reorder_sessions`）
+  - `fosterm-rs/crates/fosterm-app/src/{dialogs.rs,app/session/connection.rs,app/workspace/lifecycle.rs,app/commands/dispatch.rs,app.rs}`（独立会话管理器弹窗、`$TERM` 继承全局下拉项、`build_save_as_draft` 与 `IDC_QCMD_GROUP` 同步 `launch_config.quick_cmd_group`）
+- **修复的核心缺陷**：
+  - **M10.1**：新增独立「会话管理器」入口（支持关键字搜索、多选批量移动分组、多选带跳板保护的批量删除、上下移动排序、连接/编辑/复制）。
+  - **M10.2**：修复新建/快速连接会话把全局 `$TERM` 固化进会话配置的问题；区分「协议默认（Telnet=`xterm` / 其他=`xterm-256color`）」「继承全局（`""`）」「显式覆盖」，修改全局 `$TERM` 后原继承会话自动跟随，显式覆盖保持锁定，字体缩放与串口配置不污染 `$TERM`。
+  - **M10.3**：复现并修复临时会话切换快捷命令分组后另存重开丢失分组的缺陷——`IDC_QCMD_GROUP` 与 `build_save_as_draft` 同步写入 `launch_config.quick_cmd_group`，落库重开后完整恢复。
+- **测试与构建验证**：
+  - `cargo test --workspace --locked --offline`：**98 passed, 0 failed**（新增 `m10_1_batch_move_delete_reorder_and_stable_identity`、`m10_3_temp_session_selected_quick_group_survives_save_as_and_reopen` 及 `$TERM` 继承测试）
+  - `cargo build --release --locked --offline -p fosterm-app`：成功，0 警告
+- **待实机项**：
+  - 手工操作会话管理器弹窗与编辑对话框验证 `$TERM` 继承/覆盖切换、多选批量操作与临时会话另存重开。
 - **提交记录**：待填

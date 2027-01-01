@@ -45,7 +45,7 @@ use fosterm_core::sftp_policy::{
     TransferDirection,
 };
 use fosterm_core::{
-    normalize_term_type, parse_quick_command_steps, parse_quick_connect_checked, AppSettings,
+    parse_quick_command_steps, parse_quick_connect_checked, AppSettings,
     AppTheme, EscapeMode, LocalShellKind, Protocol, QuickCommand, SessionConfig,
 };
 use fosterm_import::legacy::{preview_legacy_server_db, resolve_import_duplicates};
@@ -142,6 +142,7 @@ const IDM_IMPORT_CRT_SESSIONS: u16 = 1004;
 const IDM_IMPORT_CRT_BUTTONS: u16 = 1005;
 const IDM_IMPORT_WINDTERM: u16 = 1006;
 const IDM_IMPORT_XSHELL: u16 = 1014;
+const IDM_SESSION_MANAGER: u16 = 1015;
 const IDM_OPEN_DATA_DIR: u16 = 1009;
 const IDM_EXIT: u16 = 1007;
 
@@ -658,6 +659,7 @@ impl MainApp {
             append_menu_item(file_menu, IDM_NEW_RDP, tr(lang, "新建 RDP 远程桌面...", "New RDP Session..."));
             append_menu_item(file_menu, IDM_NEW_WEB, tr(lang, "新建 Web 收藏...", "New Web Bookmark..."));
             append_menu_item(file_menu, IDM_NEW_LOCAL, &self.bindings.label(3, tr(lang, "新建默认本地终端(&L)", "New &Local Shell")));
+            append_menu_item(file_menu, IDM_SESSION_MANAGER, tr(lang, "会话管理器 (搜索/批量/排序)...", "Session Manager..."));
 
             // Discovered local shells & WSL distributions submenu (Task 1.3)
             let shell_menu = CreatePopupMenu();

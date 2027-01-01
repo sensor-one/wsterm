@@ -362,12 +362,44 @@ pub struct SessionConfig {
     /// Per-session terminal input overrides (None fields inherit global AppSettings::input).
     #[serde(default)]
     pub input_overrides: SessionInputOverrides,
+    /// Display sort order within a group (lower comes first).
+    #[serde(default)]
+    pub sort_order: i32,
     /// Notes / description.
     pub description: String,
     pub updated_at: DateTime<Utc>,
 }
 
 impl SessionConfig {
+    /// Protocol-native default `$TERM` when neither the session nor global settings specify one.
+    pub fn protocol_default_term_type(protocol: Protocol) -> &'static str {
+        match protocol {
+            Protocol::Telnet => "xterm",
+            _ => DEFAULT_TERM_TYPE,
+        }
+    }
+
+    /// Resolve effective `$TERM`:
+    /// 1. Explicit per-session override (`!self.term_type.trim().is_empty()`)
+    /// 2. Global default (`!global_default.trim().is_empty()`)
+    /// 3. Protocol default (`xterm` for Telnet, `xterm-256color` for SSH/RLogin/LocalShell)
+    pub fn effective_term_type(&self, global_default: &str) -> String {
+        let per_session = self.term_type.trim();
+        if !per_session.is_empty() {
+            return normalize_term_type(per_session);
+        }
+        let per_global = global_default.trim();
+        if !per_global.is_empty() {
+            return normalize_term_type(per_global);
+        }
+        Self::protocol_default_term_type(self.protocol).to_string()
+    }
+
+    /// True when this session inherits the global `$TERM` rather than pinning an explicit override.
+    pub fn inherits_global_term_type(&self) -> bool {
+        self.term_type.trim().is_empty()
+    }
+
     /// Validate the entire route before credentials are read or a socket is opened.
     pub fn ssh_route<'a>(&'a self, sessions: &'a [Self]) -> Result<Vec<&'a Self>, String> {
         let mut chain = vec![self];
@@ -397,7 +429,7 @@ impl SessionConfig {
             encrypted_password: None,
             private_key_path: None,
             encrypted_passphrase: None,
-            term_type: DEFAULT_TERM_TYPE.to_string(),
+            term_type: String::new(),
             encoding: "UTF-8".to_string(),
             serial: SerialConfig::default(),
             local_shell: LocalShellConfig::default(),
@@ -406,6 +438,7 @@ impl SessionConfig {
             rdp: RdpConfig::default(),
             quick_cmd_group: None,
             input_overrides: SessionInputOverrides::default(),
+            sort_order: 0,
             description: String::new(),
             updated_at: Utc::now(),
         }
@@ -925,5 +958,19 @@ mod tests {
         assert_eq!(normalize_term_type("  "), "xterm-256color");
         assert_eq!(normalize_term_type("MyTerm"), "MyTerm");
         assert_eq!(normalize_term_type("bad term"), DEFAULT_TERM_TYPE);
+
+        // M10.2: Inheritance vs explicit override vs protocol default
+        let mut ssh = SessionConfig::new_ssh("s1", "10.0.0.1", 22, "ops");
+        let telnet = SessionConfig::new_telnet("t1", "10.0.0.2", 23);
+        assert!(ssh.inherits_global_term_type());
+        assert_eq!(ssh.effective_term_type(""), "xterm-256color");
+        assert_eq!(telnet.effective_term_type(""), "xterm");
+        assert_eq!(ssh.effective_term_type("vt100"), "vt100");
+        assert_eq!(telnet.effective_term_type("vt100"), "vt100");
+        ssh.term_type = "vt220".to_string();
+        assert!(!ssh.inherits_global_term_type());
+        assert_eq!(ssh.effective_term_type("dumb"), "vt220");
+        ssh.term_type.clear();
+        assert_eq!(ssh.effective_term_type("dumb"), "dumb");
     }
 }

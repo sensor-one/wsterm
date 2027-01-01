@@ -44,7 +44,7 @@ impl MainApp {
             private_key_path: session.private_key_path.clone(),
             passphrase,
             expected_host_fingerprint,
-            term_type: normalize_term_type(&session.term_type),
+            term_type: session.effective_term_type(&self.settings.default_term_type),
             keepalive_secs: self.settings.ssh_keepalive_secs,
             cols,
             rows,
@@ -68,7 +68,7 @@ impl MainApp {
         String,
     ) {
         let wake = self.wake_callback();
-        let term_type = normalize_term_type(&session.term_type);
+        let term_type = session.effective_term_type(&self.settings.default_term_type);
         match session.protocol {
             Protocol::LocalShell => match spawn_local_shell(
                 session.local_shell.clone(),
@@ -203,26 +203,18 @@ impl MainApp {
                     }
                 }
             }
-            Protocol::Serial => {
-                let mut s = SessionConfig::new_serial(
-                    &parsed.host,
-                    &parsed.host,
-                    parsed.serial_baud.unwrap_or(115200),
-                );
-                s.term_type = self.settings.default_term_type.clone();
-                s
-            }
+            Protocol::Serial => SessionConfig::new_serial(
+                &parsed.host,
+                &parsed.host,
+                parsed.serial_baud.unwrap_or(115200),
+            ),
             Protocol::Telnet => {
                 let label = format!("telnet://{}", parsed.host);
-                let mut s = SessionConfig::new_telnet(label, parsed.host, parsed.port);
-                s.term_type = self.settings.default_term_type.clone();
-                s
+                SessionConfig::new_telnet(label, parsed.host, parsed.port)
             }
             Protocol::RLogin => {
                 let label = format!("rlogin://{}@{}", parsed.username, parsed.host);
-                let mut s = SessionConfig::new_rlogin(label, parsed.host, parsed.port, parsed.username);
-                s.term_type = self.settings.default_term_type.clone();
-                s
+                SessionConfig::new_rlogin(label, parsed.host, parsed.port, parsed.username)
             }
             Protocol::Rdp => {
                 let label = format!("rdp://{}", parsed.host);
@@ -235,25 +227,20 @@ impl MainApp {
             Protocol::Web => SessionConfig::new_web(&parsed.host, &parsed.host),
             Protocol::Sftp => {
                 let label = format!("sftp://{}@{}", parsed.username, parsed.host);
-                let mut s = SessionConfig::new_sftp(label, parsed.host, parsed.port, parsed.username);
-                s.term_type = self.settings.default_term_type.clone();
-                s
+                SessionConfig::new_sftp(label, parsed.host, parsed.port, parsed.username)
             }
             Protocol::Ssh => {
                 let label = format!("{}@{}", parsed.username, parsed.host);
-                let mut s = SessionConfig::new_ssh(label, parsed.host, parsed.port, parsed.username);
-                s.term_type = self.settings.default_term_type.clone();
-                s
+                SessionConfig::new_ssh(label, parsed.host, parsed.port, parsed.username)
             }
         };
         self.open_session(&sess, if pwd.is_empty() { None } else { Some(pwd) });
     }
 
     pub(in crate::app) fn save_pane_as_session(&mut self, pane_id: PaneId) {
-        let Some(mut draft) = self.pane_by_id(pane_id).map(|p| p.launch_config.clone()) else {
+        let Some(draft) = self.pane_by_id(pane_id).map(build_save_as_draft) else {
             return;
         };
-        draft.id = Uuid::new_v4().to_string();
         if let Some(saved) =
             show_session_editor_dialog(self.hinst, self.hwnd, &draft, true, &self.sessions)
         {
@@ -264,6 +251,7 @@ impl MainApp {
                 self.refresh_session_tree();
                 if let Some(p) = self.pane_by_id_mut(pane_id) {
                     p.session_id = Some(saved.id.clone());
+                    p.quick_cmd_group = saved.quick_cmd_group.clone();
                     p.launch_config = saved.clone();
                     p.title = saved.name.clone();
                 }
@@ -276,5 +264,221 @@ impl MainApp {
             }
             self.update_status_bar();
         }
+    }
+
+    pub(in crate::app) fn open_session_manager(&mut self) {
+        use crate::dialogs::{show_session_manager_dialog, SessionManagerAction};
+        loop {
+            let Some(action) = show_session_manager_dialog(self.hinst, self.hwnd, &self.sessions)
+            else {
+                break;
+            };
+            match action {
+                SessionManagerAction::Connect(sid) => {
+                    if let Some(s) = self.sessions.iter().find(|x| x.id == sid).cloned() {
+                        self.open_session(&s, None);
+                    }
+                    break;
+                }
+                SessionManagerAction::Edit(sid) => {
+                    if let Some(orig) = self.sessions.iter().find(|x| x.id == sid).cloned() {
+                        if let Some(saved) = show_session_editor_dialog(
+                            self.hinst,
+                            self.hwnd,
+                            &orig,
+                            false,
+                            &self.sessions,
+                        ) {
+                            if let Err(e) = self.storage.upsert_session(&saved) {
+                                self.toast_msg = format!("更新会话失败: {e}");
+                            } else {
+                                self.sessions = self.storage.list_sessions().unwrap_or_default();
+                                self.refresh_session_tree();
+                                self.toast_msg = format!("已更新会话「{}」", saved.name);
+                            }
+                            self.update_status_bar();
+                        }
+                    }
+                }
+                SessionManagerAction::Duplicate(sid) => {
+                    if let Some(orig) = self.sessions.iter().find(|x| x.id == sid).cloned() {
+                        let mut copy = orig.clone();
+                        copy.id = Uuid::new_v4().to_string();
+                        copy.name = format!("{} (副本)", orig.name);
+                        let mut idx = 2usize;
+                        while self.sessions.iter().any(|s| s.name == copy.name) {
+                            copy.name = format!("{} (副本 {idx})", orig.name);
+                            idx += 1;
+                        }
+                        if self.storage.upsert_session(&copy).is_ok() {
+                            self.sessions = self.storage.list_sessions().unwrap_or_default();
+                            self.refresh_session_tree();
+                            self.toast_msg = format!("已复制会话「{}」", copy.name);
+                            self.update_status_bar();
+                        }
+                    }
+                }
+                SessionManagerAction::BatchMoveGroup { ids, group } => {
+                    match self.storage.batch_move_sessions_group(&ids, &group) {
+                        Ok(n) => {
+                            self.sessions = self.storage.list_sessions().unwrap_or_default();
+                            self.refresh_session_tree();
+                            self.toast_msg = format!("已将 {n} 个会话移动到分组「{group}」");
+                        }
+                        Err(e) => self.toast_msg = format!("批量移动分组失败: {e}"),
+                    }
+                    self.update_status_bar();
+                }
+                SessionManagerAction::BatchDelete(ids) => {
+                    match self.storage.batch_delete_sessions(&ids) {
+                        Ok((deleted, blocked)) => {
+                            self.sessions = self.storage.list_sessions().unwrap_or_default();
+                            let deleted_set: HashSet<String> = ids
+                                .into_iter()
+                                .filter(|id| !self.sessions.iter().any(|s| s.id == *id))
+                                .collect();
+                            for p in &mut self.panes {
+                                if p.session_id
+                                    .as_ref()
+                                    .map(|sid| deleted_set.contains(sid))
+                                    .unwrap_or(false)
+                                {
+                                    p.session_id = None;
+                                }
+                            }
+                            self.refresh_session_tree();
+                            self.toast_msg = if blocked.is_empty() {
+                                format!("已批量删除 {deleted} 个会话")
+                            } else {
+                                format!(
+                                    "已删除 {deleted} 个会话；{} 正作为跳板机使用已跳过",
+                                    blocked.join("、")
+                                )
+                            };
+                        }
+                        Err(e) => self.toast_msg = format!("批量删除失败: {e}"),
+                    }
+                    self.update_status_bar();
+                }
+                SessionManagerAction::Reorder(ordered_ids) => {
+                    if self.storage.reorder_sessions(&ordered_ids).is_ok() {
+                        self.sessions = self.storage.list_sessions().unwrap_or_default();
+                        self.refresh_session_tree();
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Build a Save-As `SessionConfig` draft from a pane, preserving the pane's active quick-command
+/// group even for temporary (quick-connect) sessions (M10.3 regression fix).
+pub(crate) fn build_save_as_draft(pane: &TerminalPane) -> SessionConfig {
+    let mut draft = pane.launch_config.clone();
+    draft.id = Uuid::new_v4().to_string();
+    draft.quick_cmd_group = pane
+        .quick_cmd_group
+        .clone()
+        .or_else(|| pane.launch_config.quick_cmd_group.clone());
+    draft
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn m10_1_batch_move_delete_reorder_and_stable_identity() {
+        let db = Storage::open_in_memory().unwrap();
+        let gw = SessionConfig::new_ssh("gw", "10.0.0.1", 22, "ops");
+        let mut s1 = SessionConfig::new_ssh("app-a", "10.0.0.2", 22, "ops");
+        s1.jump_session_id = Some(gw.id.clone());
+        let s2 = SessionConfig::new_ssh("app-b", "10.0.0.3", 22, "ops");
+        db.import_sessions(&[gw.clone(), s1.clone(), s2.clone()]).unwrap();
+
+        // Batch move group
+        assert_eq!(
+            db.batch_move_sessions_group(&[s1.id.clone(), s2.id.clone()], "Prod/Apps")
+                .unwrap(),
+            2
+        );
+        // Reorder app-b ahead of app-a
+        db.reorder_sessions(&[s2.id.clone(), s1.id.clone()]).unwrap();
+        let listed = db.list_sessions().unwrap();
+        let prod_apps: Vec<&str> = listed
+            .iter()
+            .filter(|s| s.group == "Prod/Apps")
+            .map(|s| s.name.as_str())
+            .collect();
+        assert_eq!(prod_apps, vec!["app-b", "app-a"]);
+
+        // Batch delete protects gw while app-a still references it, but deletes app-b cleanly
+        let (deleted, blocked) = db
+            .batch_delete_sessions(&[gw.id.clone(), s2.id.clone()])
+            .unwrap();
+        assert_eq!(deleted, 1);
+        assert_eq!(blocked, vec!["gw".to_string()]);
+    }
+
+    #[test]
+    fn m10_3_temp_session_selected_quick_group_survives_save_as_and_reopen() {
+        let tmp_db =
+            std::env::temp_dir().join(format!("fosterm_m10_3_{}.db", Uuid::new_v4().simple()));
+        let cfg = SessionConfig::new_ssh("temp-host", "10.1.2.3", 22, "ops");
+        let mut temp_pane = TerminalPane {
+            pane_id: PaneId(1),
+            epoch: ConnectionEpoch(1),
+            canvas_hwnd: ptr::null_mut(),
+            alive_token: Arc::new(AtomicBool::new(true)),
+            write_token: Arc::new(AtomicBool::new(true)),
+            session_id: None, // temporary session!
+            launch_config: cfg,
+            title: "temp-host".to_string(),
+            protocol: Protocol::Ssh,
+            term_type: "xterm-256color".to_string(),
+            status: TabStatus::Connected,
+            status_text: String::new(),
+            engine: TerminalEngine::new(80, 24, 1000),
+            decoder: StreamDecoder::new(TextEncoding::Utf8),
+            input: PaneInputState::new(),
+            input_overrides: fosterm_core::SessionInputOverrides::default(),
+            selection: PaneSelection::default(),
+            read_only: false,
+            logger: None,
+            paced_paste_cancel: None,
+            search_matches: Vec::new(),
+            active_match: None,
+            transport: None,
+            event_rx: None,
+            sftp: TabSftpState::new(),
+            sftp_only_tab: false,
+            quick_cmd_group: None,
+            last_pty_size: (80, 24),
+        };
+
+        // User switches quick-command group to "Cisco" on temporary tab before Save-As
+        temp_pane.quick_cmd_group = Some("Cisco".to_string());
+        temp_pane.launch_config.quick_cmd_group = Some("Cisco".to_string());
+
+        let mut draft = build_save_as_draft(&temp_pane);
+        draft.name = "Promoted-Switch".to_string();
+        assert_eq!(draft.quick_cmd_group.as_deref(), Some("Cisco"));
+        assert!(draft.inherits_global_term_type(), "save-as must not freeze TERM");
+
+        {
+            let storage = Storage::open(&tmp_db).unwrap();
+            storage.upsert_session(&draft).unwrap();
+        }
+        {
+            let reopened = Storage::open(&tmp_db).unwrap();
+            let sessions = reopened.list_sessions().unwrap();
+            let saved = sessions
+                .iter()
+                .find(|s| s.name == "Promoted-Switch")
+                .unwrap();
+            assert_eq!(saved.quick_cmd_group.as_deref(), Some("Cisco"));
+            assert_eq!(saved.effective_term_type("vt100"), "vt100");
+        }
+        let _ = std::fs::remove_file(&tmp_db);
     }
 }

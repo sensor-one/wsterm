@@ -191,6 +191,10 @@ impl Storage {
             [],
         );
         let _ = self.conn.execute(
+            "ALTER TABLE sessions ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = self.conn.execute(
             "ALTER TABLE quick_commands ADD COLUMN color TEXT NOT NULL DEFAULT ''",
             [],
         );
@@ -204,9 +208,10 @@ impl Storage {
             "SELECT id, name, group_path, protocol, host, port, username, auth_method,
                     encrypted_password, private_key_path, encrypted_passphrase, term_type,
                     encoding, serial_json, local_shell_json, quick_cmd_group,
-                    input_overrides_json, description, updated_at, COALESCE(ext_json, '{}')
+                    input_overrides_json, description, updated_at, COALESCE(ext_json, '{}'),
+                    COALESCE(sort_order, 0)
              FROM sessions
-             ORDER BY group_path COLLATE NOCASE ASC, name COLLATE NOCASE ASC",
+             ORDER BY group_path COLLATE NOCASE ASC, sort_order ASC, name COLLATE NOCASE ASC",
         )?;
         let rows = stmt.query_map([], |row| {
             let protocol_str: String = row.get(3)?;
@@ -241,6 +246,7 @@ impl Storage {
                 rdp: ext.rdp,
                 quick_cmd_group: row.get(15)?,
                 input_overrides: serde_json::from_str(&input_json).unwrap_or_default(),
+                sort_order: row.get::<_, i64>(20)? as i32,
                 description: row.get(17)?,
                 updated_at: DateTime::parse_from_rfc3339(&updated_str)
                     .map(|dt| dt.with_timezone(&Utc))
@@ -291,8 +297,8 @@ impl Storage {
                 id, name, group_path, protocol, host, port, username, auth_method,
                 encrypted_password, private_key_path, encrypted_passphrase, term_type,
                 encoding, serial_json, local_shell_json, quick_cmd_group,
-                input_overrides_json, description, updated_at, ext_json
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
+                input_overrides_json, description, updated_at, ext_json, sort_order
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
              ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 group_path = excluded.group_path,
@@ -312,7 +318,8 @@ impl Storage {
                 input_overrides_json = excluded.input_overrides_json,
                 description = excluded.description,
                 updated_at = excluded.updated_at,
-                ext_json = excluded.ext_json",
+                ext_json = excluded.ext_json,
+                sort_order = excluded.sort_order",
             params![
                 session.id,
                 session.name,
@@ -334,6 +341,7 @@ impl Storage {
                 session.description,
                 updated_at,
                 ext_json,
+                session.sort_order as i64,
             ],
         )?;
         Ok(())
@@ -377,6 +385,63 @@ impl Storage {
             return Err(StorageError::JumpInUse(user.name));
         }
         tx.execute("DELETE FROM sessions WHERE id = ?1", params![id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Atomically move multiple sessions to `new_group` (M10.1 batch op).
+    pub fn batch_move_sessions_group(&self, ids: &[String], new_group: &str) -> Result<usize, StorageError> {
+        let grp = if new_group.trim().is_empty() { "Default" } else { new_group.trim() };
+        let now = Utc::now().to_rfc3339();
+        let tx = self.conn.unchecked_transaction()?;
+        let mut moved = 0usize;
+        for id in ids {
+            moved += tx.execute(
+                "UPDATE sessions SET group_path = ?1, updated_at = ?2 WHERE id = ?3",
+                params![grp, now, id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(moved)
+    }
+
+    /// Atomically delete multiple sessions, protecting any target still referenced as a jump host
+    /// by a remaining (non-deleted) session. Returns `(deleted_count, blocked_names)`.
+    pub fn batch_delete_sessions(&self, ids: &[String]) -> Result<(usize, Vec<String>), StorageError> {
+        let target_set: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
+        let tx = self.conn.unchecked_transaction()?;
+        let all = self.list_sessions()?;
+        let mut blocked = Vec::new();
+        let mut deletable = Vec::new();
+        for id in ids {
+            let referenced_by_survivor = all.iter().any(|s| {
+                !target_set.contains(s.id.as_str()) && s.jump_session_id.as_deref() == Some(id.as_str())
+            });
+            if referenced_by_survivor {
+                if let Some(s) = all.iter().find(|x| &x.id == id) {
+                    blocked.push(s.name.clone());
+                }
+            } else {
+                deletable.push(id.as_str());
+            }
+        }
+        let mut deleted = 0usize;
+        for id in deletable {
+            deleted += tx.execute("DELETE FROM sessions WHERE id = ?1", params![id])?;
+        }
+        tx.commit()?;
+        Ok((deleted, blocked))
+    }
+
+    /// Persist explicit display order across a slice of session IDs (M10.1 reorder).
+    pub fn reorder_sessions(&self, ordered_ids: &[String]) -> Result<(), StorageError> {
+        let tx = self.conn.unchecked_transaction()?;
+        for (idx, id) in ordered_ids.iter().enumerate() {
+            tx.execute(
+                "UPDATE sessions SET sort_order = ?1 WHERE id = ?2",
+                params![idx as i64, id],
+            )?;
+        }
         tx.commit()?;
         Ok(())
     }

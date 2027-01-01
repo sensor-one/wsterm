@@ -36,8 +36,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT,
     CB_SETCURSEL,
     ES_AUTOHSCROLL, ES_MULTILINE, ES_PASSWORD, ES_READONLY, ES_WANTRETURN, GWLP_USERDATA,
-    IDC_ARROW, LBS_NOINTEGRALHEIGHT, LBS_NOTIFY, LB_ADDSTRING, LB_GETCURSEL, LB_RESETCONTENT,
-    LB_SETCURSEL, MSG, SW_SHOW, WM_CLOSE, WM_COMMAND, WM_KEYDOWN, WM_SETFONT, WNDCLASSW, WS_BORDER,
+    IDC_ARROW, LBS_EXTENDEDSEL, LBS_NOINTEGRALHEIGHT, LBS_NOTIFY, LB_ADDSTRING, LB_GETCURSEL,
+    LB_GETSELCOUNT, LB_GETSELITEMS, LB_RESETCONTENT, LB_SETCURSEL, MSG, SW_SHOW, WM_CLOSE,
+    WM_COMMAND, WM_KEYDOWN, WM_SETFONT, WNDCLASSW, WS_BORDER,
     WS_CAPTION, WS_CHILD, WS_EX_DLGMODALFRAME, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
     WS_VSCROLL,
 };
@@ -424,11 +425,23 @@ pub fn show_session_editor_dialog(
             jump_labels.push(format!("跳板机不可用，请重新选择 ({id})"));
         }
     }
-    let mut term_names = SUPPORTED_TERM_TYPES.to_vec();
-    if !term_names.iter().any(|name| name.eq_ignore_ascii_case(&initial.term_type)) {
-        term_names.push(initial.term_type.as_str());
+    let mut term_labels: Vec<&str> = vec!["继承全局设置"];
+    let mut term_values: Vec<String> = vec![String::new()];
+    for &t in SUPPORTED_TERM_TYPES {
+        term_labels.push(t);
+        term_values.push(t.to_string());
     }
-    let term_names_for_save: Vec<String> = term_names.iter().map(|s| s.to_string()).collect();
+    let init_term_trim = initial.term_type.trim();
+    if !init_term_trim.is_empty()
+        && !term_values
+            .iter()
+            .skip(1)
+            .any(|name| name.eq_ignore_ascii_case(init_term_trim))
+    {
+        term_labels.push(init_term_trim);
+        term_values.push(init_term_trim.to_string());
+    }
+    let term_names_for_save = term_values;
     let jump_idx = initial
         .jump_session_id
         .as_ref()
@@ -530,11 +543,18 @@ pub fn show_session_editor_dialog(
 
             let y7 = row(&mut y, "终端类型 / 编码:");
             let h_term = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(128), s(y7), s(174), s(200), ID_TERM);
-            let term_idx = term_names
-                .iter()
-                .position(|&t| t.eq_ignore_ascii_case(&initial.term_type))
-                .unwrap_or(0);
-            add_combo_items(h_term, &term_names, term_idx);
+            let term_idx = if initial.term_type.trim().is_empty() {
+                0
+            } else {
+                term_labels
+                    .iter()
+                    .enumerate()
+                    .skip(1)
+                    .find(|(_, t)| t.eq_ignore_ascii_case(initial.term_type.trim()))
+                    .map(|(i, _)| i)
+                    .unwrap_or(0)
+            };
+            add_combo_items(h_term, &term_labels, term_idx);
 
             let h_enc = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(308), s(y7), s(120), s(100), 221);
             let enc_idx = if initial.encoding.eq_ignore_ascii_case("GBK") { 1 } else { 0 };
@@ -690,9 +710,15 @@ pub fn show_session_editor_dialog(
                         out_session.auth_method = AuthMethod::PrivateKey;
                     }
                     let term_idx = unsafe { SendMessageW(cs[8], CB_GETCURSEL, 0, 0) }.max(0) as usize;
-                    out_session.term_type = normalize_term_type(
-                        term_names_for_save.get(term_idx).map(String::as_str).unwrap_or("xterm-256color"),
-                    );
+                    let raw_term = term_names_for_save
+                        .get(term_idx)
+                        .map(String::as_str)
+                        .unwrap_or("");
+                    out_session.term_type = if raw_term.trim().is_empty() {
+                        String::new()
+                    } else {
+                        normalize_term_type(raw_term)
+                    };
                     let com_idx = unsafe { SendMessageW(cs[9], CB_GETCURSEL, 0, 0) }.max(0) as usize;
                     if let Some(p) = com_labels_cmd.borrow().get(com_idx) {
                         out_session.serial.port_name = p.clone();
@@ -1763,7 +1789,246 @@ pub fn show_windterm_source_dialog(
     }
 }
 
-/// Source selection dialog for SecureCRT session import (Sessions directory, XML export, or auto-detect).
+/// Actions returned from the independent Session Manager dialog (M10.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionManagerAction {
+    Connect(String),
+    Edit(String),
+    Duplicate(String),
+    BatchMoveGroup { ids: Vec<String>, group: String },
+    BatchDelete(Vec<String>),
+    Reorder(Vec<String>),
+}
+
+/// Independent Session Manager dialog supporting search, multi-select batch move/delete,
+/// priority reorder (Up/Down), connect, edit, and duplicate (M10.1).
+pub fn show_session_manager_dialog(
+    hinst: HINSTANCE,
+    owner: HWND,
+    sessions: &[SessionConfig],
+) -> Option<SessionManagerAction> {
+    const ID_FILTER: u16 = 620;
+    const ID_LIST: u16 = 621;
+    const ID_CONNECT: u16 = 622;
+    const ID_EDIT: u16 = 623;
+    const ID_DUP: u16 = 624;
+    const ID_MOVE_UP: u16 = 625;
+    const ID_MOVE_DOWN: u16 = 626;
+    const ID_BATCH_GROUP: u16 = 627;
+    const ID_BATCH_DEL: u16 = 628;
+    const ID_CLOSE: u16 = 629;
+
+    let all_sessions = std::rc::Rc::new(std::cell::RefCell::new(sessions.to_vec()));
+    let visible_ids = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let filter_hwnd = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+    let list_hwnd = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+    let action_slot = std::rc::Rc::new(std::cell::RefCell::new(None::<SessionManagerAction>));
+
+    let populate = {
+        let all = all_sessions.clone();
+        let vis = visible_ids.clone();
+        let fh = filter_hwnd.clone();
+        let lh = list_hwnd.clone();
+        std::rc::Rc::new(move || {
+            let lb = lh.get();
+            if lb.is_null() {
+                return;
+            }
+            let kw = if fh.get().is_null() {
+                String::new()
+            } else {
+                get_window_text(fh.get()).trim().to_ascii_lowercase()
+            };
+            unsafe { SendMessageW(lb, LB_RESETCONTENT, 0, 0) };
+            let mut ids = Vec::new();
+            for s in all.borrow().iter() {
+                let target = if s.protocol == Protocol::Serial {
+                    format!("{}@{}bps", s.serial.port_name, s.serial.baud_rate)
+                } else if s.port > 0 {
+                    format!("{}:{}", s.host, s.port)
+                } else {
+                    s.host.clone()
+                };
+                let row_text = format!(
+                    "[{}] {}  |  {}  |  {}  |  TERM:{}",
+                    s.protocol.label(),
+                    s.name,
+                    s.group,
+                    target,
+                    if s.inherits_global_term_type() {
+                        "继承"
+                    } else {
+                        s.term_type.as_str()
+                    }
+                );
+                if !kw.is_empty() && !row_text.to_ascii_lowercase().contains(&kw) {
+                    continue;
+                }
+                let w = to_wide(&row_text);
+                unsafe { SendMessageW(lb, LB_ADDSTRING, 0, w.as_ptr() as isize) };
+                ids.push(s.id.clone());
+            }
+            *vis.borrow_mut() = ids;
+        })
+    };
+
+    let pop_build = populate.clone();
+    let pop_cmd = populate.clone();
+    let fh_build = filter_hwnd.clone();
+    let lh_build = list_hwnd.clone();
+    let lh_cmd = list_hwnd.clone();
+    let vis_cmd = visible_ids.clone();
+    let all_cmd = all_sessions.clone();
+    let act_cmd = action_slot.clone();
+
+    let selected_ids_fn = move |lb: HWND, vis: &[String]| -> Vec<String> {
+        let count = unsafe { SendMessageW(lb, LB_GETSELCOUNT, 0, 0) };
+        if count <= 0 {
+            return Vec::new();
+        }
+        let mut indices = vec![0i32; count as usize];
+        let got = unsafe {
+            SendMessageW(
+                lb,
+                LB_GETSELITEMS,
+                count as usize,
+                indices.as_mut_ptr() as isize,
+            )
+        };
+        let mut out = Vec::new();
+        for &idx in indices.iter().take(got.max(0) as usize) {
+            if let Some(id) = vis.get(idx as usize) {
+                out.push(id.clone());
+            }
+        }
+        out
+    };
+
+    run_modal_window(
+        hinst,
+        owner,
+        owner,
+        "会话管理器 / Session Manager",
+        640,
+        440,
+        |dlg, font, dpi| {
+            let s = |v| scale_px(v, dpi);
+            mk_ctrl(hinst, dlg, font, "STATIC", "搜索会话（名称/分组/主机/协议）:", 0, s(14), s(14), s(220), s(20), 0);
+            let h_f = mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "EDIT",
+                "",
+                WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP,
+                s(236),
+                s(10),
+                s(376),
+                s(24),
+                ID_FILTER,
+            );
+            fh_build.set(h_f);
+            let h_lb = mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "LISTBOX",
+                "",
+                WS_BORDER | WS_VSCROLL | LBS_EXTENDEDSEL as u32 | LBS_NOTIFY as u32 | WS_TABSTOP,
+                s(14),
+                s(42),
+                s(598),
+                s(298),
+                ID_LIST,
+            );
+            lh_build.set(h_lb);
+            pop_build();
+
+            let by = 352;
+            mk_ctrl(hinst, dlg, font, "BUTTON", "连接", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(14), s(by), s(64), s(28), ID_CONNECT);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "编辑", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(84), s(by), s(60), s(28), ID_EDIT);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "复制", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(150), s(by), s(60), s(28), ID_DUP);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "上移", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(218), s(by), s(56), s(28), ID_MOVE_UP);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "下移", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(280), s(by), s(56), s(28), ID_MOVE_DOWN);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "批量改组...", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(344), s(by), s(94), s(28), ID_BATCH_GROUP);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "批量删除", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(444), s(by), s(80), s(28), ID_BATCH_DEL);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "关闭", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(532), s(by), s(80), s(28), ID_CLOSE);
+            unsafe { SetFocus(h_f) };
+        },
+        move |dlg, cmd| {
+            if cmd == ID_FILTER {
+                pop_cmd();
+                return None;
+            }
+            let lb = lh_cmd.get();
+            let vis = vis_cmd.borrow().clone();
+            let sel = selected_ids_fn(lb, &vis);
+            match cmd {
+                ID_CONNECT => {
+                    let first = sel.into_iter().next()?;
+                    *act_cmd.borrow_mut() = Some(SessionManagerAction::Connect(first));
+                    Some(ID_CONNECT)
+                }
+                ID_EDIT => {
+                    let first = sel.into_iter().next()?;
+                    *act_cmd.borrow_mut() = Some(SessionManagerAction::Edit(first));
+                    Some(ID_EDIT)
+                }
+                ID_DUP => {
+                    let first = sel.into_iter().next()?;
+                    *act_cmd.borrow_mut() = Some(SessionManagerAction::Duplicate(first));
+                    Some(ID_DUP)
+                }
+                ID_MOVE_UP | ID_MOVE_DOWN => {
+                    let first = sel.into_iter().next()?;
+                    let mut list = all_cmd.borrow_mut();
+                    let pos = list.iter().position(|s| s.id == first)?;
+                    let target = if cmd == ID_MOVE_UP {
+                        pos.checked_sub(1)?
+                    } else if pos + 1 < list.len() {
+                        pos + 1
+                    } else {
+                        return None;
+                    };
+                    list.swap(pos, target);
+                    let ordered: Vec<String> = list.iter().map(|s| s.id.clone()).collect();
+                    *act_cmd.borrow_mut() = Some(SessionManagerAction::Reorder(ordered));
+                    Some(cmd)
+                }
+                ID_BATCH_GROUP => {
+                    if sel.is_empty() {
+                        return None;
+                    }
+                    let grp = show_text_input_dialog(
+                        hinst,
+                        dlg,
+                        dlg,
+                        "批量移动到分组",
+                        "请输入目标分组路径（支持多级如 Prod/Core）:",
+                        "Default",
+                    )?;
+                    *act_cmd.borrow_mut() = Some(SessionManagerAction::BatchMoveGroup {
+                        ids: sel,
+                        group: grp,
+                    });
+                    Some(ID_BATCH_GROUP)
+                }
+                ID_BATCH_DEL => {
+                    if sel.is_empty() {
+                        return None;
+                    }
+                    *act_cmd.borrow_mut() = Some(SessionManagerAction::BatchDelete(sel));
+                    Some(ID_BATCH_DEL)
+                }
+                ID_CLOSE => Some(ID_CLOSE),
+                _ => None,
+            }
+        },
+    );
+
+    let out = action_slot.borrow_mut().take();
+    out
+}
 pub fn show_securecrt_source_dialog(
     hinst: HINSTANCE,
     owner: HWND,
@@ -2050,11 +2315,18 @@ pub fn show_settings_dialog(
 
             let y2 = row(&mut y, "默认终端类型 ($TERM):");
             let h_term = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(172), s(y2), s(232), s(200), 412);
-            let t_idx = SUPPORTED_TERM_TYPES
-                .iter()
-                .position(|&t| t.eq_ignore_ascii_case(&current.default_term_type))
-                .unwrap_or(0);
-            add_combo_items(h_term, SUPPORTED_TERM_TYPES, t_idx);
+            let mut global_term_labels = vec!["协议默认 (SSH:xterm-256color / Telnet:xterm)"];
+            global_term_labels.extend_from_slice(SUPPORTED_TERM_TYPES);
+            let t_idx = if current.default_term_type.trim().is_empty() {
+                0
+            } else {
+                SUPPORTED_TERM_TYPES
+                    .iter()
+                    .position(|&t| t.eq_ignore_ascii_case(current.default_term_type.trim()))
+                    .map(|i| i + 1)
+                    .unwrap_or(0)
+            };
+            add_combo_items(h_term, &global_term_labels, t_idx);
 
             let y3 = row(&mut y, "快捷按钮宽度 (0=自适应):");
             let h_qbw = mk_ctrl(hinst, dlg, font, "EDIT", &current.quick_cmd_button_width.to_string(), WS_BORDER | WS_TABSTOP, s(172), s(y3), s(80), s(22), 413);
@@ -2121,9 +2393,16 @@ pub fn show_settings_dialog(
                         draft.font_size = fs.clamp(8.0, 28.0);
                     }
                     let t_idx = unsafe { SendMessageW(cs[2], CB_GETCURSEL, 0, 0) }.max(0) as usize;
-                    draft.default_term_type = normalize_term_type(
-                        SUPPORTED_TERM_TYPES.get(t_idx).copied().unwrap_or("xterm-256color"),
-                    );
+                    draft.default_term_type = if t_idx == 0 {
+                        String::new()
+                    } else {
+                        normalize_term_type(
+                            SUPPORTED_TERM_TYPES
+                                .get(t_idx - 1)
+                                .copied()
+                                .unwrap_or("xterm-256color"),
+                        )
+                    };
                     if let Ok(w) = get_window_text(cs[3]).trim().parse::<u32>() {
                         draft.quick_cmd_button_width = w.min(300);
                     }
