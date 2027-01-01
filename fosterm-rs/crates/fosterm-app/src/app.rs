@@ -18,7 +18,7 @@ use crate::dialogs::{
     show_sftp_conflict_dialog, show_storage_error_dialog, show_text_input_dialog,
     show_transfer_queue_dialog, StorageFailureAction, TransferQueueAction,
 };
-use crate::ext_launch::{launch_rdp_session, launch_web_session};
+use crate::ext_launch::{launch_rdp_session, launch_vnc_session, launch_web_session};
 use crate::i18n::{tr, UiChromeLabels};
 use crate::logger::SessionLogger;
 use crate::pane::{
@@ -137,6 +137,7 @@ const IDM_NEW_TELNET: u16 = 1010;
 const IDM_NEW_RLOGIN: u16 = 1011;
 const IDM_NEW_RDP: u16 = 1012;
 const IDM_NEW_WEB: u16 = 1013;
+const IDM_NEW_VNC: u16 = 1016;
 const IDM_IMPORT_LEGACY_DB: u16 = 1008;
 const IDM_IMPORT_CRT_SESSIONS: u16 = 1004;
 const IDM_IMPORT_CRT_BUTTONS: u16 = 1005;
@@ -668,6 +669,7 @@ impl MainApp {
             append_menu_item(file_menu, IDM_NEW_RLOGIN, tr(lang, "新建 RLogin 会话...", "New RLogin Session..."));
             append_menu_item(file_menu, IDM_NEW_SERIAL, tr(lang, "新建串口会话(&R)...", "New Se&rial Session..."));
             append_menu_item(file_menu, IDM_NEW_RDP, tr(lang, "新建 RDP 远程桌面...", "New RDP Session..."));
+            append_menu_item(file_menu, IDM_NEW_VNC, tr(lang, "新建 VNC 远程桌面...", "New VNC Session..."));
             append_menu_item(file_menu, IDM_NEW_WEB, tr(lang, "新建 Web 收藏...", "New Web Bookmark..."));
             append_menu_item(file_menu, IDM_NEW_LOCAL, &self.bindings.label(3, tr(lang, "新建默认本地终端(&L)", "New &Local Shell")));
             append_menu_item(file_menu, IDM_SESSION_MANAGER, tr(lang, "会话管理器 (搜索/批量/排序)...", "Session Manager..."));

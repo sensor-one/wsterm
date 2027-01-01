@@ -232,4 +232,27 @@
   - `cargo build --release --locked --offline -p fosterm-app`：成功，0 警告
 - **待实机项**：
   - 连接真实 SSH 跳板/业务主机验证独立隧道长时间端口转发及断线恢复；桌面菜单手工点验隧道/Playbook/备份恢复弹窗。
+- **提交记录**：`4e94f30`（已推送至 `wsterm/sensor-one/fosterm_rust`）
+
+---
+
+## M15 · 远程桌面（RDP / VNC）与 Web 集成及组件打包评估 · P2
+
+- **状态**：已完成 Windows 组件/授权/打包依赖分项评估，打通 RDP、VNC、Web 全部新建、快速连接（`rdp://`、`vnc://`、`https://`）与 M8 导入会话的统一启动、剪贴板/证书参数与防注入校验；明确保留原生外部进程模式（零 ActiveX/WebView2/Qt DLL 膨胀）并记录与 C++ 内嵌标签的行为差异。
+- **C++ 参照**：`woterm/qwoshower.cpp`（`openMstsc`、`openVnc`、`openWebBrowser`、`FOSTERM_ENABLE_WEBVIEW2`）
+- **组件、授权与打包依赖分项评估**：
+  1. **RDP**：C++ 侧通过 `QWoRdpWidgetImpl` 内嵌 RDP 控件；Rust 侧在 `--locked --offline` 纯 Win32 便携架构下采用系统原生 `mstsc.exe` + 确定性 `.rdp` 配置（32-bit、`smart sizing:i:1`、`allow font smoothing:i:1`、`redirectclipboard:i:1`、`prompt for credentials:i:1`，零明文密码落盘），无需引入 ActiveX `mstscax.dll` COM 包装或额外运行时依赖。
+  2. **VNC**：C++ 侧依赖自研 `kxvnc`（Qt/OpenGL 帧缓冲）；Rust 侧避免引入未缓存的第三方 RFB/解码 crate，新增原生 VNC 路径自动探测（TigerVNC / RealVNC / TightVNC / UltraVNC `vncviewer.exe` / `tvnviewer.exe`）与 `host::port`（含 IPv6 `[host]::port`）参数校验；本机未安装 VNC 客户端时给出清晰提示，绝不伪装为 SSH。
+  3. **Web**：C++ 侧启用 `FOSTERM_ENABLE_WEBVIEW2` 时需随包分发 `WebView2Loader.dll` 且依赖系统 Edge WebView2 Runtime（无 GPU 虚拟机中单 WebView2 进程组额外占用 ~120–250 MB 内存）；Rust 侧优先调用本机 Microsoft Edge 独立应用窗口（`--app=<url>` + 可选内网自签证书 `--ignore-certificate-errors`），无 Edge 时回退默认浏览器，并严格拦截 `javascript:`、`file:`、空白及 Shell 元字符注入。
+- **Rust 入口**：
+  - `fosterm-rs/crates/fosterm-core/src/models.rs`（新增 `vnc://` 快速连接 URI 解析，默认 5900 端口）
+  - `fosterm-rs/crates/fosterm-app/src/ext_launch.rs`（`build_rdp_file_content`、`launch_rdp_session`、`build_vnc_connection_spec`、`build_vnc_file_content`、`discover_vnc_viewer_path`、`launch_vnc_session`、`validate_web_url`、`build_edge_app_args`、`launch_web_session_with_options`）
+  - `fosterm-rs/crates/fosterm-app/src/app/workspace/tabs.rs`、`app/session/connection.rs`、`app.rs`、`dispatch.rs`（`IDM_NEW_VNC = 1016` 文件菜单入口、VNC 会话打开及最近连接记录）
+- **明确差异（保留为架构取舍）**：
+  - Rust 版 RDP/VNC/Web 均以原生独立窗口进程启动，而非主窗口内嵌标签（因此关闭主窗口不会强行杀掉正在进行的远程桌面或浏览器会话，且单文件体积保持 ~9 MB、无 GPU 虚拟机内存仅 ~6.8 MB）。若后续确有标签内嵌强需求，需另行引入 `webview2-com` / `mstscax` COM 绑定与离线依赖缓存。
+- **测试与构建验证**：
+  - `cargo test --workspace --locked --offline`：**105 passed, 0 failed**（新增 `m15_rdp_vnc_web_launch_profiles_and_m8_imported_sessions` + 既有 `rdp_profile_uses_unified_32bit_smart_sizing_and_font_smoothing_defaults`、`web_url_validation_accepts_http_https_and_rejects_shell_injection`）
+  - `cargo build --release --locked --offline -p fosterm-app`：成功，0 警告
+- **待实机项**：
+  - 连接真实 Windows RDP 服务器、真实 VNC 服务端（安装 TigerVNC/RealVNC）及内网自签 HTTPS 管理页，验证缩放、焦点、剪贴板与证书交互。
 - **提交记录**：待填

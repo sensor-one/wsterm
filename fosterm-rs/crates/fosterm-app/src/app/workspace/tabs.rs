@@ -18,8 +18,18 @@ impl MainApp {
                 return;
             }
             Protocol::Vnc => {
-                self.toast_msg =
-                    "VNC 客户端暂未内置（计划于 M15 接入），当前不支持直连".to_string();
+                match launch_vnc_session(session) {
+                    Ok(msg) => {
+                        if self.sessions.iter().any(|s| s.id == session.id) {
+                            let _ = self.storage.mark_session_connected(&session.id);
+                            self.refresh_recent_menu();
+                        }
+                        self.toast_msg = msg;
+                    }
+                    Err(e) => {
+                        self.toast_msg = e;
+                    }
+                }
                 self.update_status_bar();
                 return;
             }

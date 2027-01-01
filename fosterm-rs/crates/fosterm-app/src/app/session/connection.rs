@@ -163,7 +163,7 @@ impl MainApp {
                 None,
                 None,
                 TabStatus::Disconnected,
-                "VNC 客户端暂未内置（计划于 M15 接入）".to_string(),
+                "外部 VNC 远程桌面会话".to_string(),
             ),
             Protocol::Rdp | Protocol::Web => (
                 None,

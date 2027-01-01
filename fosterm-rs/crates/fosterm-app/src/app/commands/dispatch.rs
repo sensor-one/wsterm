@@ -96,11 +96,12 @@ impl MainApp {
                     self.update_status_bar();
                 }
             }
-            IDM_NEW_TELNET | IDM_NEW_RLOGIN | IDM_NEW_RDP | IDM_NEW_WEB => {
+            IDM_NEW_TELNET | IDM_NEW_RLOGIN | IDM_NEW_RDP | IDM_NEW_VNC | IDM_NEW_WEB => {
                 let draft = match id {
                     IDM_NEW_TELNET => SessionConfig::new_telnet("新建 Telnet", "", 23),
                     IDM_NEW_RLOGIN => SessionConfig::new_rlogin("新建 RLogin", "", 513, "root"),
                     IDM_NEW_RDP => SessionConfig::new_rdp("新建 RDP", "", 3389, "Administrator"),
+                    IDM_NEW_VNC => SessionConfig::new_vnc("新建 VNC", "", 5900),
                     _ => SessionConfig::new_web("新建 Web", "https://"),
                 };
                 if let Some(saved) =

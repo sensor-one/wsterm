@@ -815,6 +815,12 @@ pub fn parse_quick_connect_checked(input: &str) -> Result<QuickConnectTarget, St
                 default_user = "";
                 stripped = rest;
             }
+            "vnc" => {
+                proto = Protocol::Vnc;
+                default_port = 5900;
+                default_user = "";
+                stripped = rest;
+            }
             "http" | "https" => {
                 if rest.trim().is_empty() {
                     return Err("Web URL 不能为空".to_string());
