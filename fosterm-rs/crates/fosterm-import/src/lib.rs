@@ -2,7 +2,7 @@
 //! WindTerm sessions, and XShell session directories.
 
 pub mod legacy;
-mod qt_settings;
+pub mod qt_settings;
 pub mod securecrt;
 pub mod windterm;
 pub mod xshell;

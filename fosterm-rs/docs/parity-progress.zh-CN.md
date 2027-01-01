@@ -72,4 +72,25 @@
   - `cargo build --release --locked --offline -p fosterm-app`：成功，0 警告
 - **待实机项**：
   - 在 Windows 桌面实机手工验收 SecureCRT（目录/XML/按钮栏）与 XShell 目录导入弹窗及菜单项。
+- **提交记录**：`076562c`（已推送至 `wsterm/sensor-one/fosterm_rust`）
+
+---
+
+### M8.3 · 旧版 `server.db` 与同目录 `.cfg` 迁移对标（已完成自动化对标，待真实旧版资料库复验）
+
+- **状态**：自动化对标测试全部通过；真实用户旧版 `server.db` + `FOSTerm.cfg` 样本待实机复验。
+- **C++ 参照**：
+  - `woterm/qwoglobal.h`（`EHostType`、`HostInfo::configureToBase64`）
+  - `woterm/qwosshconf.cpp`（`servers` / `identities` / `groups` 表结构与 pre-v2 `path` 列兼容）
+  - `woterm/qwoquickcommandbar.cpp`（`quickCommandBar/items`、`sessionGroups`、`buttonWidth`、`visible`）
+  - `woterm/qwosetting.cpp`（`property/ttyDefault`、`language/fileName`）
+- **Rust 入口**：
+  - `fosterm-rs/crates/fosterm-import/src/qt_settings.rs`（`load_sibling_cfg`、`LegacyPreferences`：完整解码 Qt `QVariantList`/`QVariantMap` 快捷命令、`sessionGroups`、`buttonWidth`/`visible`/`language/fileName` 及 base64 `property/ttyDefault`）
+  - `fosterm-rs/crates/fosterm-import/src/legacy.rs`（`preview_legacy_server_db`：`type=2` 映射 `Protocol::Sftp`、提取 Qt/JSON `textCodec`、pre-v2 `path` 分组回退、`identities` 密钥引用识别、多跳与自环跳板校验、WAL 活跃写入并发快照、损坏字段安全降级与告警）
+  - `fosterm-rs/crates/fosterm-app/src/{dialogs.rs,app/session/migration.rs}`（预览页展示快捷命令与偏好摘要；`commit_import_preview` 幂等事务写入会话 + 快捷命令 + 偏好）
+- **测试与构建验证**：
+  - `cargo test --workspace --locked --offline`：**91 passed, 0 failed**（新增 4 项 Qt 配置解码、WAL/多跳/密钥/损坏字段与全链路落库重开测试）
+  - `cargo build --release --locked --offline -p fosterm-app`：成功，0 警告
+- **待实机项**：
+  - 使用脱敏后的真实旧版 `server.db` + `FOSTerm.cfg` 在桌面版手工执行一次迁移并验证凭据重新输入提示。
 - **提交记录**：待填

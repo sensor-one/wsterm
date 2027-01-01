@@ -1524,16 +1524,33 @@ pub fn show_import_preview_dialog_titled(
         "来源路径：{}\r\n\
          解析成功会话：{} 个\r\n\
          可写入会话：{} 个\r\n\
+         可导入快捷命令：{} 个\r\n\
          暂不支持连接：{} 个\r\n\
          已跳过条目：{} 个\r\n\
-         需重新填写密码：{} 个\r\n\r\n",
+         需重新填写凭据：{} 个\r\n\r\n",
         preview.source_label,
         parsed_total,
         preview.sessions.len(),
+        preview.quick_commands.len(),
         preview.unsupported_items.len(),
         preview.skipped_items.len(),
         preview.credentials_needing_reentry.len(),
     );
+    if let Some(prefs) = &preview.preferences {
+        if !prefs.is_empty() {
+            summary.push_str("【检测到旧版偏好配置（导入后自动应用）】\r\n");
+            if let Some(ref term) = prefs.default_term_type {
+                summary.push_str(&format!("  • 默认终端类型: {term}\r\n"));
+            }
+            if let Some(ref f) = prefs.font_family {
+                summary.push_str(&format!("  • 终端字体: {f}\r\n"));
+            }
+            if let Some(w) = prefs.quick_cmd_button_width {
+                summary.push_str(&format!("  • 快捷命令按钮宽度: {w}px\r\n"));
+            }
+            summary.push_str("\r\n");
+        }
+    }
     for warning in &preview.warnings {
         summary.push_str(&format!("• [警告] {warning}\r\n"));
     }

@@ -27,11 +27,10 @@ impl XShellParseResult {
         LegacyImportPreview {
             sessions: self.sessions.clone(),
             parsed_count: self.sessions.len(),
-            unsupported_items: Vec::new(),
             skipped_items: self.skipped_items.clone(),
-            credentials_needing_reentry: Vec::new(),
             source_label: source_label.into(),
             warnings: self.warnings.clone(),
+            ..Default::default()
         }
     }
 }

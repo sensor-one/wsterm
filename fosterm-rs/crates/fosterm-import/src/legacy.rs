@@ -8,8 +8,10 @@
 //!   legacy passwords that require re-entry instead of silently dropping or corrupting data.
 //! - Supports Preview -> Commit with Skip or Rename duplicate-name policy.
 
+use crate::qt_settings::LegacyPreferences;
 use fosterm_core::{
-    normalize_term_type, AuthMethod, SerialFlowControl, SerialParity, SessionConfig,
+    map_external_term_type, normalize_term_type, AuthMethod, QuickCommand, SerialFlowControl,
+    SerialParity, SessionConfig,
 };
 use rusqlite::{Connection, OpenFlags};
 use std::collections::HashSet;
@@ -33,6 +35,8 @@ pub struct UnsupportedLegacyItem {
 pub struct LegacyImportPreview {
     pub sessions: Vec<SessionConfig>,
     pub parsed_count: usize,
+    pub quick_commands: Vec<QuickCommand>,
+    pub preferences: Option<LegacyPreferences>,
     pub unsupported_items: Vec<UnsupportedLegacyItem>,
     pub skipped_items: Vec<UnsupportedLegacyItem>,
     pub credentials_needing_reentry: Vec<String>,
@@ -72,16 +76,17 @@ pub fn preview_legacy_server_db(db_path: &Path) -> Result<LegacyImportPreview, S
     let result = read_legacy_db_copy(&tmp_db, &db_path.display().to_string());
     let _ = std::fs::remove_dir_all(&tmp_dir);
     let mut preview = result?;
-    match crate::qt_settings::groups(db_path) {
-        Ok(groups) => {
-            for sess in &mut preview.sessions {
-                if let Some(group) = groups.get(&format!("session:{}", sess.name)) {
-                    sess.quick_cmd_group = Some(group.clone());
-                }
-            }
+    let cfg = crate::qt_settings::load_sibling_cfg(db_path);
+    for sess in &mut preview.sessions {
+        if let Some(group) = cfg.session_groups.get(&format!("session:{}", sess.name)) {
+            sess.quick_cmd_group = Some(group.clone());
         }
-        Err(e) => preview.warnings.push(e),
     }
+    preview.quick_commands = cfg.quick_commands;
+    if !cfg.preferences.is_empty() {
+        preview.preferences = Some(cfg.preferences);
+    }
+    preview.warnings.extend(cfg.warnings);
     Ok(preview)
 }
 
@@ -114,6 +119,29 @@ fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImp
         }
     }
 
+    // Collect named private keys stored inside the legacy `identities` table (if present)
+    // so references can be flagged for user re-selection instead of silently failing.
+    let mut legacy_identity_names = HashSet::new();
+    let has_identities: bool = conn
+        .query_row(
+            "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type='table' AND name='identities'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(false);
+    if has_identities {
+        if let Ok(mut istmt) = conn.prepare("SELECT COALESCE(name, '') FROM identities WHERE COALESCE(delFlag, 0) = 0") {
+            if let Ok(irows) = istmt.query_map([], |r| r.get::<_, String>(0)) {
+                for n in irows.flatten() {
+                    let t = n.trim();
+                    if !t.is_empty() {
+                        legacy_identity_names.insert(t.to_string());
+                    }
+                }
+            }
+        }
+    }
+
     let col_or = |name: &str, fallback: &str| -> String {
         if cols.contains(&name.to_ascii_lowercase()) {
             format!("COALESCE({name}, {fallback})")
@@ -124,7 +152,7 @@ fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImp
 
     let sql = format!(
         "SELECT
-            {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+            {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
          FROM servers
          WHERE {} = 0
          ORDER BY {} COLLATE NOCASE ASC",
@@ -135,7 +163,7 @@ fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImp
         col_or("loginName", "''"),
         col_or("loginPassword", "''"),
         col_or("identityFile", "''"),
-        col_or("groupName", "'Default'"),
+        col_or("groupName", "''"),
         col_or("memo", "''"),
         col_or("property", "''"),
         col_or("baudRate", "'115200'"),
@@ -144,6 +172,7 @@ fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImp
         col_or("stopBits", "'1'"),
         col_or("flowControl", "'None'"),
         col_or("proxyJump", "''"),
+        col_or("path", "''"),
         col_or("delFlag", "0"),
         col_or("name", "''"),
     );
@@ -176,6 +205,7 @@ fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImp
                 r.get::<_, String>(13)?,
                 r.get::<_, String>(14)?,
                 r.get::<_, String>(15)?,
+                r.get::<_, String>(16)?,
             ))
         })
         .map_err(|e| format!("读取旧版会话记录失败: {e}"))?;
@@ -198,6 +228,7 @@ fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImp
             stop_bits,
             flow_control,
             proxy_jump,
+            legacy_path,
         ) = row_res.map_err(|e| format!("会话字段读取失败 {e}"))?;
 
         let clean_name = name.trim().to_string();
@@ -206,83 +237,144 @@ fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImp
         }
         let clean_group = {
             let g = group_name.trim();
-            if g.is_empty() { "Default".to_string() } else { g.to_string() }
+            let lp = legacy_path.trim();
+            if !g.is_empty() && !(g.eq_ignore_ascii_case("Default") && !lp.is_empty()) {
+                g.to_string()
+            } else if !lp.is_empty() {
+                lp.to_string()
+            } else {
+                "Default".to_string()
+            }
         };
 
         let prop_val: serde_json::Value =
             serde_json::from_str(&property_json).unwrap_or(serde_json::Value::Null);
         let qt = crate::qt_settings::terminal(&property_json);
         if property_json.starts_with("1:") && qt.is_none() {
-            preview.warnings.push(format!("{clean_name} 的 Qt 属性无法解析，请检查 TERM"));
+            preview.warnings.push(format!("{clean_name} 的 Qt 属性无法解析，请检查 TERM 与编码"));
         }
-        let term_type = qt.as_ref().and_then(|m| m.get("termType").map(String::as_str))
+        let term_type = qt
+            .as_ref()
+            .and_then(|m| m.get("termType").map(String::as_str))
             .or_else(|| prop_val.get("termType").and_then(|v| v.as_str()))
-            .map(normalize_term_type)
+            .and_then(|raw| map_external_term_type(raw).or_else(|| Some(normalize_term_type(raw))))
             .unwrap_or_else(|| if host_type == 4 { "xterm" } else { "xterm-256color" }.to_string());
+        let encoding = qt
+            .as_ref()
+            .and_then(|m| m.get("textCodec").or_else(|| m.get("textcodec")).map(String::as_str))
+            .or_else(|| {
+                prop_val
+                    .get("textCodec")
+                    .or_else(|| prop_val.get("textcodec"))
+                    .and_then(|v| v.as_str())
+            })
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("UTF-8")
+            .to_string();
         let quick_group = prop_val
             .get("quickCommandGroup")
             .and_then(|v| v.as_str())
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
 
+        let resolve_port = |default_port: u16, warnings: &mut Vec<String>| -> u16 {
+            if (1..=65535).contains(&port) {
+                port as u16
+            } else {
+                if port != 0 {
+                    warnings.push(format!(
+                        "{clean_name} 的端口 {port} 超出范围，已回退为默认端口 {default_port}"
+                    ));
+                }
+                default_port
+            }
+        };
+
         match host_type {
             // 1 = SshWithSftp, 2 = SftpOnly, 3 = SshBase
             1 | 2 | 3 => {
-                let p = if (1..=65535).contains(&port) { port as u16 } else { 22 };
-                let mut sess = SessionConfig::new_ssh(
-                    clean_name.clone(),
-                    host.trim(),
-                    p,
-                    login_name.trim(),
-                );
+                let p = resolve_port(22, &mut preview.warnings);
+                let mut sess = if host_type == 2 {
+                    SessionConfig::new_sftp(clean_name.clone(), host.trim(), p, login_name.trim())
+                } else {
+                    SessionConfig::new_ssh(clean_name.clone(), host.trim(), p, login_name.trim())
+                };
                 if !proxy_jump.trim().is_empty() {
                     sess.jump_session_id = Some(proxy_jump.trim().to_string());
                 }
                 sess.group = clean_group;
                 sess.term_type = term_type;
+                sess.encoding = encoding;
                 sess.quick_cmd_group = quick_group;
                 sess.description = memo.trim().to_string();
-                if !identity_file.trim().is_empty() {
-                    sess.private_key_path = Some(identity_file.trim().to_string());
-                    sess.auth_method = AuthMethod::PrivateKey;
+                let id_trim = identity_file.trim();
+                let mut needs_cred_reentry = false;
+                if !id_trim.is_empty() {
+                    if legacy_identity_names.contains(id_trim)
+                        || (!id_trim.contains(['/', '\\']) && !Path::new(id_trim).is_file())
+                    {
+                        needs_cred_reentry = true;
+                        preview.warnings.push(format!(
+                            "{clean_name} 引用了旧版密钥库条目 '{id_trim}'，请在编辑会话时重新选择私钥文件"
+                        ));
+                    } else {
+                        sess.private_key_path = Some(id_trim.to_string());
+                        sess.auth_method = AuthMethod::PrivateKey;
+                    }
                 }
                 if !login_password.trim().is_empty() {
-                    // Legacy encrypted passwords cannot be silently migrated without the legacy key;
-                    // flag explicitly so the user knows which sessions need password re-entry.
+                    needs_cred_reentry = true;
+                }
+                if needs_cred_reentry {
                     preview.credentials_needing_reentry.push(clean_name);
                 }
                 preview.sessions.push(sess);
             }
             // 4 = Telnet
             4 => {
-                let p = if (1..=65535).contains(&port) { port as u16 } else { 23 };
+                let p = resolve_port(23, &mut preview.warnings);
                 let mut sess = SessionConfig::new_telnet(clean_name, host.trim(), p);
                 sess.group = clean_group;
                 sess.term_type = term_type;
+                sess.encoding = encoding;
                 sess.quick_cmd_group = quick_group;
                 sess.description = memo.trim().to_string();
                 preview.sessions.push(sess);
             }
             // 5 = RLogin
             5 => {
-                let p = if (1..=65535).contains(&port) { port as u16 } else { 513 };
+                let p = resolve_port(513, &mut preview.warnings);
                 let mut sess = SessionConfig::new_rlogin(clean_name, host.trim(), p, login_name.trim());
                 sess.group = clean_group;
                 sess.term_type = term_type;
+                sess.encoding = encoding;
                 sess.quick_cmd_group = quick_group;
                 sess.description = memo.trim().to_string();
                 preview.sessions.push(sess);
             }
             // 6 = SerialPort
             6 => {
-                let baud: u32 = baud_rate.trim().parse().unwrap_or(115200);
+                let baud: u32 = match baud_rate.trim().parse::<u32>() {
+                    Ok(b) if b > 0 => b,
+                    _ => {
+                        if !baud_rate.trim().is_empty() {
+                            preview.warnings.push(format!(
+                                "{clean_name} 的波特率 '{}' 无效，已回退为 115200",
+                                baud_rate.trim()
+                            ));
+                        }
+                        115200
+                    }
+                };
                 let mut sess = SessionConfig::new_serial(clean_name, host.trim(), baud);
                 sess.group = clean_group;
                 sess.term_type = term_type;
+                sess.encoding = encoding;
                 sess.quick_cmd_group = quick_group;
                 sess.description = memo.trim().to_string();
-                sess.serial.data_bits = data_bits.trim().parse().unwrap_or(8);
-                sess.serial.stop_bits = stop_bits.trim().parse().unwrap_or(1);
+                sess.serial.data_bits = data_bits.trim().parse().ok().filter(|&d| (5..=8).contains(&d)).unwrap_or(8);
+                sess.serial.stop_bits = if stop_bits.trim() == "2" { 2 } else { 1 };
                 sess.serial.parity = match parity.trim().to_ascii_lowercase().as_str() {
                     "odd" => SerialParity::Odd,
                     "even" => SerialParity::Even,
@@ -297,7 +389,7 @@ fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImp
             }
             // 7 = RDP
             7 => {
-                let p = if (1..=65535).contains(&port) { port as u16 } else { 3389 };
+                let p = resolve_port(3389, &mut preview.warnings);
                 let mut sess = SessionConfig::new_rdp(clean_name.clone(), host.trim(), p, login_name.trim());
                 sess.group = clean_group;
                 sess.description = memo.trim().to_string();
@@ -315,7 +407,7 @@ fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImp
             }
             other => {
                 let proto = match other {
-                    8 => "VNC (暂未内置，保留旧版)",
+                    8 => "VNC (暂未内置，计划 M15 接入，保留旧版)",
                     _ => "未知协议",
                 };
                 preview.unsupported_items.push(UnsupportedLegacyItem {
@@ -332,14 +424,23 @@ fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImp
     let mut gateways = std::collections::HashMap::new();
     for s in &preview.sessions {
         if s.protocol == fosterm_core::Protocol::Ssh {
-            gateways.entry(s.name.clone()).and_modify(|id| *id = None).or_insert(Some(s.id.clone()));
+            gateways
+                .entry(s.name.clone())
+                .and_modify(|id| *id = None)
+                .or_insert(Some(s.id.clone()));
         }
     }
     for s in &mut preview.sessions {
         if let Some(name) = s.jump_session_id.take() {
-            let id = gateways.get(&name).cloned().flatten().filter(|_| !name.contains(';'));
+            let id = gateways
+                .get(&name)
+                .cloned()
+                .flatten()
+                .filter(|gid| gid != &s.id && !name.contains(';'));
             s.jump_session_id = Some(id.unwrap_or_else(|| {
-                preview.warnings.push(format!("{} 跳板机 {name} 需重新选择，连接已阻止", s.name));
+                preview
+                    .warnings
+                    .push(format!("{} 跳板机 {name} 需重新选择，连接已阻止", s.name));
                 format!("unresolved:{name}")
             }));
         }
@@ -503,5 +604,64 @@ sessionGroups=@Variant(\0\0\0\b\0\0\0\x2\0\0\0\x18\0s\0\x65\0s\0s\0i\0o\0n\0:\0t
             rename_plan.renamed_duplicates,
             vec![("prod-web-01".to_string(), "prod-web-01 (2)".to_string())]
         );
+    }
+
+    #[test]
+    fn m8_3_wal_sftp_multihop_identities_encoding_and_corrupt_fields() {
+        let dir = std::env::temp_dir().join(format!("fosterm_m8_3_{}", Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("server.db");
+
+        // Keep WAL writer connection OPEN while preview_legacy_server_db snapshots server.db + -wal + -shm!
+        let writer = Connection::open(&db_path).unwrap();
+        writer
+            .execute_batch(
+                r#"
+                PRAGMA journal_mode = WAL;
+                CREATE TABLE identities(name TEXT, prvKey TEXT, delFlag INT DEFAULT 0);
+                INSERT INTO identities VALUES ('corp_key', 'ENC_PRIV_KEY', 0);
+                CREATE TABLE servers(
+                    type INT, name TEXT, host TEXT, port INT, loginName TEXT,
+                    loginPassword TEXT, identityFile TEXT, groupName TEXT, path TEXT,
+                    memo TEXT, property TEXT, baudRate TEXT, proxyJump TEXT, delFlag INT DEFAULT 0
+                );
+                INSERT INTO servers VALUES (1, 'hop1', '10.0.0.1', 22, 'ops', '', 'corp_key', '', 'LegacyPath', '', '', '', '', 0);
+                INSERT INTO servers VALUES (1, 'hop2', '10.0.0.2', 2200, 'ops', '', '', 'Prod', '', '', '{"termType":"vt220","textCodec":"GB18030"}', '', 'hop1', 0);
+                INSERT INTO servers VALUES (2, 'sftp-box', '10.0.0.3', 2222, 'ftp', '', '', 'Prod', '', '', '', '', 'hop2', 0);
+                INSERT INTO servers VALUES (1, 'bad-row', '10.0.0.4', 99999, 'ops', '', '', 'Default', '', '1:corrupt_base64', '', '', 'bad-row', 0);
+                INSERT INTO servers VALUES (6, 'bad-baud', 'COM9', 0, '', '', '', 'Serial', '', '', '', 'not_a_number', '', 0);
+                "#,
+            )
+            .unwrap();
+
+        let preview = preview_legacy_server_db(&db_path).unwrap();
+        drop(writer);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(preview.sessions.len(), 5, "all WAL uncheckpointed rows read");
+
+        let hop1 = preview.sessions.iter().find(|s| s.name == "hop1").unwrap();
+        assert_eq!(hop1.group, "LegacyPath", "pre-v2 path column fallback works");
+        assert!(hop1.private_key_path.is_none(), "named identity table ref not blindly used as path");
+        assert!(preview.credentials_needing_reentry.contains(&"hop1".to_string()));
+
+        let hop2 = preview.sessions.iter().find(|s| s.name == "hop2").unwrap();
+        assert_eq!(hop2.encoding, "GB18030");
+        assert_eq!(hop2.term_type, "vt220");
+
+        let sftp = preview.sessions.iter().find(|s| s.name == "sftp-box").unwrap();
+        assert_eq!(sftp.protocol, Protocol::Sftp, "type=2 preserves SftpOnly intent");
+        let route = sftp.ssh_route(&preview.sessions).unwrap();
+        assert_eq!(route.len(), 3, "3-hop chain sftp-box -> hop2 -> hop1 resolved");
+        assert_eq!(route[1].name, "hop2");
+        assert_eq!(route[2].name, "hop1");
+
+        let bad = preview.sessions.iter().find(|s| s.name == "bad-row").unwrap();
+        assert_eq!(bad.port, 22, "out-of-range port falls back safely");
+        assert!(bad.ssh_route(&preview.sessions).is_err(), "self-jump blocked");
+
+        let ser = preview.sessions.iter().find(|s| s.name == "bad-baud").unwrap();
+        assert_eq!(ser.serial.baud_rate, 115200);
+        assert!(preview.warnings.len() >= 4, "warnings: {:?}", preview.warnings);
     }
 }

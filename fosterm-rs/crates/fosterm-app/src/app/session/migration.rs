@@ -16,6 +16,7 @@ pub struct ImportCommitSummary {
     pub parsed_count: usize,
     pub writable_count: usize,
     pub written_count: usize,
+    pub quick_commands_written: usize,
     pub skipped_duplicates: usize,
     pub renamed_duplicates: usize,
     pub unsupported_count: usize,
@@ -23,7 +24,7 @@ pub struct ImportCommitSummary {
     pub blocked_jump_count: usize,
 }
 
-/// Apply conflict policy and commit an import preview into `Storage` in a single atomic transaction.
+/// Apply conflict policy and commit an import preview into `Storage` in atomic transactions.
 pub fn commit_import_preview(
     storage: &Storage,
     preview: &fosterm_import::legacy::LegacyImportPreview,
@@ -37,6 +38,58 @@ pub fn commit_import_preview(
     storage
         .import_sessions(&plan.to_insert)
         .map_err(|e| format!("导入失败，已回滚本批会话 ({e})"))?;
+
+    // Idempotently import quick commands from sibling legacy cfg (deduplicating by group+label+command).
+    let mut quick_commands_written = 0usize;
+    if !preview.quick_commands.is_empty() {
+        let existing_qcs = storage.list_quick_commands().unwrap_or_default();
+        let seen: HashSet<(String, String, String)> = existing_qcs
+            .iter()
+            .map(|q| (q.group.clone(), q.label.clone(), q.command.clone()))
+            .collect();
+        let new_qcs: Vec<QuickCommand> = preview
+            .quick_commands
+            .iter()
+            .filter(|q| !seen.contains(&(q.group.clone(), q.label.clone(), q.command.clone())))
+            .cloned()
+            .collect();
+        if !new_qcs.is_empty() {
+            storage
+                .import_quick_commands(&new_qcs)
+                .map_err(|e| format!("导入快捷命令失败，已回滚 ({e})"))?;
+            quick_commands_written = new_qcs.len();
+        }
+    }
+
+    // Apply migrated legacy preferences if detected.
+    if let Some(prefs) = &preview.preferences {
+        if !prefs.is_empty() {
+            let mut settings = storage.load_settings().unwrap_or_default();
+            if let Some(w) = prefs.quick_cmd_button_width {
+                settings.quick_cmd_button_width = w;
+            }
+            if let Some(vis) = prefs.show_quick_cmd_bar {
+                settings.show_quick_cmd_bar = vis;
+            }
+            if let Some(ref term) = prefs.default_term_type {
+                settings.default_term_type = term.clone();
+            }
+            if let Some(ref font) = prefs.font_family {
+                settings.font_family = font.clone();
+            }
+            if let Some(sz) = prefs.font_size {
+                settings.font_size = sz;
+            }
+            if let Some(lines) = prefs.scrollback_lines {
+                settings.scrollback_lines = lines;
+            }
+            if let Some(lang) = prefs.language {
+                settings.language = lang;
+            }
+            let _ = storage.save_settings(&settings);
+        }
+    }
+
     let reloaded = storage
         .list_sessions()
         .map_err(|e| format!("导入已写入，会话刷新失败 ({e})"))?;
@@ -53,6 +106,7 @@ pub fn commit_import_preview(
         },
         writable_count: preview.sessions.len(),
         written_count: plan.to_insert.len(),
+        quick_commands_written,
         skipped_duplicates: plan.skipped_duplicates.len(),
         renamed_duplicates: plan.renamed_duplicates.len(),
         unsupported_count: preview.unsupported_items.len(),
@@ -132,10 +186,18 @@ impl MainApp {
                             Ok(summary) => {
                                 self.sessions =
                                     self.storage.list_sessions().unwrap_or_else(|_| Vec::new());
+                                self.quick_commands =
+                                    self.storage.list_quick_commands().unwrap_or_default();
+                                if let Ok(s) = self.storage.load_settings() {
+                                    self.settings = s;
+                                }
                                 self.refresh_session_tree();
+                                self.refresh_quick_cmd_groups();
+                                self.relayout();
                                 self.toast_msg = format!(
-                                    "旧版迁移完成：导入 {} 个，跳过同名 {} 个，重命名 {} 个，暂不支持 {} 个，跳板机需重新配置 {} 个",
+                                    "旧版迁移完成：导入会话 {} 个，快捷命令 {} 个，跳过同名 {} 个，重命名 {} 个，暂不支持 {} 个，跳板需确认 {} 个",
                                     summary.written_count,
+                                    summary.quick_commands_written,
                                     summary.skipped_duplicates,
                                     summary.renamed_duplicates,
                                     summary.unsupported_count,
@@ -607,6 +669,73 @@ mod tests {
             assert_eq!(qcs[0].command, "conf t\n@delay 1\nsh run");
             assert!(qcs[0].auto_enter);
             assert!(qcs[0].securecrt_mode);
+        }
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn m8_3_legacy_server_db_and_cfg_full_commit_idempotent_reopen() {
+        let tmp_dir =
+            std::env::temp_dir().join(format!("fosterm_m8_3_e2e_{}", Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let target_db = tmp_dir.join("fosterm.db");
+
+        let mut gw = SessionConfig::new_ssh("gw", "10.0.0.1", 22, "ops");
+        gw.group = "Core".to_string();
+        gw.term_type = "vt100".to_string();
+        let mut sftp_srv = SessionConfig::new_sftp("sftp-srv", "10.0.0.2", 2222, "ftp");
+        sftp_srv.group = "Core".to_string();
+        sftp_srv.encoding = "GB18030".to_string();
+        sftp_srv.jump_session_id = Some(gw.id.clone());
+
+        let mut qc = QuickCommand::new("Net", "Ping", "ping 1.1.1.1");
+        qc.color = "#ff0000".to_string();
+        qc.parse_escapes = true;
+
+        let mut preview = fosterm_import::legacy::LegacyImportPreview {
+            sessions: vec![gw, sftp_srv],
+            parsed_count: 2,
+            quick_commands: vec![qc],
+            source_label: "server.db".to_string(),
+            ..Default::default()
+        };
+        preview.preferences = Some(fosterm_import::qt_settings::LegacyPreferences {
+            quick_cmd_button_width: Some(120),
+            show_quick_cmd_bar: Some(true),
+            default_term_type: Some("vt220".to_string()),
+            ..Default::default()
+        });
+
+        {
+            let storage = Storage::open(&target_db).unwrap();
+            let s1 = commit_import_preview(&storage, &preview, DuplicatePolicy::Skip).unwrap();
+            assert_eq!(s1.written_count, 2);
+            assert_eq!(s1.quick_commands_written, 1);
+
+            // Second import with Skip must be 100% idempotent for both sessions and quick commands!
+            let s2 = commit_import_preview(&storage, &preview, DuplicatePolicy::Skip).unwrap();
+            assert_eq!(s2.written_count, 0);
+            assert_eq!(s2.quick_commands_written, 0);
+            assert_eq!(s2.skipped_duplicates, 2);
+        }
+
+        {
+            let reopened = Storage::open(&target_db).unwrap();
+            let sessions = reopened.list_sessions().unwrap();
+            assert_eq!(sessions.len(), 2);
+            let sftp = sessions.iter().find(|s| s.name == "sftp-srv").unwrap();
+            assert_eq!(sftp.protocol, Protocol::Sftp);
+            assert_eq!(sftp.encoding, "GB18030");
+            assert_eq!(sftp.ssh_route(&sessions).unwrap().len(), 2);
+
+            let qcs = reopened.list_quick_commands().unwrap();
+            assert_eq!(qcs.len(), 1);
+            assert_eq!(qcs[0].color, "#ff0000");
+
+            let settings = reopened.load_settings().unwrap();
+            assert_eq!(settings.quick_cmd_button_width, 120);
+            assert_eq!(settings.default_term_type, "vt220");
         }
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
