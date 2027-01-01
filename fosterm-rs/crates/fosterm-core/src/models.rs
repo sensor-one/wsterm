@@ -1,3 +1,4 @@
+use crate::input_settings::{InputSettings, SessionInputOverrides};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -151,6 +152,9 @@ pub struct SessionConfig {
     pub local_shell: LocalShellConfig,
     /// Remembered quick-command group name for this session.
     pub quick_cmd_group: Option<String>,
+    /// Per-session terminal input overrides (None fields inherit global AppSettings::input).
+    #[serde(default)]
+    pub input_overrides: SessionInputOverrides,
     /// Notes / description.
     pub description: String,
     pub updated_at: DateTime<Utc>,
@@ -175,6 +179,7 @@ impl SessionConfig {
             serial: SerialConfig::default(),
             local_shell: LocalShellConfig::default(),
             quick_cmd_group: None,
+            input_overrides: SessionInputOverrides::default(),
             description: String::new(),
             updated_at: Utc::now(),
         }
@@ -236,6 +241,7 @@ pub enum AppTheme {
 
 /// Persisted global application settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AppSettings {
     pub theme: AppTheme,
     pub font_family: String,
@@ -252,6 +258,7 @@ pub struct AppSettings {
     pub ssh_keepalive_secs: u64,
     pub tab_min_width: u32,
     pub tab_max_width: u32,
+    pub input: InputSettings,
 }
 
 impl Default for AppSettings {
@@ -272,6 +279,7 @@ impl Default for AppSettings {
             ssh_keepalive_secs: 30,
             tab_min_width: 96,
             tab_max_width: 220,
+            input: InputSettings::default(),
         }
     }
 }

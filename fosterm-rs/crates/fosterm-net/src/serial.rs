@@ -1,6 +1,9 @@
 //! Serial port enumeration and full-duplex transport via `serialport`.
 
-use crate::{TransportCommand, TransportEvent, TransportHandle};
+use crate::{
+    TransportCommand, TransportEvent, TransportHandle, TRANSPORT_CMD_CAPACITY,
+    TRANSPORT_EVENT_CAPACITY,
+};
 use fosterm_core::{SerialConfig, SerialFlowControl, SerialParity};
 use serialport::{DataBits, FlowControl, Parity, StopBits};
 use std::io::{Read, Write};
@@ -43,7 +46,7 @@ pub fn list_serial_ports() -> Vec<DetectedSerialPort> {
 pub fn spawn_serial(
     cfg: SerialConfig,
     on_wake: Arc<dyn Fn() + Send + Sync>,
-) -> anyhow::Result<(TransportHandle, mpsc::UnboundedReceiver<TransportEvent>)> {
+) -> anyhow::Result<(TransportHandle, mpsc::Receiver<TransportEvent>)> {
     let data_bits = match cfg.data_bits {
         5 => DataBits::Five,
         6 => DataBits::Six,
@@ -76,10 +79,10 @@ pub fn spawn_serial(
     let mut reader = port.try_clone()?;
     let stop_flag = Arc::new(AtomicBool::new(false));
 
-    let (ev_tx, ev_rx) = mpsc::unbounded_channel();
-    let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
+    let (ev_tx, ev_rx) = mpsc::channel(TRANSPORT_EVENT_CAPACITY);
+    let (cmd_tx, mut cmd_rx) = mpsc::channel(TRANSPORT_CMD_CAPACITY);
 
-    let _ = ev_tx.send(TransportEvent::Connected);
+    let _ = ev_tx.try_send(TransportEvent::Connected);
     on_wake();
 
     let stop_read = stop_flag.clone();
@@ -93,21 +96,25 @@ pub fn spawn_serial(
                 match reader.read(&mut buf) {
                     Ok(0) => {}
                     Ok(n) => {
-                        if ev_tx_read.send(TransportEvent::Output(buf[..n].to_vec())).is_err() {
+                        if ev_tx_read
+                            .blocking_send(TransportEvent::Output(buf[..n].to_vec()))
+                            .is_err()
+                        {
                             break;
                         }
                         wake_read();
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::TimedOut => continue,
                     Err(e) => {
-                        let _ = ev_tx_read
-                            .send(TransportEvent::Disconnected(format!("Serial read error: {e}")));
+                        let _ = ev_tx_read.blocking_send(TransportEvent::Disconnected(format!(
+                            "Serial read error: {e}"
+                        )));
                         wake_read();
                         return;
                     }
                 }
             }
-            let _ = ev_tx_read.send(TransportEvent::Disconnected("Serial port closed".into()));
+            let _ = ev_tx_read.blocking_send(TransportEvent::Disconnected("Serial port closed".into()));
             wake_read();
         })?;
 

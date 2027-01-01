@@ -1,6 +1,9 @@
 //! Local shell transport via `portable-pty` (Windows ConPTY / Unix PTY).
 
-use crate::{TransportCommand, TransportEvent, TransportHandle};
+use crate::{
+    TransportCommand, TransportEvent, TransportHandle, TRANSPORT_CMD_CAPACITY,
+    TRANSPORT_EVENT_CAPACITY,
+};
 use fosterm_core::LocalShellConfig;
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use std::io::{Read, Write};
@@ -13,7 +16,7 @@ pub fn spawn_local_shell(
     cols: u16,
     rows: u16,
     on_wake: Arc<dyn Fn() + Send + Sync>,
-) -> anyhow::Result<(TransportHandle, mpsc::UnboundedReceiver<TransportEvent>)> {
+) -> anyhow::Result<(TransportHandle, mpsc::Receiver<TransportEvent>)> {
     let pty_system = native_pty_system();
     let pair = pty_system.openpty(PtySize {
         rows: rows.max(1),
@@ -40,13 +43,13 @@ pub fn spawn_local_shell(
     let mut writer = pair.master.take_writer()?;
     let master = pair.master;
 
-    let (ev_tx, ev_rx) = mpsc::unbounded_channel();
-    let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
+    let (ev_tx, ev_rx) = mpsc::channel(TRANSPORT_EVENT_CAPACITY);
+    let (cmd_tx, mut cmd_rx) = mpsc::channel(TRANSPORT_CMD_CAPACITY);
 
-    let _ = ev_tx.send(TransportEvent::Connected);
+    let _ = ev_tx.try_send(TransportEvent::Connected);
     on_wake();
 
-    // Blocking reader thread for PTY stdout/stderr.
+    // Blocking reader thread for PTY stdout/stderr (blocking_send enforces natural backpressure).
     let ev_tx_read = ev_tx.clone();
     let wake_read = on_wake.clone();
     std::thread::Builder::new()
@@ -57,7 +60,10 @@ pub fn spawn_local_shell(
                 match reader.read(&mut buf) {
                     Ok(0) => break,
                     Ok(n) => {
-                        if ev_tx_read.send(TransportEvent::Output(buf[..n].to_vec())).is_err() {
+                        if ev_tx_read
+                            .blocking_send(TransportEvent::Output(buf[..n].to_vec()))
+                            .is_err()
+                        {
                             break;
                         }
                         wake_read();
@@ -66,7 +72,8 @@ pub fn spawn_local_shell(
                 }
             }
             let _ = child.wait();
-            let _ = ev_tx_read.send(TransportEvent::Disconnected("Local shell exited".into()));
+            let _ = ev_tx_read
+                .blocking_send(TransportEvent::Disconnected("Local shell exited".into()));
             wake_read();
         })?;
 

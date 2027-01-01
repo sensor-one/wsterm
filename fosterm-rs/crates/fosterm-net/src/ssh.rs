@@ -7,7 +7,10 @@
 //! - On-demand SFTP subsystem channel (never blocks SSH-only network devices)
 
 use crate::sftp::SftpClientHandle;
-use crate::{TransportCommand, TransportEvent, TransportHandle};
+use crate::{
+    TransportCommand, TransportEvent, TransportHandle, TRANSPORT_CMD_CAPACITY,
+    TRANSPORT_EVENT_CAPACITY,
+};
 use anyhow::{anyhow, Context, Result};
 use fosterm_core::AuthMethod;
 use russh::client::{self, Config, KeyboardInteractiveAuthResponse};
@@ -52,13 +55,13 @@ pub fn spawn_ssh(
     rt: &tokio::runtime::Handle,
     params: SshConnectParams,
     on_wake: Arc<dyn Fn() + Send + Sync>,
-) -> (TransportHandle, mpsc::UnboundedReceiver<TransportEvent>) {
-    let (ev_tx, ev_rx) = mpsc::unbounded_channel();
-    let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+) -> (TransportHandle, mpsc::Receiver<TransportEvent>) {
+    let (ev_tx, ev_rx) = mpsc::channel(TRANSPORT_EVENT_CAPACITY);
+    let (cmd_tx, cmd_rx) = mpsc::channel(TRANSPORT_CMD_CAPACITY);
 
     rt.spawn(async move {
         if let Err(err) = run_ssh_session(params, ev_tx.clone(), cmd_rx, on_wake.clone()).await {
-            let _ = ev_tx.send(TransportEvent::Disconnected(format!("{err:#}")));
+            let _ = ev_tx.send(TransportEvent::Disconnected(format!("{err:#}"))).await;
             on_wake();
         }
     });
@@ -68,14 +71,16 @@ pub fn spawn_ssh(
 
 async fn run_ssh_session(
     params: SshConnectParams,
-    ev_tx: mpsc::UnboundedSender<TransportEvent>,
-    mut cmd_rx: mpsc::UnboundedReceiver<TransportCommand>,
+    ev_tx: mpsc::Sender<TransportEvent>,
+    mut cmd_rx: mpsc::Receiver<TransportCommand>,
     on_wake: Arc<dyn Fn() + Send + Sync>,
 ) -> Result<()> {
-    let _ = ev_tx.send(TransportEvent::Status(format!(
-        "Connecting to {}@{}:{}...",
-        params.username, params.host, params.port
-    )));
+    let _ = ev_tx
+        .send(TransportEvent::Status(format!(
+            "Connecting to {}@{}:{}...",
+            params.username, params.host, params.port
+        )))
+        .await;
     on_wake();
 
     let mut config = Config::default();
@@ -118,7 +123,7 @@ async fn run_ssh_session(
         .await
         .context("failed to start remote interactive shell")?;
 
-    let _ = ev_tx.send(TransportEvent::Connected);
+    let _ = ev_tx.send(TransportEvent::Connected).await;
     on_wake();
 
     let session = Arc::new(session);
@@ -132,19 +137,19 @@ async fn run_ssh_session(
             msg = channel.wait() => {
                 match msg {
                     Some(ChannelMsg::Data { data }) => {
-                        if ev_tx.send(TransportEvent::Output(data.to_vec())).is_err() {
+                        if ev_tx.send(TransportEvent::Output(data.to_vec())).await.is_err() {
                             break;
                         }
                         on_wake();
                     }
                     Some(ChannelMsg::ExtendedData { data, .. }) => {
-                        if ev_tx.send(TransportEvent::Output(data.to_vec())).is_err() {
+                        if ev_tx.send(TransportEvent::Output(data.to_vec())).await.is_err() {
                             break;
                         }
                         on_wake();
                     }
                     Some(ChannelMsg::Eof) | Some(ChannelMsg::Close) | None => {
-                        let _ = ev_tx.send(TransportEvent::Disconnected("Remote SSH session closed".into()));
+                        let _ = ev_tx.send(TransportEvent::Disconnected("Remote SSH session closed".into())).await;
                         on_wake();
                         break;
                     }
@@ -155,7 +160,7 @@ async fn run_ssh_session(
                 match cmd {
                     Some(TransportCommand::SendBytes(data)) => {
                         if let Err(err) = channel.data(&data[..]).await {
-                            let _ = ev_tx.send(TransportEvent::Disconnected(format!("SSH write failed: {err}")));
+                            let _ = ev_tx.send(TransportEvent::Disconnected(format!("SSH write failed: {err}"))).await;
                             on_wake();
                             break;
                         }
@@ -181,7 +186,7 @@ async fn run_ssh_session(
 
 fn spawn_on_demand_sftp(
     session: Arc<client::Handle<FostermSshHandler>>,
-    ev_tx: mpsc::UnboundedSender<TransportEvent>,
+    ev_tx: mpsc::Sender<TransportEvent>,
     on_wake: Arc<dyn Fn() + Send + Sync>,
 ) {
     tokio::spawn(async move {
@@ -204,12 +209,14 @@ fn spawn_on_demand_sftp(
 
         match open_res {
             Ok(handle) => {
-                let _ = ev_tx.send(TransportEvent::SftpReady(handle));
+                let _ = ev_tx.send(TransportEvent::SftpReady(handle)).await;
             }
             Err(err) => {
-                let _ = ev_tx.send(TransportEvent::Status(format!(
-                    "SFTP unavailable on this device: {err}"
-                )));
+                let _ = ev_tx
+                    .send(TransportEvent::Status(format!(
+                        "SFTP unavailable on this device: {err}"
+                    )))
+                    .await;
             }
         }
         on_wake();

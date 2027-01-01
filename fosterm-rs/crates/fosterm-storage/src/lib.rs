@@ -78,6 +78,7 @@ impl Storage {
                 serial_json TEXT NOT NULL DEFAULT '{}',
                 local_shell_json TEXT NOT NULL DEFAULT '{}',
                 quick_cmd_group TEXT,
+                input_overrides_json TEXT NOT NULL DEFAULT '{}',
                 description TEXT NOT NULL DEFAULT '',
                 updated_at TEXT NOT NULL
             );
@@ -107,6 +108,10 @@ impl Storage {
             );
             "#,
         )?;
+        let _ = self.conn.execute(
+            "ALTER TABLE sessions ADD COLUMN input_overrides_json TEXT NOT NULL DEFAULT '{}'",
+            [],
+        );
         Ok(())
     }
 
@@ -116,7 +121,8 @@ impl Storage {
         let mut stmt = self.conn.prepare(
             "SELECT id, name, group_path, protocol, host, port, username, auth_method,
                     encrypted_password, private_key_path, encrypted_passphrase, term_type,
-                    encoding, serial_json, local_shell_json, quick_cmd_group, description, updated_at
+                    encoding, serial_json, local_shell_json, quick_cmd_group,
+                    input_overrides_json, description, updated_at
              FROM sessions
              ORDER BY group_path COLLATE NOCASE ASC, name COLLATE NOCASE ASC",
         )?;
@@ -125,7 +131,8 @@ impl Storage {
             let auth_str: String = row.get(7)?;
             let serial_json: String = row.get(13)?;
             let local_json: String = row.get(14)?;
-            let updated_str: String = row.get(17)?;
+            let input_json: String = row.get(16)?;
+            let updated_str: String = row.get(18)?;
             Ok(SessionConfig {
                 id: row.get(0)?,
                 name: row.get(1)?,
@@ -145,7 +152,8 @@ impl Storage {
                 serial: serde_json::from_str(&serial_json).unwrap_or_default(),
                 local_shell: serde_json::from_str(&local_json).unwrap_or_default(),
                 quick_cmd_group: row.get(15)?,
-                description: row.get(16)?,
+                input_overrides: serde_json::from_str(&input_json).unwrap_or_default(),
+                description: row.get(17)?,
                 updated_at: DateTime::parse_from_rfc3339(&updated_str)
                     .map(|dt| dt.with_timezone(&Utc))
                     .unwrap_or_else(|_| Utc::now()),
@@ -168,6 +176,7 @@ impl Storage {
         let auth_str = auth_str.trim_matches('"');
         let serial_json = serde_json::to_string(&session.serial)?;
         let local_json = serde_json::to_string(&session.local_shell)?;
+        let input_json = serde_json::to_string(&session.input_overrides)?;
         let updated_at = Utc::now().to_rfc3339();
 
         let existing_by_name: Option<String> = self
@@ -188,8 +197,9 @@ impl Storage {
             "INSERT INTO sessions (
                 id, name, group_path, protocol, host, port, username, auth_method,
                 encrypted_password, private_key_path, encrypted_passphrase, term_type,
-                encoding, serial_json, local_shell_json, quick_cmd_group, description, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+                encoding, serial_json, local_shell_json, quick_cmd_group,
+                input_overrides_json, description, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
              ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 group_path = excluded.group_path,
@@ -206,6 +216,7 @@ impl Storage {
                 serial_json = excluded.serial_json,
                 local_shell_json = excluded.local_shell_json,
                 quick_cmd_group = excluded.quick_cmd_group,
+                input_overrides_json = excluded.input_overrides_json,
                 description = excluded.description,
                 updated_at = excluded.updated_at",
             params![
@@ -225,6 +236,7 @@ impl Storage {
                 serial_json,
                 local_json,
                 session.quick_cmd_group,
+                input_json,
                 session.description,
                 updated_at,
             ],
