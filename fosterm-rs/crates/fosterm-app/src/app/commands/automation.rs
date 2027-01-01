@@ -502,6 +502,10 @@ pub(crate) fn spawn_cancellable_playbook(
 }
 
 #[cfg(test)]
+#[path = "live_verify.rs"]
+mod live_verify;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use fosterm_net::TransportCommand;

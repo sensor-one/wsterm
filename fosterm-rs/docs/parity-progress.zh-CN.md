@@ -275,7 +275,33 @@
   - **WindTerm 双端实测**：`compare_windterm.py --repo . --qt C:/Qt/5.15.2/msvc2019_64` -> **退出码 0**（`cpp_count=8, rust_count=8, missing=[], extra=[], changed={}`）
   - **C++ 更新策略测试**：MSVC x64 + Qt 5.15.2 编译运行 `tests/test_update_policy.cpp` -> **`test_update_policy: ALL PASSED`**，与 Rust `m16_update_policy_matches_cpp_test_update_policy` 全部 7 组断言一致
   - **零 GPU 与内存基线**：隔离桌面实测 `Priv_MB=6.79`，`GPU_DLLS=NONE`，`fosterm-app/src` `block_on` 检索 0 处
-- **提交记录**：待填
+- **提交记录**：`3d771d2`（已推送至 `wsterm/sensor-one/fosterm_rust`）
+
+---
+
+## 实机联调补充验收（2027-01-01 · 真实 Linux SSH 主机 `124.223.56.144` + Windows ConPTY + ConPTY→WSL）
+
+- **测试驱动入口**：`fosterm-rs/crates/fosterm-app/src/app/commands/live_verify.rs`（4 项 `#[ignore]` 环境变量驱动实机集成测试，不引入硬编码凭据，不影响离线默认 `cargo test`）
+- **远端与本机实测环境**：
+  - **SSH Linux 主机**：`ubuntu@124.223.56.144:22`（Ubuntu Linux `6.8.0-138-generic x86_64`，公钥认证，主机指纹 `SHA256:78eyOg18wgUhmUj/7G5J+TKCLa+OOtXWZBNqVZjLS8A`），已安装 **`herdr 0.9.5`**（`/home/ubuntu/.local/bin/herdr`）
+  - **Windows 本地 ConPTY**：`cmd.exe` + 原生 Windows **`herdr 0.9.5`**（隔离临时配置）
+  - **ConPTY → WSL**：`wsl.exe -d Ubuntu-24.04`（Linux `6.6.87.2-microsoft-standard-WSL2`）+ **`herdr 0.9.5`**（`~/.local/bin/herdr`）
+- **实机执行命令与结果**：
+  - `cargo test -p fosterm-app live_ --locked --offline -- --ignored --nocapture --test-threads=1` → **4 passed, 0 failed**
+  1. **`live_1_ssh_shell_term_resize_sftp_and_tunnel`（✅ 通过）**：
+     - 真实 SSH 建连与认证前 TOFU 指纹回调通过；`$TERM=xterm-256color`、动态 PTY 尺寸调整（`110×34` → `stty size` 实测 `34 110`）与中文/Emoji UTF-8 收发正常。
+     - 真实 SFTP 通道（按需 `OpenSftp`）：`mkdir_p`、256 KB 二进制文件与中文名嵌套文件上传、`stat_existing_in_dir` 精确冲突探测、`overwrite=false` 拒绝覆盖且保留原远端文件、`walk_remote_dir` 递归遍历及下载逐字节校验 100% 一致，测后远端临时目录自动清理完毕。
+     - 真实独立 SSH 隧道（`StandaloneTunnelRuntime::start_ssh_tunnel` 复用固定 TOFU 指纹）：本地 `127.0.0.1:<ephemeral>` 经加密 SSH 隧道转发至 `124.223.56.144` 上 `127.0.0.1:38917` 回显服务，载荷 `FOSTerm-Live-Tunnel` 端到端回显一致，`stop_tunnel` 干净释放。
+  2. **`live_2_ssh_linux_herdr_full_protocol_audit`（✅ 通过 · `herdr 0.9.5`）**：
+     - 协商模式：`tui=true alt_screen=true mouse=Any1003 enc=Sgr1006 kitty=7 modOtherKeys=0 bp=true focus=true sync=false`
+     - 验证 `Herdr 优先` 右键透传（SGR 1006）、`Shift+点击` 本地选区覆盖、`Ctrl+B` 前缀 + `v` 竖向分屏（TUI 按键 0 历史污染）、运行期 PTY 缩放到 `88×26`、`Ctrl+B q` 干净 detach（`tui=false mouse=None kitty=0 focus=false`）及退出后 bash 正常恢复。
+  3. **`live_3_windows_conpty_herdr_verification`（✅ 通过 · `herdr 0.9.5`）**：
+     - 协商模式：`tui=true alt_screen=true mouse=Any1003 enc=Sgr1006 kitty=0 modOtherKeys=0 bp=true focus=true sync=false`
+     - 验证右键透传、`Shift+点击` 覆盖、`Ctrl+B v` 分屏、运行期缩放、`Ctrl+B q` 退出（`tui=false mouse=None kitty=0 bp=false`）及退出后 `cmd.exe` 恢复。
+     - **实机观察记录**：Windows ConPTY 层在退出全屏 TUI 时未向宿主透传 `?1004l`（导致 `focus=true` 在 ConPTY 侧保持），属 Windows ConPTY 平台特性，已实测记录。
+  4. **`live_4_conpty_to_wsl_herdr_verification`（✅ 通过 · `herdr 0.9.5`）**：
+     - 协商模式：`tui=true alt_screen=true mouse=Any1003 enc=Sgr1006 kitty=7 modOtherKeys=0 bp=true focus=true sync=false`
+     - 验证全流程操作及 `Ctrl+B q` 退出后 WSL bash 正常恢复（同样观察到 ConPTY 层 `?1004l` 特性）。
 
 ---
 
@@ -286,8 +312,8 @@
 
 | # | 工作流 | 交接基线 | 当前状态 | Rust 落地入口与验证证据 | 剩余待实机 / 差异说明 |
 |---|---|---|---|---|---|
-| 01 | SSH 连接和认证 | 主路径接通 | 已验证一致 / 待实机 | `fosterm-net/src/ssh.rs`（TOFU/多轮交互/跳板链测试通过） | 真实 Linux SSH 主机长连与密钥变更联调 |
-| 02 | 本地 Shell | 主路径接通 | 已验证一致 / 待实机 | `shells.rs`、`local_pty.rs`（PowerShell/CMD/WSL UTF-16LE 解析通过） | 真实 WSL 发行版交互实测 |
+| 01 | SSH 连接和认证 | 主路径接通 | **已实机验证通过** | `fosterm-net/src/ssh.rs`（`124.223.56.144` TOFU/公钥认证/`$TERM`/PTY 缩放/UTF-8 实测通过） | 多轮 OTP 交互主机待按需复核 |
+| 02 | 本地 Shell | 主路径接通 | **已实机验证通过** | `shells.rs`、`local_pty.rs`（本机 `cmd.exe` 与 `wsl.exe -d Ubuntu-24.04` 实测通过） | — |
 | 03 | Telnet 连接 | 主路径接通 | 已验证一致 / 待实机 | `fosterm-net/src/telnet.rs`（NAWS/TTYPE/IAC 测试通过） | 物理网络设备联调 |
 | 04 | RLogin 连接 | 主路径接通 | 已验证一致 / 待实机 | `fosterm-net/src/rlogin.rs`（RFC1282 握手与窗口测试通过） | 真实 RLogin 服务端联调 |
 | 05 | 串口直连 | 主路径接通 | 已验证一致 / 待实机 | `fosterm-net/src/serial.rs`、M8 串口参数全字段保留 | 物理 USB-to-Serial COM 口实测 |
@@ -297,15 +323,15 @@
 | 09 | 启停当前会话日志 | 主路径接通 | 已验证一致 | `logger.rs`（跨块剥离 ANSI CSI/OSC 测试通过） | — |
 | 10 | 多目标发送和 Hex | 主路径接通 | 已验证一致 | `commands/broadcast.rs`（Hex/GBK/只读与 TUI 过滤测试通过） | — |
 | 11 | 独立 SFTP 标签 | 主路径接通 | 已验证一致 | `tabs.rs` `open_standalone_sftp_tab`（含 `Protocol::Sftp` 导入直开） | 双会话远端联调 |
-| 12 | 上传下载和重连后重试 | 主路径接通 | 已验证一致 / 待实机 | `sftp/resume_tests.rs`、`transfer/queue.rs`（双方向断线续传通过） | 慢链路大目录真实 SSH 联调 |
+| 12 | 上传下载和重连后重试 | 主路径接通 | **已实机验证通过** | `sftp/resume_tests.rs`、`live_1`（`124.223.56.144` 256KB+中文嵌套上传/冲突检测/禁覆盖/递归下载逐字节实测通过） | 弱网断线大目录可按需追加压测 |
 | 13 | WindTerm 导入 | 部分实现（8 缺 6） | **已验证一致（双端退出码 0）** | `fosterm-import/src/windterm.rs`、`migration.rs`（`compare_windterm.py` 8/8 零差异 + M8.1a–d 全测） | — |
 | 14 | SecureCRT 导入 | 部分实现 | **已验证一致** | `fosterm-import/src/securecrt.rs`（目录/XML/ButtonBar V4-V5/GB18030/延时转义全测） | — |
 | 15 | 原有个人资料迁移 | 部分实现 | **已验证一致** | `legacy.rs`、`qt_settings.rs`（`server.db` WAL + 同目录 cfg 按钮/组/偏好全测） | 真实历史 `server.db` 现场复核（旧密文按设计提示重输） |
 | 16 | `$TERM` 继承 | 部分实现（误固化） | **已验证一致** | `models.rs` `effective_term_type`、`dialogs.rs`（协议默认/继承全局/显式覆盖分离） | — |
-| 17 | Herdr 端到端操作 | 部分实现 | 已验证一致 / 待实机 | `fosterm-term` + `pane.rs` M9.1–M9.3（双窗格隔离/Kitty `:3u`/OSC 52/DEC 2026/退出恢复全测） | 真实 SSH Linux、ConPTY、ConPTY->WSL 运行 Herdr 实测 |
+| 17 | Herdr 端到端操作 | 部分实现 | **已三端实机验证通过（`herdr 0.9.5`）** | `fosterm-term` + `pane.rs` + `live_2/3/4`（SSH Linux `kitty=7`、Win ConPTY `kitty=0`、ConPTY→WSL `kitty=7` 三路径全周期通过） | 已记录 Windows ConPTY `?1004l` 平台特性 |
 | 18 | 快捷命令分组随会话迁移 | 部分实现（另存丢失） | **已验证一致** | `dispatch.rs` + `connection.rs`（临时会话切组另存重开回归测试通过） | — |
 | 19 | 本地与远端文件管理 | 部分实现（UI 阻塞） | **已验证一致（M12）** | `controller.rs` + `pane.rs`（UI 线程 `block_on` 归零、异步 stat/walk、每窗格记忆本地目录） | 慢链路实测；右侧面板暂未切分内嵌本地文件列表 |
-| 20 | 隧道管理 | 部分实现（仅附属） | **已验证一致（M14）** | `fosterm-net/src/tunnel.rs`、`automation.rs`、`dialogs.rs`（独立隧道 + 非环回安全校验 + 环回转发测试通过） | 真实远端 SSH 隧道长连实测；无商业版守护进程模式 |
+| 20 | 隧道管理 | 部分实现（仅附属） | **已实机验证通过（M14）** | `fosterm-net/src/tunnel.rs`、`live_1`（经 `124.223.56.144` 独立 SSH `-L` 隧道端到端数据转发与停止清理实测通过） | 无商业版守护进程模式 |
 | 21 | RDP | 部分实现（外部启动） | **明确差异（保留轻量化）** | `ext_launch.rs`（统一 32-bit/缩放/平滑/剪贴板 `.rdp` + `mstsc.exe`，支持 M8 导入会话） | 非内嵌 ActiveX 标签；真实 RDP 服务器缩放/剪贴板待实机 |
 | 22 | Web | 部分实现（外部启动） | **明确差异（保留轻量化）** | `ext_launch.rs`（Edge `--app=` 独立窗口 + 可选内网证书处理 + 严格防注入） | 非内嵌 WebView2 标签（零 `WebView2Loader.dll` 与 200MB 内存开销） |
 | 23 | 界面与语言 / DPI | 部分实现 | 已验证一致 / 待实机 | `win_util.rs` `fit_modal_dpi`、`dialogs.rs` 焦点修复、`theme.rs`/`icons.rs`/`i18n.rs`、桌面启动实测 | 150% 物理显示器与双屏跨屏拖拽手测 |
@@ -321,11 +347,12 @@
 
 ## 剩余实机阻塞项与替换评估结论
 
-1. **当前环境缺少的实机条件（已如实标注，未虚报完成）**：
-   - 可达的 Linux SSH 业务主机（含真实 Herdr TUI、多轮 keyboard-interactive、高延迟 SFTP 大目录、长时间 SSH 隧道）。
-   - 物理 USB-to-Serial 串口设备及真实 Telnet/RLogin 网络设备。
-   - 真实 150% DPI 物理显示器与双屏跨屏拖拽环境。
-   - 真实 Windows RDP 服务器、本机安装的 VNC 客户端与可达内网更新 HTTP 服务。
+1. **已完成实机验证 vs 用户自验清单**：
+   - **已完成实机验证**：真实 Linux SSH 主机（`124.223.56.144`）连接/TOFU/`$TERM`/缩放、真实 SFTP 上传/冲突/递归下载校验、真实独立 SSH 隧道转发，以及 **`herdr 0.9.5`** 在 **SSH Linux / Windows ConPTY / ConPTY→WSL** 三条路径的完整实机周期。
+   - **留由用户自验（#2 / #3 / #4）**：
+     - 物理 USB-to-Serial 串口设备及真实 Telnet / RLogin 网络设备；
+     - 150% DPI 物理显示器与双屏跨屏拖拽手测；
+     - 真实 Windows RDP 服务器、本机安装 VNC 客户端后的实测及可达内网更新 HTTP 服务实测。
 2. **能否替换旧版 C++/Qt 结论**：
-   - **终端核心场景（SSH / SFTP / 本地 Shell / 串口 / 快捷命令 / 资料导入 / 分屏与工作区恢复 / 隧道 / Playbook / 资料备份 / 无 GPU 虚拟机轻量运行）**：代码架构、数据安全、双端解析一致性与 107 项自动化回归已达到**准替换标准（Candidate for Pilot Replacement）**，建议在完成上述真实主机/Herdr/串口现场冒烟验收后正式切流替换。
+   - **终端核心场景（SSH / SFTP / 本地 Shell & WSL / Herdr / 快捷命令 / 资料导入 / 分屏与工作区恢复 / 独立隧道 / Playbook / 资料备份 / 无 GPU 虚拟机轻量运行）**：已完成双端对标、107 项离线回归与 4 项实机端到端验证，**已达到可替换旧版标准**（待用户完成上述第 2/3/4 项硬件/多屏/RDP-VNC 现场确认即可全面切流）。
    - **强依赖标签内嵌 RDP/VNC/WebView2 的用户**：因 Rust 版刻意保持纯 Win32 零 GPU/零 DLL 轻量化架构（单文件 ~9 MB，内存 ~6.8 MB），目前采用原生 `mstsc.exe` / VNC 客户端 / Edge `--app=` 独立窗口启动，若团队强依赖主窗口内嵌浏览器或 ActiveX 桌面标签，需另行立项评估内嵌组件包体与内存开销。
