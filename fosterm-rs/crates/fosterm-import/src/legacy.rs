@@ -32,7 +32,9 @@ pub struct UnsupportedLegacyItem {
 #[derive(Debug, Clone, Default)]
 pub struct LegacyImportPreview {
     pub sessions: Vec<SessionConfig>,
+    pub parsed_count: usize,
     pub unsupported_items: Vec<UnsupportedLegacyItem>,
+    pub skipped_items: Vec<UnsupportedLegacyItem>,
     pub credentials_needing_reentry: Vec<String>,
     pub source_label: String,
     pub warnings: Vec<String>,
@@ -342,49 +344,61 @@ fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImp
             }));
         }
     }
+    preview.parsed_count = preview.sessions.len() + preview.unsupported_items.len();
     Ok(preview)
 }
 
 /// Apply duplicate-name conflict policy (`Skip` vs `Rename`) against existing session names
 /// before writing anything to SQLite. Re-importing the same file with `Skip` is 100% idempotent.
+///
+/// Pre-reserves all incoming names so renaming an earlier conflicting entry (e.g. `Bastion`)
+/// never steals an unconflicted later incoming name (e.g. `Bastion (2)` -> `Bastion` becomes `Bastion (3)`).
 pub fn resolve_import_duplicates(
     candidates: &[SessionConfig],
     existing_names: &HashSet<String>,
     policy: DuplicatePolicy,
 ) -> ResolvedImportPlan {
     let mut plan = ResolvedImportPlan::default();
-    let mut taken: HashSet<String> = existing_names
+    let existing_lower: HashSet<String> = existing_names
         .iter()
         .map(|n| n.to_ascii_lowercase())
         .collect();
+    let mut reserved: HashSet<String> = existing_lower.clone();
+    for c in candidates {
+        reserved.insert(c.name.to_ascii_lowercase());
+    }
+    let mut seen_in_batch: HashSet<String> = HashSet::new();
 
     for orig in candidates {
         let key = orig.name.to_ascii_lowercase();
-        if !taken.contains(&key) {
-            taken.insert(key);
-            plan.to_insert.push(orig.clone());
+        let exists_in_db = existing_lower.contains(&key);
+        let dup_in_batch = seen_in_batch.contains(&key);
+
+        if exists_in_db && policy == DuplicatePolicy::Skip {
+            plan.skipped_duplicates.push(orig.name.clone());
             continue;
         }
-        match policy {
-            DuplicatePolicy::Skip => {
-                plan.skipped_duplicates.push(orig.name.clone());
-            }
-            DuplicatePolicy::Rename => {
-                let mut n = 2usize;
-                let renamed = loop {
-                    let cand = format!("{} ({n})", orig.name);
-                    if !taken.contains(&cand.to_ascii_lowercase()) {
-                        break cand;
-                    }
-                    n += 1;
-                };
-                taken.insert(renamed.to_ascii_lowercase());
-                let mut cloned = orig.clone();
-                // IDs were freshly assigned during preview. Keep inbound jump references intact.
-                plan.renamed_duplicates.push((orig.name.clone(), renamed.clone()));
-                cloned.name = renamed;
-                plan.to_insert.push(cloned);
-            }
+        if (exists_in_db && policy == DuplicatePolicy::Rename) || dup_in_batch {
+            let mut n = 2usize;
+            let renamed = loop {
+                let cand = format!("{} ({n})", orig.name);
+                if !reserved.contains(&cand.to_ascii_lowercase()) {
+                    break cand;
+                }
+                n += 1;
+            };
+            let ren_key = renamed.to_ascii_lowercase();
+            reserved.insert(ren_key.clone());
+            seen_in_batch.insert(ren_key);
+            let mut cloned = orig.clone();
+            // IDs were freshly assigned during preview. Keep inbound jump references intact.
+            plan.renamed_duplicates.push((orig.name.clone(), renamed.clone()));
+            cloned.name = renamed;
+            plan.to_insert.push(cloned);
+        } else {
+            seen_in_batch.insert(key.clone());
+            reserved.insert(key);
+            plan.to_insert.push(orig.clone());
         }
     }
 

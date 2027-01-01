@@ -1,0 +1,45 @@
+# FOSTerm Rust 版 M8–M16 对标与验收进度记录
+
+- **C++ 参照基线**：`main` @ `1719172ecc938cfc5eba175a2e21ef89236d0758`
+- **Rust 交接基线**：`sensor-one/fosterm_rust` @ `224165d81b2370ad02a647e50de4ee831143f887`
+- **工作区既有修改保护**：保留交接时 8 个已跟踪 UI 文件与未跟踪 `icons.rs`、`theme.rs` 的本地改动，按改动块隔离提交，不并入 M8–M16 提交。
+
+---
+
+## M8 · 导入与资料迁移 · P0
+
+### M8.1 · WindTerm 会话导入对标（已完成自动化与双端对标，待 GUI 交互实测）
+
+- **状态**：自动化与双端解析对标已验证一致；GUI 文件/目录弹窗手工交互待实机目检。
+- **C++ 参照**：
+  - `woterm/qwowindtermsessionparser.h`（`WindTermSessionParser::parseSessionArray` / `parseJsonBytes` / `discoverSessionFiles` / `parseFromPath` / `applyConflictPolicy` / `findDefaultWindTermSessionFiles`）
+  - `woterm/qwodbmigratedialog.cpp`（`SourceWindTermFile` / `SourceWindTermDir` / 冲突策略选择）
+  - `tests/test_windterm_import.cpp`（第 1–5、8 组样本）
+  - `woterm/qwoglobal.h`（`WoTerminalType::mapExternalEmulation`）
+- **Rust 入口**：
+  - `fosterm-rs/crates/fosterm-core/src/models.rs`（`Protocol::Sftp`、`Protocol::Vnc`、`Protocol::is_ssh_family`、`SessionConfig::new_sftp`、`SessionConfig::new_vnc`、`map_external_term_type`）
+  - `fosterm-rs/crates/fosterm-import/src/windterm.rs`（`parse_windterm_session_array`、`parse_windterm_json_str`、`parse_windterm_sessions_json`、`discover_windterm_session_files`、`parse_windterm_from_path`、`find_default_windterm_session_files`、`WindTermParseResult::to_import_preview`）
+  - `fosterm-rs/crates/fosterm-import/src/legacy.rs`（`LegacyImportPreview` 扩展 `parsed_count`/`skipped_items`，`resolve_import_duplicates` 预留批内名称防抢占）
+  - `fosterm-rs/crates/fosterm-app/src/app/session/migration.rs`（`preview_windterm_path`、`commit_import_preview`、`MainApp::import_windterm`）
+  - `fosterm-rs/crates/fosterm-app/src/dialogs.rs`（`show_windterm_source_dialog`、`show_import_preview_dialog_titled`、会话编辑器 SFTP/VNC 支持）
+  - `fosterm-rs/crates/fosterm-app/src/app/workspace/tabs.rs`、`app/session/connection.rs`、`app/commands/dispatch.rs`、`app/transfer/controller.rs`
+- **双端同输入实测对比（首组 10 条记录）**：
+  - 命令：`python -X utf8 .\fosterm-rs\target\parity-kit-224165d\fosterm-parity\scripts\compare_windterm.py --repo . --qt C:/Qt/5.15.2/msvc2019_64`
+  - **修复前**（退出码 `1`）：`cpp_count=8, rust_count=2`，缺失 6 条（`App-GBK`、`Desktop-VNC`、`Files-SFTP`、`Legacy-RLogin`、`Switch-Telnet`、`Win-RDP`），`Bastion-01` 5 字段不符、`Cisco-Console` 3 字段不符。
+  - **修复后**（退出码 `0`）：`cpp_count=8, rust_count=8, missing=[], extra=[], changed={}`。
+  - 首组 10 条中未导入连接库的 3 条逐一说明：
+    1. `Desktop-VNC`（VNC，`10.1.1.60:5901`）：完整解析为 `Protocol::Vnc`（不冒充 SSH），因 VNC 客户端安排在 M15，预览页明确归入「暂不支持连接」且当前不写入连接库；
+    2. `Local PowerShell`（`Shell`）：本地 Shell 条目，按 C++ 基准归入已跳过；
+    3. `FolderOnly`（无 `session.protocol`）：WindTerm 文件夹占位项，归入已跳过。
+- **M8.1a–M8.1d 覆盖清单**：
+  - **M8.1a**：首组 10 条全部对齐（`Bastion-01` 拆出 `ops` / `10.0.0.10` / `2222` / `Production/Core` / `Primary jump host`；`Cisco-Console` 保留 `Even` / `2` / `RTS/CTS`）。
+  - **M8.1b**：识别 `SSH/SSH2/SSH1`、`SFTP`（`Protocol::Sftp`，打开时进入独立 SFTP 标签不丢失连接意图）、`Telnet`、`RLogin`、`RDP`、`VNC`（预览标明暂不支持连接）、`Serial`；区分解析成功数、可写入数、实际写入数、暂不支持数与跳过原因。
+  - **M8.1c**：固化原版其余样本为仓库单元测试——UTF-8 BOM、包装对象 `{"sessions": [...]}`、邮箱用户名 `alice@corp.example@host:port`、显式端口优先于目标端口、目标内用户优先于显式用户、括号/裸 IPv6、端口范围校验、加密用户名过滤、多级字符串/数组分组、编码、备注、`$TERM`（含自定义大小写保留与 `Default` 回退）、目录扫描（忽略 `system.sessions`/`default.sessions`/`backup/`）、跨文件 UUID 跳板机、无法解析跳板机拒绝直连、冲突重命名不抢占后续批次原名（`Bastion` → `Bastion (3)` 且保留 `Bastion (2)` 与跳板指向）。
+  - **M8.1d**：文件与目录入口（含默认路径自动探测）、统一预览对话框、跳过/重命名/取消、单事务提交与失败回滚，关闭重开临时 `fosterm.db` 验证全部连接参数与跳板链。
+- **测试与构建验证**：
+  - `compare_windterm.py --repo . --qt C:/Qt/5.15.2/msvc2019_64`：退出码 `0`（`cpp_count=8, rust_count=8, missing=[], extra=[], changed={}`）
+  - `cargo test --workspace --locked --offline`：**79 passed, 0 failed**（新增 7 项 WindTerm 解析、冲突、目录、跳板与落库重开测试）
+  - `cargo build --release --locked --offline -p fosterm-app`：成功，0 警告
+- **待实机项**：
+  - 在 Windows 桌面实机手工点开「导入 WindTerm 会话」对话框，验证文件选择、目录选择、自动探测与预览滚动条交互。
+- **变更文件**：`fosterm-core/src/models.rs`、`fosterm-import/src/{lib,legacy,windterm}.rs`、`fosterm-app/src/{app,dialogs}.rs`、`fosterm-app/src/app/{session/migration,session/connection,workspace/tabs,commands/dispatch,transfer/controller}.rs`、`fosterm-rs/docs/parity-progress.zh-CN.md`

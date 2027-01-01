@@ -206,8 +206,8 @@ impl MainApp {
         let Some(tab) = self.active_pane_mut() else {
             return;
         };
-        if tab.protocol != Protocol::Ssh {
-            self.toast_msg = "当前会话不是 SSH，无法连接 SFTP".to_string();
+        if !tab.protocol.is_ssh_family() {
+            self.toast_msg = "当前会话不是 SSH/SFTP，无法连接 SFTP".to_string();
             self.update_status_bar();
             return;
         }

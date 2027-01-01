@@ -2,9 +2,16 @@
 
 mod qt_settings;
 pub mod legacy;
+pub mod windterm;
+
+pub use windterm::{
+    discover_windterm_session_files, find_default_windterm_session_files, parse_windterm_from_path,
+    parse_windterm_json_bytes, parse_windterm_json_str, parse_windterm_session_array,
+    parse_windterm_sessions_json, WindTermParseResult, WindTermSkippedItem,
+};
 
 use fosterm_core::{
-    normalize_term_type, Protocol, QuickCommand, SerialFlowControl, SerialParity, SessionConfig,
+    QuickCommand, SerialFlowControl, SerialParity, SessionConfig,
 };
 use std::path::Path;
 use thiserror::Error;
@@ -262,93 +269,10 @@ fn walk_securecrt_dir(
     Ok(())
 }
 
-/// Import WindTerm `user.sessions` JSON content into FOSTerm `SessionConfig` entries.
-pub fn parse_windterm_sessions_json(content: &str) -> Result<Vec<SessionConfig>, ImportError> {
-    let val: serde_json::Value = serde_json::from_str(content)?;
-    let arr = match val.as_array() {
-        Some(a) => a,
-        None => return Ok(Vec::new()),
-    };
-
-    let mut sessions = Vec::new();
-    for item in arr {
-        let proto = item
-            .get("session.protocol")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let label = item
-            .get("session.label")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim();
-        let group = item
-            .get("session.group")
-            .and_then(|v| v.as_str())
-            .unwrap_or("Default")
-            .replace('>', "/");
-        let target = item
-            .get("session.target")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim();
-        let port = item
-            .get("session.port")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(22) as u16;
-        let user = item
-            .get("session.userName")
-            .and_then(|v| v.as_str())
-            .unwrap_or("root");
-        let term = item
-            .get("terminal.type")
-            .and_then(|v| v.as_str())
-            .unwrap_or("xterm-256color");
-
-        let name = if !label.is_empty() {
-            label.to_string()
-        } else if !target.is_empty() {
-            target.to_string()
-        } else {
-            continue;
-        };
-
-        let mut cfg = if proto.eq_ignore_ascii_case("SSH") {
-            if target.is_empty() {
-                continue;
-            }
-            SessionConfig::new_ssh(name, target, if port == 0 { 22 } else { port }, user)
-        } else if proto.eq_ignore_ascii_case("Serial") {
-            if target.is_empty() {
-                continue;
-            }
-            let baud = item
-                .get("serial.baudRate")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(115200) as u32;
-            SessionConfig::new_serial(name, target, baud)
-        } else if proto.eq_ignore_ascii_case("LocalShell") {
-            SessionConfig::new_local(name)
-        } else {
-            continue;
-        };
-
-        cfg.group = if group.trim().is_empty() {
-            "Default".to_string()
-        } else {
-            group.trim().to_string()
-        };
-        cfg.term_type = normalize_term_type(term);
-        if cfg.protocol == Protocol::Ssh || cfg.protocol == Protocol::Serial || cfg.protocol == Protocol::LocalShell {
-            sessions.push(cfg);
-        }
-    }
-
-    Ok(sessions)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fosterm_core::Protocol;
 
     #[test]
     fn parses_securecrt_buttonbar_with_delays() {
@@ -409,5 +333,88 @@ D:"Baud Rate"=00002580
         assert_eq!(list[0].group, "Prod/Web");
         assert_eq!(list[0].port, 2202);
         assert_eq!(list[0].username, "ubuntu");
+    }
+
+    #[test]
+    fn windterm_first_10_records_parity_regression() {
+        let json = r#"[
+          {
+            "session.uuid": "{11111111-1111-1111-1111-111111111111}",
+            "session.label": "Bastion-01",
+            "session.group": "/Production/Core",
+            "session.protocol": "SSH",
+            "session.target": "ops@10.0.0.10:2222",
+            "session.description": "Primary jump host",
+            "terminal.encoding": "UTF-8"
+          },
+          {
+            "session.uuid": "{22222222-2222-2222-2222-222222222222}",
+            "session.label": "App-GBK",
+            "session.group": "\\Production\\Apps\\",
+            "session.protocol": "SSH2",
+            "session.target": "deploy@10.0.1.20",
+            "session.port": 2200,
+            "session.jumpServer": "{11111111-1111-1111-1111-111111111111}",
+            "session.note": "Legacy GBK service",
+            "terminal.encoding": "GB18030"
+          },
+          {
+            "session.label": "Files-SFTP",
+            "session.group": ["Team", "Storage"],
+            "session.protocol": "SFTP",
+            "session.jumpServer": "{11111111-1111-1111-1111-111111111111}",
+            "session.target": "sftp://fileadm@10.0.2.30:2223/data"
+          },
+          {
+            "session.label": "Switch-Telnet",
+            "session.protocol": "Telnet",
+            "session.target": "192.168.1.254"
+          },
+          {
+            "session.label": "Legacy-RLogin",
+            "session.protocol": "RLogin",
+            "session.target": "admin@192.168.2.5"
+          },
+          {
+            "session.label": "Win-RDP",
+            "session.protocol": "RDP",
+            "session.target": "Administrator@10.1.1.50"
+          },
+          {
+            "session.label": "Desktop-VNC",
+            "session.protocol": "VNC",
+            "session.target": "10.1.1.60:5901"
+          },
+          {
+            "session.label": "Cisco-Console",
+            "session.group": "Network/Serial",
+            "session.protocol": "Serial",
+            "session.target": "COM5",
+            "serial.baudRate": 115200,
+            "serial.dataBits": 8,
+            "serial.parity": "Even",
+            "serial.stopBits": "2",
+            "serial.flowControl": "RTS/CTS"
+          },
+          {
+            "session.label": "Local PowerShell",
+            "session.protocol": "Shell",
+            "session.target": "powershell.exe"
+          },
+          {
+            "session.label": "FolderOnly",
+            "session.group": "Production"
+          }
+        ]"#;
+        let list = parse_windterm_sessions_json(json).unwrap();
+        assert_eq!(list.len(), 8);
+        assert_eq!(list[0].host, "10.0.0.10");
+        assert_eq!(list[0].port, 2222);
+        assert_eq!(list[0].username, "ops");
+        assert_eq!(list[0].group, "Production/Core");
+        assert_eq!(list[0].description, "Primary jump host");
+        assert_eq!(list[7].serial.parity, SerialParity::Even);
+        assert_eq!(list[7].serial.stop_bits, 2);
+        assert_eq!(list[7].serial.flow_control, SerialFlowControl::Hardware);
     }
 }

@@ -49,9 +49,7 @@ use fosterm_core::{
     AppTheme, EscapeMode, LocalShellKind, Protocol, QuickCommand, SessionConfig,
 };
 use fosterm_import::legacy::{preview_legacy_server_db, resolve_import_duplicates};
-use fosterm_import::{
-    import_securecrt_sessions_dir, parse_securecrt_buttonbar_ini, parse_windterm_sessions_json,
-};
+use fosterm_import::{import_securecrt_sessions_dir, parse_securecrt_buttonbar_ini};
 use fosterm_net::local_pty::spawn_local_shell;
 use fosterm_net::rlogin::{spawn_rlogin, RLoginConnectParams};
 use fosterm_net::serial::{list_serial_ports, spawn_serial};
@@ -798,7 +796,7 @@ impl MainApp {
         let has_tab = pane.is_some();
         let is_connected = pane.map(|p| p.status == TabStatus::Connected).unwrap_or(false);
         let is_ssh_connected = pane
-            .map(|p| p.protocol == Protocol::Ssh && p.status == TabStatus::Connected)
+            .map(|p| p.protocol.is_ssh_family() && p.status == TabStatus::Connected)
             .unwrap_or(false);
         let has_sftp = pane.map(|p| p.sftp.client.is_some()).unwrap_or(false);
         let is_ro = pane.map(|p| p.read_only).unwrap_or(false);
@@ -834,7 +832,7 @@ impl MainApp {
             set_menu(IDM_LOCATE_SFTP_CWD, has_sftp);
             set_menu(
                 IDM_OPEN_STANDALONE_SFTP,
-                pane.map(|p| p.protocol == Protocol::Ssh).unwrap_or(false),
+                pane.map(|p| p.protocol.is_ssh_family()).unwrap_or(false),
             );
             set_menu(IDM_TAB_DISCONNECT, is_connected);
             set_menu(IDM_TAB_RECONNECT, has_tab);
@@ -1262,11 +1260,13 @@ impl MainApp {
             for s in list {
                 let tag = match s.protocol {
                     Protocol::Ssh => "[SSH]",
+                    Protocol::Sftp => "[SFTP]",
                     Protocol::Telnet => "[TLN]",
                     Protocol::RLogin => "[RLG]",
                     Protocol::Serial => "[COM]",
                     Protocol::LocalShell => "[LOC]",
                     Protocol::Rdp => "[RDP]",
+                    Protocol::Vnc => "[VNC]",
                     Protocol::Web => "[WEB]",
                 };
                 let label = format!("{tag} {}", s.name);

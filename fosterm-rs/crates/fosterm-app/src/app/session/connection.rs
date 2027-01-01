@@ -135,7 +135,7 @@ impl MainApp {
                     format!("正在连接 RLogin {}@{}:{}...", user, session.host, port),
                 )
             }
-            Protocol::Ssh => {
+            Protocol::Ssh | Protocol::Sftp => {
                 let route = match session.ssh_route(&self.sessions) {
                     Ok(route) => route,
                     Err(e) => return (None, None, TabStatus::Disconnected, e),
@@ -146,17 +146,25 @@ impl MainApp {
                         gateway, None, cols, rows, false, jump_host,
                     )));
                 }
+                let auto_sftp = force_auto_sftp || session.protocol == Protocol::Sftp;
                 let params = self.build_ssh_connect_params(
-                    session, override_password, cols, rows, force_auto_sftp, jump_host,
+                    session, override_password, cols, rows, auto_sftp, jump_host,
                 );
                 let via = if params.jump_host.is_some() { " (经跳板机)" } else { "" };
+                let proto_tag = if session.protocol == Protocol::Sftp { "SFTP " } else { "" };
                 let status_line = format!(
-                    "正在连接 {}@{}:{}{via}...",
+                    "正在连接 {proto_tag}{}@{}:{}{via}...",
                     params.username, params.host, params.port
                 );
                 let (h, rx) = spawn_ssh(self.rt.handle(), params, wake);
                 (Some(h), Some(rx), TabStatus::Connecting, status_line)
             }
+            Protocol::Vnc => (
+                None,
+                None,
+                TabStatus::Disconnected,
+                "VNC 客户端暂未内置（计划于 M15 接入）".to_string(),
+            ),
             Protocol::Rdp | Protocol::Web => (
                 None,
                 None,
@@ -220,7 +228,17 @@ impl MainApp {
                 let label = format!("rdp://{}", parsed.host);
                 SessionConfig::new_rdp(label, parsed.host, parsed.port, parsed.username)
             }
+            Protocol::Vnc => {
+                let label = format!("vnc://{}", parsed.host);
+                SessionConfig::new_vnc(label, parsed.host, parsed.port)
+            }
             Protocol::Web => SessionConfig::new_web(&parsed.host, &parsed.host),
+            Protocol::Sftp => {
+                let label = format!("sftp://{}@{}", parsed.username, parsed.host);
+                let mut s = SessionConfig::new_sftp(label, parsed.host, parsed.port, parsed.username);
+                s.term_type = self.settings.default_term_type.clone();
+                s
+            }
             Protocol::Ssh => {
                 let label = format!("{}@{}", parsed.username, parsed.host);
                 let mut s = SessionConfig::new_ssh(label, parsed.host, parsed.port, parsed.username);

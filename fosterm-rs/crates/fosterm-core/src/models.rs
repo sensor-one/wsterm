@@ -8,11 +8,13 @@ use uuid::Uuid;
 #[serde(rename_all = "snake_case")]
 pub enum Protocol {
     Ssh,
+    Sftp,
     Serial,
     LocalShell,
     Telnet,
     RLogin,
     Rdp,
+    Vnc,
     Web,
 }
 
@@ -20,13 +22,19 @@ impl Protocol {
     pub fn label(&self) -> &'static str {
         match self {
             Protocol::Ssh => "SSH",
+            Protocol::Sftp => "SFTP",
             Protocol::Serial => "Serial",
             Protocol::LocalShell => "Local",
             Protocol::Telnet => "Telnet",
             Protocol::RLogin => "RLogin",
             Protocol::Rdp => "RDP",
+            Protocol::Vnc => "VNC",
             Protocol::Web => "Web",
         }
+    }
+
+    pub fn is_ssh_family(&self) -> bool {
+        matches!(self, Protocol::Ssh | Protocol::Sftp)
     }
 }
 
@@ -59,6 +67,55 @@ pub fn normalize_term_type(raw: &str) -> String {
         trimmed.to_string()
     } else {
         DEFAULT_TERM_TYPE.to_string()
+    }
+}
+
+/// Map an external emulator / `$TERM` name (from WindTerm, SecureCRT, etc.) to a sanitized
+/// FOSTerm `$TERM` value, matching C++ `WoTerminalType::mapExternalEmulation`.
+/// Returns `None` for empty, `"Default"`, `"auto"`, or invalid strings so callers can leave
+/// the default/inherited terminal type unchanged.
+pub fn map_external_term_type(raw: &str) -> Option<String> {
+    if raw.contains('\r') || raw.contains('\n') {
+        return None;
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 64 {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower == "default" || lower == "auto" {
+        return None;
+    }
+    if lower == "xterm-256color" || lower == "xterm-256" {
+        return Some("xterm-256color".to_string());
+    }
+    if matches!(
+        lower.as_str(),
+        "xterm"
+            | "xterm-color"
+            | "vt100"
+            | "vt102"
+            | "vt220"
+            | "ansi"
+            | "linux"
+            | "dumb"
+            | "scoansi"
+            | "wyse50"
+            | "wyse60"
+            | "screen"
+            | "screen-256color"
+            | "tmux"
+            | "tmux-256color"
+    ) {
+        return Some(lower);
+    }
+    if trimmed
+        .bytes()
+        .all(|c| c.is_ascii_alphanumeric() || b"-_.+".contains(&c))
+    {
+        Some(trimmed.to_string())
+    } else {
+        None
     }
 }
 
@@ -354,6 +411,17 @@ impl SessionConfig {
         }
     }
 
+    pub fn new_sftp(
+        name: impl Into<String>,
+        host: impl Into<String>,
+        port: u16,
+        username: impl Into<String>,
+    ) -> Self {
+        let mut s = Self::new_ssh(name, host, if port == 0 { 22 } else { port }, username);
+        s.protocol = Protocol::Sftp;
+        s
+    }
+
     pub fn new_serial(name: impl Into<String>, port_name: impl Into<String>, baud_rate: u32) -> Self {
         let mut s = Self::new_ssh(name, "", 0, "");
         s.protocol = Protocol::Serial;
@@ -393,6 +461,12 @@ impl SessionConfig {
     ) -> Self {
         let mut s = Self::new_ssh(name, host, if port == 0 { 3389 } else { port }, username);
         s.protocol = Protocol::Rdp;
+        s
+    }
+
+    pub fn new_vnc(name: impl Into<String>, host: impl Into<String>, port: u16) -> Self {
+        let mut s = Self::new_ssh(name, host, if port == 0 { 5900 } else { port }, "");
+        s.protocol = Protocol::Vnc;
         s
     }
 

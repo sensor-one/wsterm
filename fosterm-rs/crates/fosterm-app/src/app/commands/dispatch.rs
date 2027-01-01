@@ -212,33 +212,7 @@ impl MainApp {
                     }
                 }
             }
-            IDM_IMPORT_WINDTERM => {
-                if let Some(file) = rfd::FileDialog::new()
-                    .add_filter("WindTerm Sessions", &["sessions", "json"])
-                    .pick_file()
-                {
-                    if let Ok(text) = std::fs::read_to_string(&file) {
-                        match parse_windterm_sessions_json(&text) {
-                            Ok(list) => {
-                                let mut ok_n = 0usize;
-                                for s in list {
-                                    if self.storage.upsert_session(&s).is_ok() {
-                                        ok_n += 1;
-                                    }
-                                }
-                                self.sessions = self.storage.list_sessions().unwrap_or_default();
-                                self.refresh_session_tree();
-                                self.toast_msg = format!("已导入 {ok_n} 个 WindTerm 会话");
-                                self.update_status_bar();
-                            }
-                            Err(e) => {
-                                self.toast_msg = format!("导入 WindTerm 会话失败: {e}");
-                                self.update_status_bar();
-                            }
-                        }
-                    }
-                }
-            }
+            IDM_IMPORT_WINDTERM => self.import_windterm(),
             IDM_EXIT => unsafe {
                 PostMessageW(self.hwnd, WM_CLOSE, 0, 0);
             },
@@ -620,7 +594,7 @@ impl MainApp {
                             .sessions
                             .iter()
                             .find(|s| s.id == sid)
-                            .map(|s| s.protocol == Protocol::Ssh)
+                            .map(|s| s.protocol.is_ssh_family())
                             .unwrap_or(false);
                         let pop = CreatePopupMenu();
                         append_menu_item(pop, IDM_CTX_SESS_CONNECT, "连接会话");

@@ -469,21 +469,25 @@ pub fn show_session_editor_dialog(
                 h_proto,
                 &[
                     "SSH",
+                    "SFTP (仅文件传输)",
                     "Telnet",
                     "RLogin",
                     "Serial (串口)",
                     "Local Shell (本地终端)",
                     "RDP (远程桌面)",
                     "Web (浏览器 URL)",
+                    "VNC (暂未内置)",
                 ],
                 match initial.protocol {
                     Protocol::Ssh => 0,
-                    Protocol::Telnet => 1,
-                    Protocol::RLogin => 2,
-                    Protocol::Serial => 3,
-                    Protocol::LocalShell => 4,
-                    Protocol::Rdp => 5,
-                    Protocol::Web => 6,
+                    Protocol::Sftp => 1,
+                    Protocol::Telnet => 2,
+                    Protocol::RLogin => 3,
+                    Protocol::Serial => 4,
+                    Protocol::LocalShell => 5,
+                    Protocol::Rdp => 6,
+                    Protocol::Web => 7,
+                    Protocol::Vnc => 8,
                 },
             );
 
@@ -499,6 +503,7 @@ pub fn show_session_editor_dialog(
                 Protocol::Telnet => 23,
                 Protocol::RLogin => 513,
                 Protocol::Rdp => 3389,
+                Protocol::Vnc => 5900,
                 _ => 22,
             };
             let port_str = if initial.port == 0 { def_port.to_string() } else { initial.port.to_string() };
@@ -642,12 +647,14 @@ pub fn show_session_editor_dialog(
                 ID_OK => {
                     let proto_sel = unsafe { SendMessageW(cs[0], CB_GETCURSEL, 0, 0) };
                     out_session.protocol = match proto_sel {
-                        1 => Protocol::Telnet,
-                        2 => Protocol::RLogin,
-                        3 => Protocol::Serial,
-                        4 => Protocol::LocalShell,
-                        5 => Protocol::Rdp,
-                        6 => Protocol::Web,
+                        1 => Protocol::Sftp,
+                        2 => Protocol::Telnet,
+                        3 => Protocol::RLogin,
+                        4 => Protocol::Serial,
+                        5 => Protocol::LocalShell,
+                        6 => Protocol::Rdp,
+                        7 => Protocol::Web,
+                        8 => Protocol::Vnc,
                         _ => Protocol::Ssh,
                     };
                     let name = get_window_text(cs[1]).trim().to_string();
@@ -662,7 +669,8 @@ pub fn show_session_editor_dialog(
                         Protocol::Telnet => 23,
                         Protocol::RLogin => 513,
                         Protocol::Rdp => 3389,
-                        Protocol::Ssh => 22,
+                        Protocol::Vnc => 5900,
+                        Protocol::Ssh | Protocol::Sftp => 22,
                         _ => 0,
                     };
                     out_session.port = get_window_text(cs[4]).trim().parse().unwrap_or(def_p);
@@ -1494,29 +1502,63 @@ pub fn show_import_preview_dialog(
     owner: HWND,
     preview: &LegacyImportPreview,
 ) -> Option<DuplicatePolicy> {
+    show_import_preview_dialog_titled(hinst, owner, "预览并导入旧版 FOSTerm 资料库", preview)
+}
+
+/// Unified session import preview & duplicate-policy dialog (Legacy DB / WindTerm / SecureCRT / XShell).
+pub fn show_import_preview_dialog_titled(
+    hinst: HINSTANCE,
+    owner: HWND,
+    title: &str,
+    preview: &LegacyImportPreview,
+) -> Option<DuplicatePolicy> {
     const ID_OK: u16 = 581;
     const ID_CANCEL: u16 = 582;
 
+    let parsed_total = if preview.parsed_count > 0 {
+        preview.parsed_count
+    } else {
+        preview.sessions.len() + preview.unsupported_items.len()
+    };
     let mut summary = format!(
-        "来源文件：{}\r\n\
-         可导入会话：{} 个\r\n\
-         暂不支持协议：{} 个\r\n\
+        "来源路径：{}\r\n\
+         解析成功会话：{} 个\r\n\
+         可写入会话：{} 个\r\n\
+         暂不支持连接：{} 个\r\n\
+         已跳过条目：{} 个\r\n\
          需重新填写密码：{} 个\r\n\r\n",
         preview.source_label,
+        parsed_total,
         preview.sessions.len(),
         preview.unsupported_items.len(),
+        preview.skipped_items.len(),
         preview.credentials_needing_reentry.len(),
     );
     for warning in &preview.warnings {
-        summary.push_str(&format!("• {warning}\r\n"));
+        summary.push_str(&format!("• [警告] {warning}\r\n"));
     }
     if !preview.unsupported_items.is_empty() {
-        summary.push_str("【暂未迁移的项目（原文件保持不变）】\r\n");
+        summary.push_str("【暂不支持连接的项目（已保留解析结果，当前不写入）】\r\n");
         for item in preview.unsupported_items.iter().take(12) {
             summary.push_str(&format!("  • {} ({}) - {}\r\n", item.name, item.host, item.protocol_label));
         }
         if preview.unsupported_items.len() > 12 {
             summary.push_str(&format!("  ... 及另外 {} 项\r\n", preview.unsupported_items.len() - 12));
+        }
+        summary.push_str("\r\n");
+    }
+    if !preview.skipped_items.is_empty() {
+        summary.push_str("【已跳过条目与原因】\r\n");
+        for item in preview.skipped_items.iter().take(12) {
+            let host_part = if item.host.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", item.host)
+            };
+            summary.push_str(&format!("  • {}{} - {}\r\n", item.name, host_part, item.protocol_label));
+        }
+        if preview.skipped_items.len() > 12 {
+            summary.push_str(&format!("  ... 及另外 {} 项\r\n", preview.skipped_items.len() - 12));
         }
         summary.push_str("\r\n");
     }
@@ -1534,9 +1576,9 @@ pub fn show_import_preview_dialog(
         hinst,
         owner,
         owner,
-        "预览并导入旧版 FOSTerm 资料库",
-        470,
-        320,
+        title,
+        500,
+        360,
         |dlg, font, dpi| {
             let s = |v| scale_px(v, dpi);
             mk_ctrl(
@@ -1548,20 +1590,20 @@ pub fn show_import_preview_dialog(
                 WS_BORDER | ES_MULTILINE as u32 | ES_READONLY as u32 | WS_VSCROLL,
                 s(14),
                 s(12),
-                s(426),
-                s(180),
+                s(456),
+                s(220),
                 0,
             );
-            mk_ctrl(hinst, dlg, font, "STATIC", "遇到同名会话时:", 0, s(14), s(204), s(112), s(20), 0);
-            let h_cb = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(130), s(200), s(310), s(90), 585);
+            mk_ctrl(hinst, dlg, font, "STATIC", "遇到同名会话时:", 0, s(14), s(244), s(112), s(20), 0);
+            let h_cb = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(130), s(240), s(340), s(90), 585);
             add_combo_items(
                 h_cb,
                 &["跳过同名（重复导入不产生副本，推荐）", "自动重命名保留（如 name (2)）"],
                 0,
             );
             combo_build.set(h_cb);
-            mk_ctrl(hinst, dlg, font, "BUTTON", "确认导入", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(266), s(242), s(84), s(28), ID_OK);
-            mk_ctrl(hinst, dlg, font, "BUTTON", "取消", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(358), s(242), s(82), s(28), ID_CANCEL);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "确认导入", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(296), s(282), s(84), s(28), ID_OK);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "取消", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(388), s(282), s(82), s(28), ID_CANCEL);
         },
         move |_dlg, cmd| match cmd {
             ID_OK => {
@@ -1580,6 +1622,125 @@ pub fn show_import_preview_dialog(
 
     if cmd == ID_OK {
         Some(out_slot.get())
+    } else {
+        None
+    }
+}
+
+/// Source selection dialog for WindTerm import (single file, profile/install directory, or auto-detect).
+pub fn show_windterm_source_dialog(
+    hinst: HINSTANCE,
+    owner: HWND,
+    default_detected: Option<&std::path::Path>,
+) -> Option<std::path::PathBuf> {
+    const ID_OK: u16 = 591;
+    const ID_CANCEL: u16 = 592;
+    const ID_BROWSE_FILE: u16 = 593;
+    const ID_BROWSE_DIR: u16 = 594;
+    const ID_AUTO: u16 = 595;
+
+    let edit_cell = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+    let edit_build = edit_cell.clone();
+    let edit_cmd = edit_cell.clone();
+    let out_slot = std::rc::Rc::new(std::cell::RefCell::new(None::<std::path::PathBuf>));
+    let out_cmd = out_slot.clone();
+    let initial = default_detected
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
+    let auto_path = default_detected.map(|p| p.to_path_buf());
+
+    let cmd = run_modal_window(
+        hinst,
+        owner,
+        owner,
+        "导入 WindTerm 会话（文件或目录）",
+        500,
+        215,
+        |dlg, font, dpi| {
+            let s = |v| scale_px(v, dpi);
+            mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "STATIC",
+                "支持导入 WindTerm 的 user.sessions / *.sessions / *.json 单文件，或配置/安装目录。\r\n将保留分组、编码、备注、串口参数及跨文件 SSH 跳板机；不导入加密密码。",
+                0,
+                s(14),
+                s(12),
+                s(456),
+                s(38),
+                0,
+            );
+            let h_ed = mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "EDIT",
+                &initial,
+                WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP,
+                s(14),
+                s(58),
+                s(456),
+                s(24),
+                596,
+            );
+            edit_build.set(h_ed);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "选择会话文件...", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(14), s(92), s(112), s(26), ID_BROWSE_FILE);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "选择目录...", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(134), s(92), s(96), s(26), ID_BROWSE_DIR);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "自动探测默认路径", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(238), s(92), s(124), s(26), ID_AUTO);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "下一步（预览）", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(276), s(138), s(106), s(28), ID_OK);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "取消", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(390), s(138), s(80), s(28), ID_CANCEL);
+            unsafe { SetFocus(h_ed) };
+        },
+        move |dlg, cmd| match cmd {
+            ID_BROWSE_FILE => {
+                if let Some(p) = rfd::FileDialog::new()
+                    .add_filter("WindTerm Sessions", &["sessions", "json"])
+                    .pick_file()
+                {
+                    set_window_text(edit_cmd.get(), &p.display().to_string());
+                }
+                None
+            }
+            ID_BROWSE_DIR => {
+                if let Some(p) = rfd::FileDialog::new().pick_folder() {
+                    set_window_text(edit_cmd.get(), &p.display().to_string());
+                }
+                None
+            }
+            ID_AUTO => {
+                if let Some(ref p) = auto_path {
+                    set_window_text(edit_cmd.get(), &p.display().to_string());
+                } else {
+                    let msg = to_wide("未自动探测到 WindTerm 会话文件，请手动选择 user.sessions 或安装目录。");
+                    let ttl = to_wide("自动探测 WindTerm");
+                    unsafe {
+                        windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(
+                            dlg,
+                            msg.as_ptr(),
+                            ttl.as_ptr(),
+                            windows_sys::Win32::UI::WindowsAndMessaging::MB_OK
+                                | windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION,
+                        );
+                    }
+                }
+                None
+            }
+            ID_OK => {
+                let raw = get_window_text(edit_cmd.get()).trim().to_string();
+                if raw.is_empty() {
+                    return None;
+                }
+                *out_cmd.borrow_mut() = Some(std::path::PathBuf::from(raw));
+                Some(ID_OK)
+            }
+            ID_CANCEL => Some(ID_CANCEL),
+            _ => None,
+        },
+    );
+
+    if cmd == ID_OK {
+        out_slot.borrow_mut().take()
     } else {
         None
     }

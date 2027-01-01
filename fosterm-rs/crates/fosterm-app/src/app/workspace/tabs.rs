@@ -12,6 +12,16 @@ impl MainApp {
         insert_idx: usize,
     ) {
         match session.protocol {
+            Protocol::Sftp => {
+                self.open_standalone_sftp_tab(session);
+                return;
+            }
+            Protocol::Vnc => {
+                self.toast_msg =
+                    "VNC 客户端暂未内置（计划于 M15 接入），当前不支持直连".to_string();
+                self.update_status_bar();
+                return;
+            }
             Protocol::Rdp => {
                 match launch_rdp_session(session) {
                     Ok(_) => {
@@ -58,10 +68,10 @@ impl MainApp {
         self.activate_tab(pos);
     }
 
-    /// Open a dedicated standalone SFTP tab for an SSH session (Task 4.1).
+    /// Open a dedicated standalone SFTP tab for an SSH/SFTP session (Task 4.1).
     pub(in crate::app) fn open_standalone_sftp_tab(&mut self, session: &SessionConfig) {
-        if session.protocol != Protocol::Ssh {
-            self.toast_msg = "独立 SFTP 标签仅支持 SSH 会话".to_string();
+        if !session.protocol.is_ssh_family() {
+            self.toast_msg = "独立 SFTP 标签仅支持 SSH / SFTP 会话".to_string();
             self.update_status_bar();
             return;
         }
