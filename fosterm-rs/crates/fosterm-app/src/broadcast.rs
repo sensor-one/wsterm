@@ -40,7 +40,7 @@ pub struct LockedBroadcastTarget {
     pub pane_id: PaneId,
     #[allow(dead_code)]
     pub epoch: ConnectionEpoch,
-    pub alive_token: Arc<AtomicBool>,
+    pub write_token: Arc<AtomicBool>,
     pub transport: TransportHandle,
     pub encoding: TextEncoding,
     pub title: String,
@@ -95,7 +95,7 @@ pub fn select_broadcast_targets(
             out.targets.push(LockedBroadcastTarget {
                 pane_id: pane.pane_id,
                 epoch: pane.epoch,
-                alive_token: pane.alive_token.clone(),
+                write_token: pane.write_token.clone(),
                 transport: tr,
                 encoding: pane.encoding(),
                 title: pane.title.clone(),
@@ -208,7 +208,6 @@ mod tests {
     use crate::pane::{PaneSelection, TabSftpState};
     use fosterm_core::{Protocol, SessionConfig, SessionInputOverrides};
     use fosterm_term::{PaneInputState, StreamDecoder, TerminalEngine};
-    use tokio::sync::mpsc;
 
     fn mock_pane(
         id: u64,
@@ -217,7 +216,7 @@ mod tests {
         tui: bool,
         enc: TextEncoding,
     ) -> TerminalPane {
-        let (tx, _rx) = mpsc::channel(8);
+        let (tx, _rx) = TransportHandle::channel();
         let mut engine = TerminalEngine::new(80, 24, 100);
         if tui {
             engine.feed(b"\x1b[?1049h\x1b[?1002h");
@@ -227,6 +226,7 @@ mod tests {
             epoch: ConnectionEpoch(1),
             canvas_hwnd: std::ptr::null_mut(),
             alive_token: Arc::new(AtomicBool::new(connected)),
+            write_token: Arc::new(AtomicBool::new(connected && !read_only)),
             session_id: None,
             launch_config: SessionConfig::new_local(format!("p{id}")),
             title: format!("p{id}"),
@@ -244,7 +244,7 @@ mod tests {
             paced_paste_cancel: None,
             search_matches: Vec::new(),
             active_match: None,
-            transport: if connected { Some(TransportHandle { cmd_tx: tx }) } else { None },
+            transport: if connected { Some(tx) } else { None },
             event_rx: None,
             sftp: TabSftpState::new(),
             sftp_only_tab: false,

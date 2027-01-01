@@ -1,7 +1,7 @@
 //! Serial port enumeration and full-duplex transport via `serialport`.
 
 use crate::{
-    TransportCommand, TransportEvent, TransportHandle, TRANSPORT_CMD_CAPACITY,
+    TransportCommand, TransportEvent, TransportHandle,
     TRANSPORT_EVENT_CAPACITY,
 };
 use fosterm_core::{SerialConfig, SerialFlowControl, SerialParity};
@@ -80,7 +80,7 @@ pub fn spawn_serial(
     let stop_flag = Arc::new(AtomicBool::new(false));
 
     let (ev_tx, ev_rx) = mpsc::channel(TRANSPORT_EVENT_CAPACITY);
-    let (cmd_tx, mut cmd_rx) = mpsc::channel(TRANSPORT_CMD_CAPACITY);
+    let (cmd_tx, mut cmd_rx) = TransportHandle::channel();
 
     let _ = ev_tx.try_send(TransportEvent::Connected);
     on_wake();
@@ -136,5 +136,5 @@ pub fn spawn_serial(
             stop_flag.store(true, Ordering::Relaxed);
         })?;
 
-    Ok((TransportHandle { cmd_tx }, ev_rx))
+    Ok((cmd_tx, ev_rx))
 }

@@ -27,17 +27,9 @@ use windows_sys::Win32::UI::Controls::{
     InitCommonControlsEx, ICC_BAR_CLASSES, ICC_LISTVIEW_CLASSES, ICC_PROGRESS_CLASS,
     ICC_STANDARD_CLASSES, ICC_TREEVIEW_CLASSES, INITCOMMONCONTROLSEX,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, VK_CONTROL, VK_F11, VK_OEM_MINUS, VK_OEM_PLUS, VK_SHIFT, VK_TAB,
-};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetMessageW, PostMessageW, ShowWindow, TranslateMessage, MSG, SW_SHOW,
-    WM_KEYDOWN,
+    DispatchMessageW, GetMessageW, ShowWindow, TranslateMessage, MSG, SW_SHOW,
 };
-
-fn key_held(vk: u16) -> bool {
-    unsafe { (GetKeyState(vk as i32) as u16 & 0x8000) != 0 }
-}
 
 fn main() {
     let _ = tracing_subscriber::fmt()
@@ -71,49 +63,11 @@ fn main() {
         }
         ShowWindow(hwnd, SW_SHOW);
 
+        let mut keys = app::shortcuts::KeyFilter::default();
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
-            if msg.message == WM_KEYDOWN {
-                let vk = msg.wParam as u16;
-                if vk == VK_F11 {
-                    PostMessageW(hwnd, app::WM_APP_SHORTCUT, 6, 0);
-                    continue;
-                }
-                if key_held(VK_CONTROL) {
-                    let shift = key_held(VK_SHIFT);
-                    if vk == VK_TAB {
-                        PostMessageW(hwnd, app::WM_APP_SHORTCUT, if shift { 2 } else { 1 }, 0);
-                        continue;
-                    }
-                    if shift && vk == b'T' as u16 {
-                        PostMessageW(hwnd, app::WM_APP_SHORTCUT, 3, 0);
-                        continue;
-                    }
-                    if shift && vk == b'W' as u16 {
-                        PostMessageW(hwnd, app::WM_APP_SHORTCUT, 4, 0);
-                        continue;
-                    }
-                    if shift && vk == b'F' as u16 {
-                        PostMessageW(hwnd, app::WM_APP_SHORTCUT, 5, 0);
-                        continue;
-                    }
-                    if shift && vk == b'B' as u16 {
-                        PostMessageW(hwnd, app::WM_APP_SHORTCUT, 10, 0);
-                        continue;
-                    }
-                    if !shift && vk == VK_OEM_PLUS {
-                        PostMessageW(hwnd, app::WM_APP_SHORTCUT, 7, 0);
-                        continue;
-                    }
-                    if !shift && vk == VK_OEM_MINUS {
-                        PostMessageW(hwnd, app::WM_APP_SHORTCUT, 8, 0);
-                        continue;
-                    }
-                    if !shift && vk == b'0' as u16 {
-                        PostMessageW(hwnd, app::WM_APP_SHORTCUT, 9, 0);
-                        continue;
-                    }
-                }
+            if keys.consume(hwnd, &msg) {
+                continue;
             }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);

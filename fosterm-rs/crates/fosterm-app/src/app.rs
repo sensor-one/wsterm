@@ -122,6 +122,7 @@ const PANEL_HOST_CLASS: &str = "FOSTermPanelHost";
 /// Coalesced wake message posted from background Tokio / PTY threads.
 const WM_APP_NET_WAKE: u32 = WM_APP + 10;
 /// Global tab shortcut message posted from `main.rs` message loop.
+pub const WM_APP_INPUT_FAILED: u32 = WM_APP + 12;
 pub const WM_APP_SHORTCUT: u32 = WM_APP + 11;
 
 /// Win32 Timer IDs
@@ -281,7 +282,10 @@ enum DragMode {
     SwapHeader(SidePanelKind),
 }
 
+pub(crate) mod shortcuts;
+
 struct MainApp {
+    bindings: shortcuts::Bindings,
     hinst: HINSTANCE,
     hwnd: HWND,
     hmenu: windows_sys::Win32::UI::WindowsAndMessaging::HMENU,
@@ -445,6 +449,7 @@ impl MainApp {
             "FOSTerm 就绪 (纯 Rust + Win32 原生引擎)".to_string()
         };
 
+        let bindings = shortcuts::Bindings::load(&mut init_toast);
         let settings = match storage.load_settings() {
             Ok(s) => s,
             Err(e) => {
@@ -502,6 +507,7 @@ impl MainApp {
             next_pane_id: 1,
             next_epoch: 1,
             sync_timer_active: false,
+            bindings,
             pending_paste_timer: None,
             ui_font,
             ui_font_bold,
@@ -626,7 +632,7 @@ impl MainApp {
             append_menu_item(file_menu, IDM_NEW_SERIAL, tr(lang, "新建串口会话(&R)...", "New Se&rial Session..."));
             append_menu_item(file_menu, IDM_NEW_RDP, tr(lang, "新建 RDP 远程桌面...", "New RDP Session..."));
             append_menu_item(file_menu, IDM_NEW_WEB, tr(lang, "新建 Web 收藏...", "New Web Bookmark..."));
-            append_menu_item(file_menu, IDM_NEW_LOCAL, tr(lang, "新建默认本地终端(&L)\tCtrl+Shift+T", "New &Local Shell\tCtrl+Shift+T"));
+            append_menu_item(file_menu, IDM_NEW_LOCAL, &self.bindings.label(3, tr(lang, "新建默认本地终端(&L)", "New &Local Shell")));
 
             // Discovered local shells & WSL distributions submenu (Task 1.3)
             let shell_menu = CreatePopupMenu();
@@ -655,7 +661,7 @@ impl MainApp {
             append_menu_item(edit_menu, IDM_EDIT_PASTE, tr(lang, "粘贴(&V)\tCtrl+Shift+V", "&Paste\tCtrl+Shift+V"));
             append_menu_item(edit_menu, IDM_EDIT_COPY_ALL, tr(lang, "复制全部缓冲(&A)", "Copy &All Buffer"));
             AppendMenuW(edit_menu, MF_SEPARATOR, 0, ptr::null());
-            append_menu_item(edit_menu, IDM_EDIT_FIND, tr(lang, "查找(&F)...\tCtrl+Shift+F", "&Find...\tCtrl+Shift+F"));
+            append_menu_item(edit_menu, IDM_EDIT_FIND, &self.bindings.label(5, tr(lang, "查找(&F)...", "&Find...")));
             append_menu_item(edit_menu, IDM_EDIT_CLEAR, tr(lang, "清屏并清空回滚(&L)", "C&lear Screen & Scrollback"));
             AppendMenuW(edit_menu, MF_SEPARATOR, 0, ptr::null());
             append_menu_item(edit_menu, IDM_EDIT_READONLY, tr(lang, "只读模式（防误操作）(&R)", "&Read-Only Lock"));
@@ -675,13 +681,13 @@ impl MainApp {
             append_menu_item(view_menu, IDM_SPLIT_DETACH_PANE, tr(lang, "拆出当前分屏为独立标签", "Detach Split Pane to Tab"));
             append_menu_item(view_menu, IDM_SPLIT_CLOSE_PANE, tr(lang, "关闭当前分屏窗格", "Close Focused Split Pane"));
             AppendMenuW(view_menu, MF_SEPARATOR, 0, ptr::null());
-            append_menu_item(view_menu, IDM_TOGGLE_BROADCAST_BAR, tr(lang, "命令输入与多目标广播栏\tCtrl+Shift+B", "Command Input & Broadcast\tCtrl+Shift+B"));
+            append_menu_item(view_menu, IDM_TOGGLE_BROADCAST_BAR, &self.bindings.label(10, tr(lang, "命令输入与多目标广播栏", "Command Input & Broadcast")));
             append_menu_item(view_menu, IDM_TOGGLE_QUICK_BAR, tr(lang, "显示底部快捷命令栏", "Show Quick Command Bar"));
             AppendMenuW(view_menu, MF_SEPARATOR, 0, ptr::null());
-            append_menu_item(view_menu, IDM_ZOOM_IN, tr(lang, "放大字体\tCtrl+=", "Zoom In\tCtrl+="));
-            append_menu_item(view_menu, IDM_ZOOM_OUT, tr(lang, "缩小字体\tCtrl+-", "Zoom Out\tCtrl+-"));
-            append_menu_item(view_menu, IDM_ZOOM_RESET, tr(lang, "重置字号\tCtrl+0", "Reset Zoom\tCtrl+0"));
-            append_menu_item(view_menu, IDM_FULLSCREEN, tr(lang, "全屏模式\tF11", "Fullscreen\tF11"));
+            append_menu_item(view_menu, IDM_ZOOM_IN, &self.bindings.label(7, tr(lang, "放大字体", "Zoom In")));
+            append_menu_item(view_menu, IDM_ZOOM_OUT, &self.bindings.label(8, tr(lang, "缩小字体", "Zoom Out")));
+            append_menu_item(view_menu, IDM_ZOOM_RESET, &self.bindings.label(9, tr(lang, "重置字号", "Reset Zoom")));
+            append_menu_item(view_menu, IDM_FULLSCREEN, &self.bindings.label(6, tr(lang, "全屏模式", "Fullscreen")));
             append_submenu(menu, view_menu, ui.menu_view);
 
             let tools_menu = CreatePopupMenu();
@@ -1499,7 +1505,7 @@ impl MainApp {
                         if let Some(text) = clipboard_get_text(self.hwnd) {
                             let bytes = encode_paste_bytes(&text, pane.engine.is_bracketed_paste());
                             pane.engine.scroll_to_bottom();
-                            pane.send_bytes(bytes);
+                            pane.send_user_bytes(bytes);
                         }
                     }
                 }
@@ -1521,6 +1527,10 @@ impl MainApp {
             ),
             _ => false,
         };
+        if matches!(ev, CanvasEvent::Key(_) | CanvasEvent::Utf16Char { .. } | CanvasEvent::Mouse(_))
+            && !self.is_pane_visible(pane_id) {
+            return;
+        }
         if should_focus && self.is_pane_visible(pane_id) && self.active_pane_id() != Some(pane_id) {
             self.focus_split_pane(pane_id);
         }
@@ -1551,15 +1561,17 @@ impl MainApp {
                 self.adjust_font_zoom(*step);
             }
             CanvasEvent::CaptureLost => {
-                self.cancel_right_click_paste_timer();
-                if let Some(pane) = self.active_pane_mut() {
+                if self.pending_paste_timer.as_ref().is_some_and(|p| p.target.pane_id == pane_id) {
+                    self.cancel_right_click_paste_timer();
+                }
+                if let Some(pane) = self.pane_by_id_mut(pane_id) {
                     let modes = pane.engine.mode_snapshot();
                     if let Some(rel) = pane
                         .input
                         .mouse
                         .cancel_gestures(modes.mouse_tracking != fosterm_term::MouseTrackingMode::None)
                     {
-                        pane.send_bytes(rel);
+                        pane.send_user_bytes(rel);
                     }
                 }
             }
@@ -1601,7 +1613,7 @@ impl MainApp {
                 let mut blocked_ro = false;
                 let mut refresh_ac = false;
 
-                if let Some(pane) = self.active_pane_mut() {
+                if let Some(pane) = self.pane_by_id_mut(pane_id) {
                     let modes = pane.engine.mode_snapshot();
                     let eff = pane.effective_input_settings(&global_in);
                     let has_sel = pane.selection.has_selection();
@@ -1650,14 +1662,14 @@ impl MainApp {
                     self.hide_autocomplete();
                 }
                 if need_redraw {
-                    self.sync_canvas_snapshot();
+                    self.sync_pane_snapshot(pane_id);
                 }
             }
             CanvasEvent::Utf16Char { unit } => {
                 let mut need_redraw = false;
                 let mut blocked_ro = false;
                 let mut typed = false;
-                if let Some(pane) = self.active_pane_mut() {
+                if let Some(pane) = self.pane_by_id_mut(pane_id) {
                     if let Some(ch) = pane.input.feed_utf16_unit(*unit) {
                         if pane.read_only {
                             blocked_ro = true;
@@ -1681,7 +1693,7 @@ impl MainApp {
                     self.update_status_bar();
                 }
                 if need_redraw {
-                    self.sync_canvas_snapshot();
+                    self.sync_pane_snapshot(pane_id);
                 }
                 if typed {
                     self.refresh_autocomplete();
@@ -1689,7 +1701,7 @@ impl MainApp {
             }
             CanvasEvent::Mouse(mouse_ev) => {
                 let global_in = self.settings.input.clone();
-                let decision = if let Some(pane) = self.active_pane_mut() {
+                let decision = if let Some(pane) = self.pane_by_id_mut(pane_id) {
                     let modes = pane.engine.mode_snapshot();
                     let eff = pane.effective_input_settings(&global_in);
                     Some((pane.target(), pane.input.mouse.handle_event(*mouse_ev, &modes, &eff)))
@@ -1701,26 +1713,29 @@ impl MainApp {
                     match dec {
                         MouseDecision::None => {}
                         MouseDecision::SendBytes(bytes) => {
-                            if let Some(pane) = self.active_pane_mut() {
-                                pane.send_bytes(bytes);
+                            if let Some(pane) = self.pane_by_id_mut(pane_id) {
+                                pane.send_user_bytes(bytes);
                             }
                         }
                         MouseDecision::LocalStartSelection(cell) => {
-                            if let Some(pane) = self.active_pane_mut() {
+                            if let Some(pane) = self.pane_by_id_mut(pane_id) {
                                 pane.selection.anchor = Some(cell);
                                 pane.selection.current = Some(cell);
                             }
-                            self.sync_canvas_snapshot();
+                            self.sync_pane_snapshot(pane_id);
                         }
                         MouseDecision::LocalUpdateSelection(cell) => {
-                            if let Some(pane) = self.active_pane_mut() {
+                            if let Some(pane) = self.pane_by_id_mut(pane_id) {
                                 if pane.selection.anchor.is_none() {
                                     pane.selection.anchor = Some(cell);
                                 }
                                 pane.selection.current = Some(cell);
                             }
-                            self.sync_canvas_snapshot();
+                            self.sync_pane_snapshot(pane_id);
                         }
+                        MouseDecision::LocalEndSelection | MouseDecision::LocalPaste
+                        | MouseDecision::LocalContextMenu(_) | MouseDecision::ScheduleRightClickPaste { .. }
+                            if self.active_pane_id() != Some(pane_id) => return,
                         MouseDecision::LocalEndSelection => {
                             self.copy_active_selection();
                         }
@@ -1731,10 +1746,10 @@ impl MainApp {
                             self.show_terminal_context_menu();
                         }
                         MouseDecision::LocalScroll(lines) => {
-                            if let Some(pane) = self.active_pane_mut() {
+                            if let Some(pane) = self.pane_by_id_mut(pane_id) {
                                 pane.engine.scroll_display(lines);
                             }
-                            self.sync_canvas_snapshot();
+                            self.sync_pane_snapshot(pane_id);
                         }
                         MouseDecision::ScheduleRightClickPaste { seq, delay_ms } => {
                             self.cancel_right_click_paste_timer();
@@ -1820,7 +1835,7 @@ impl MainApp {
                     p.cancel_paced_paste();
                     p.paced_paste_cancel = Some(cancel.clone());
                     p.engine.scroll_to_bottom();
-                    p.transport.clone().map(|t| (t, p.alive_token.clone()))
+                    p.transport.clone().map(|t| (t, p.write_token.clone()))
                 }) else {
                     return;
                 };
@@ -1841,7 +1856,7 @@ impl MainApp {
                         if i + 1 < total || has_trailing_nl {
                             seg.push(b'\r');
                         }
-                        if !tr.send_bytes_async(seg).await {
+                        if !tr.send_guarded(seg, &alive).await {
                             break;
                         }
                         if i + 1 < total {
@@ -1874,7 +1889,7 @@ impl MainApp {
             append_menu_item(pop, IDM_CTX_TERM_PASTE, "粘贴 (Ctrl+Shift+V)");
             append_menu_item(pop, IDM_EDIT_COPY_ALL, "复制全部缓冲");
             AppendMenuW(pop, MF_SEPARATOR, 0, ptr::null());
-            append_menu_item(pop, IDM_EDIT_FIND, "查找... (Ctrl+Shift+F)");
+            append_menu_item(pop, IDM_EDIT_FIND, &self.bindings.label(5, "查找..."));
             append_menu_item(pop, IDM_EDIT_CLEAR, "清屏并清空回滚");
             AppendMenuW(pop, MF_SEPARATOR, 0, ptr::null());
             append_menu_item(
@@ -2246,12 +2261,12 @@ impl MainApp {
                 }
                 for target in &targets {
                     // Connection-epoch guard: if target closed or reconnected mid-sequence, stop sending to it!
-                    if !target.alive_token.load(Ordering::Acquire) {
+                    if !target.write_token.load(Ordering::Acquire) {
                         continue;
                     }
                     let encoded = step.payload.encode_for(target.encoding);
                     if !encoded.is_empty() {
-                        let _ = target.transport.send_bytes_async(encoded).await;
+                        let _ = target.transport.send_guarded(encoded, &target.write_token).await;
                     }
                 }
             }
@@ -2569,7 +2584,7 @@ impl MainApp {
             .and_then(|p| {
                 p.transport
                     .clone()
-                    .map(|tr| (tr, p.alive_token.clone(), p.read_only, p.encoding()))
+                    .map(|tr| (tr, p.write_token.clone(), p.read_only, p.encoding()))
             })
         else {
             self.toast_msg = "当前标签未连接，无法发送快捷命令".to_string();
@@ -2615,7 +2630,7 @@ impl MainApp {
                     } else {
                         step.payload
                     };
-                    if !transport.send_bytes_async(payload).await {
+                    if !transport.send_guarded(payload, &alive_token).await {
                         break;
                     }
                 }
@@ -2881,6 +2896,7 @@ impl MainApp {
             epoch,
             canvas_hwnd,
             alive_token: Arc::new(AtomicBool::new(true)),
+            write_token: Arc::new(AtomicBool::new(true)),
             session_id: saved_session_id,
             launch_config: session.clone(),
             title,
@@ -3138,7 +3154,13 @@ impl MainApp {
         let new_epoch = ConnectionEpoch(self.next_epoch);
         self.next_epoch += 1;
 
+        let scrollback = self.settings.scrollback_lines;
         if let Some(pane) = self.pane_by_id_mut(pane_id) {
+            let metrics = canvas_state_mut(pane.canvas_hwnd)
+                .map(|cs| (cs.cell_w.max(1) as u16, cs.cell_h.max(1) as u16))
+                .unwrap_or((8, 16));
+            pane.reset_terminal(scrollback, metrics);
+            pane.write_token = Arc::new(AtomicBool::new(!pane.read_only));
             pane.epoch = new_epoch;
             pane.alive_token = Arc::new(AtomicBool::new(true));
             pane.transport = transport;
@@ -3409,7 +3431,7 @@ impl MainApp {
         let next = if self.workspaces.is_empty() {
             0
         } else {
-            self.active_tab.min(self.workspaces.len() - 1)
+            self.active_tab.saturating_sub(usize::from(idx < self.active_tab)).min(self.workspaces.len() - 1)
         };
         self.active_tab = next;
         self.activate_tab(next);
@@ -3604,6 +3626,8 @@ impl MainApp {
                         self.panes[idx].status = TabStatus::Disconnected;
                         self.panes[idx].status_text = reason.clone();
                         self.panes[idx].alive_token.store(false, Ordering::Release);
+                        self.panes[idx].write_token.store(false, Ordering::Release);
+                        self.panes[idx].cancel_paced_paste();
                         let banner = format!("\r\n\x1b[33m[连接已断开: {reason}]\x1b[0m\r\n");
                         let _ = self.panes[idx].engine.feed(banner.as_bytes());
                         tabs_changed = true;
@@ -3969,7 +3993,10 @@ impl MainApp {
         if let Some(tr) = tab.transport.as_ref() {
             tab.sftp.busy = true;
             tab.sftp.status_line = "正在打开 SFTP 子系统...".to_string();
-            tr.request_sftp();
+            if !tr.request_sftp() {
+                tab.sftp.busy = false;
+                tab.sftp.status_line = "SFTP 请求未发送，请检查连接后重试".to_string();
+            }
             self.refresh_sftp_list_ui();
         }
     }
@@ -4828,6 +4855,7 @@ impl MainApp {
                 self.update_status_bar();
             }
             IDM_EDIT_READONLY => {
+                self.cancel_right_click_paste_timer();
                 if let Some(pane) = self.active_pane_mut() {
                     let next = !pane.read_only;
                     pane.set_read_only(next);
@@ -5726,6 +5754,14 @@ unsafe extern "system" fn main_wnd_proc(
         }
         WM_APP_NET_WAKE => {
             app.poll_all_events();
+            0
+        }
+        WM_APP_INPUT_FAILED => {
+            let id = PaneId(wparam as u64);
+            if let Some(pane) = app.pane_by_id(id) {
+                app.toast_msg = format!("{} 输入未发送，连接已关闭或发送缓冲区已满", pane.title);
+                app.update_status_bar();
+            }
             0
         }
         WM_APP_SHORTCUT => {

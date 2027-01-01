@@ -152,6 +152,8 @@ pub struct TerminalPane {
     /// Shared cancellation flag flipped to `false` when this connection closes or reconnects,
     /// preventing any in-flight async delayed quick-command step from writing to a stale target.
     pub alive_token: Arc<AtomicBool>,
+    /// A new generation on unlock. A previously queued command can never regain permission.
+    pub write_token: Arc<AtomicBool>,
     pub session_id: Option<String>,
     /// Launch parameters retained (without plaintext passwords) for Duplicate, Reconnect, and Save-As.
     pub launch_config: SessionConfig,
@@ -199,7 +201,19 @@ impl TerminalPane {
     pub fn send_bytes(&self, bytes: Vec<u8>) {
         if !bytes.is_empty() {
             if let Some(tr) = self.transport.as_ref() {
-                tr.send_bytes(bytes);
+                if !tr.send_bytes(bytes) {
+                    self.report_input_failure();
+                }
+            }
+        }
+    }
+
+    fn report_input_failure(&self) {
+        if !self.canvas_hwnd.is_null() {
+            unsafe {
+                use windows_sys::Win32::UI::WindowsAndMessaging::{GetParent, PostMessageW};
+                PostMessageW(GetParent(self.canvas_hwnd), crate::app::WM_APP_INPUT_FAILED,
+                    self.pane_id.0 as usize, 0);
             }
         }
     }
@@ -209,7 +223,11 @@ impl TerminalPane {
         if self.read_only || bytes.is_empty() {
             return false;
         }
-        self.send_bytes(bytes);
+        let Some(tr) = &self.transport else { return false };
+        if !tr.send_user_bytes(bytes, self.write_token.clone()) {
+            self.report_input_failure();
+            return false;
+        }
         true
     }
 
@@ -220,8 +238,7 @@ impl TerminalPane {
             return false;
         }
         let encoded = encode_text_for_encoding(text, self.decoder.encoding());
-        self.send_bytes(encoded);
-        true
+        self.send_user_bytes(encoded)
     }
 
     pub fn encoding(&self) -> TextEncoding {
@@ -235,18 +252,35 @@ impl TerminalPane {
     }
 
     pub fn set_read_only(&mut self, ro: bool) {
-        self.read_only = ro;
-        if ro {
+        if self.read_only != ro {
+            self.read_only = ro;
+            self.write_token.store(false, Ordering::Release);
+            self.write_token = Arc::new(AtomicBool::new(!ro && self.alive_token.load(Ordering::Acquire)));
             self.cancel_paced_paste();
         }
+    }
+
+    pub fn reset_terminal(&mut self, scrollback: usize, metrics: (u16, u16)) {
+        let (cols, rows) = (self.engine.cols(), self.engine.rows());
+        self.engine = TerminalEngine::new(cols, rows, scrollback);
+        self.engine.set_cell_metrics(metrics.0, metrics.1);
+        self.decoder = StreamDecoder::new(TextEncoding::from_name(&self.launch_config.encoding));
+        self.input = PaneInputState::new();
+        self.search_matches.clear();
+        self.active_match = None;
+        self.selection.clear();
+        self.last_pty_size = (cols as u16, rows as u16);
     }
 
     pub fn resize_pty_if_changed(&mut self, cols: u16, rows: u16) {
         self.engine.resize(cols as usize, rows as usize);
         if self.last_pty_size != (cols, rows) {
-            self.last_pty_size = (cols, rows);
             if let Some(tr) = self.transport.as_ref() {
-                tr.resize(cols, rows);
+                if tr.resize(cols, rows) {
+                    self.last_pty_size = (cols, rows);
+                } else {
+                    self.report_input_failure();
+                }
             }
         }
     }
@@ -254,6 +288,7 @@ impl TerminalPane {
     /// Clean shutdown order: invalidate token -> cancel paste/log/SFTP -> close transport.
     pub fn shutdown(&mut self) {
         self.alive_token.store(false, Ordering::Release);
+        self.write_token.store(false, Ordering::Release);
         self.cancel_paced_paste();
         if let Some(logger) = self.logger.take() {
             logger.stop();
@@ -289,6 +324,7 @@ mod tests {
             epoch: ConnectionEpoch(epoch),
             canvas_hwnd: std::ptr::null_mut(),
             alive_token: Arc::new(AtomicBool::new(true)),
+            write_token: Arc::new(AtomicBool::new(true)),
             session_id: Some(session_id.to_string()),
             launch_config: cfg,
             title: format!("pane-{id}"),
@@ -313,6 +349,23 @@ mod tests {
             quick_cmd_group: None,
             last_pty_size: (80, 24),
         }
+    }
+
+    #[test]
+    fn read_only_revokes_old_generation_and_reconnect_resets_tui() {
+        let mut p = make_test_pane(1, 1, "host");
+        let old = p.write_token.clone();
+        p.set_read_only(true);
+        p.set_read_only(false);
+        assert!(!old.load(Ordering::Acquire));
+        assert!(p.write_token.load(Ordering::Acquire));
+        p.engine.feed(b"\x1b[?1049h\x1b[?1003h\x1b[?2004h\x1b[");
+        assert!(p.engine.mode_snapshot().is_tui_active());
+        p.reset_terminal(100, (8, 16));
+        assert!(!p.engine.mode_snapshot().is_tui_active());
+        assert!(!p.engine.is_bracketed_paste());
+        p.shutdown();
+        assert!(!p.write_token.load(Ordering::Acquire));
     }
 
     #[test]

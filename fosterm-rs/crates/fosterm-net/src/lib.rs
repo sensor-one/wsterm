@@ -13,7 +13,7 @@ pub mod telnet;
 
 use chrono::{DateTime, Utc};
 use fosterm_core::TransferDirection;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::oneshot;
 
 /// User decision returned for an unknown or changed SSH host key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,42 +78,8 @@ pub enum TransportCommand {
 /// on high-throughput logs without dropping terminal bytes or flooding the Win32 message queue).
 pub const TRANSPORT_EVENT_CAPACITY: usize = 512;
 
-/// Bounded capacity for UI-to-transport commands.
-pub const TRANSPORT_CMD_CAPACITY: usize = 1024;
-
-/// Handle held by a terminal tab to interact with its background transport.
-#[derive(Clone)]
-pub struct TransportHandle {
-    pub cmd_tx: mpsc::Sender<TransportCommand>,
-}
-
-impl TransportHandle {
-    pub fn send_bytes(&self, data: Vec<u8>) {
-        if data.is_empty() {
-            return;
-        }
-        let _ = self.cmd_tx.try_send(TransportCommand::SendBytes(data));
-    }
-
-    pub async fn send_bytes_async(&self, data: Vec<u8>) -> bool {
-        if data.is_empty() {
-            return true;
-        }
-        self.cmd_tx.send(TransportCommand::SendBytes(data)).await.is_ok()
-    }
-
-    pub fn resize(&self, cols: u16, rows: u16) {
-        let _ = self.cmd_tx.try_send(TransportCommand::Resize { cols, rows });
-    }
-
-    pub fn request_sftp(&self) {
-        let _ = self.cmd_tx.try_send(TransportCommand::OpenSftp);
-    }
-
-    pub fn close(&self) {
-        let _ = self.cmd_tx.try_send(TransportCommand::Close);
-    }
-}
+mod commands;
+pub use commands::{CommandReceiver, TransportHandle};
 
 /// Remote filesystem entry returned by SFTP `list_dir`.
 #[derive(Debug, Clone, PartialEq, Eq)]

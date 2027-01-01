@@ -1,7 +1,7 @@
 //! Pure Rust async Telnet (RFC 854 / RFC 1073 NAWS / RFC 1091 TTYPE) transport (Task 5.1).
 
 use crate::{
-    TransportCommand, TransportEvent, TransportHandle, TRANSPORT_CMD_CAPACITY,
+    TransportCommand, TransportEvent, TransportHandle,
     TRANSPORT_EVENT_CAPACITY,
 };
 use anyhow::{Context, Result};
@@ -225,7 +225,7 @@ pub fn spawn_telnet(
     on_wake: Arc<dyn Fn() + Send + Sync>,
 ) -> (TransportHandle, mpsc::Receiver<TransportEvent>) {
     let (ev_tx, ev_rx) = mpsc::channel(TRANSPORT_EVENT_CAPACITY);
-    let (cmd_tx, cmd_rx) = mpsc::channel(TRANSPORT_CMD_CAPACITY);
+    let (cmd_tx, cmd_rx) = TransportHandle::channel();
 
     rt.spawn(async move {
         if let Err(err) = run_telnet(params, ev_tx.clone(), cmd_rx, on_wake.clone()).await {
@@ -236,13 +236,13 @@ pub fn spawn_telnet(
         }
     });
 
-    (TransportHandle { cmd_tx }, ev_rx)
+    (cmd_tx, ev_rx)
 }
 
 async fn run_telnet(
     params: TelnetConnectParams,
     ev_tx: mpsc::Sender<TransportEvent>,
-    mut cmd_rx: mpsc::Receiver<TransportCommand>,
+    mut cmd_rx: crate::CommandReceiver,
     on_wake: Arc<dyn Fn() + Send + Sync>,
 ) -> Result<()> {
     let port = if params.port == 0 { 23 } else { params.port };

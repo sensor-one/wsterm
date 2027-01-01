@@ -10,7 +10,7 @@
 use crate::sftp::SftpClientHandle;
 use crate::{
     AuthPromptChallenge, AuthPromptQuestion, HostKeyChallenge, HostKeyDecision, TransportCommand,
-    TransportEvent, TransportHandle, TRANSPORT_CMD_CAPACITY, TRANSPORT_EVENT_CAPACITY,
+    TransportEvent, TransportHandle, TRANSPORT_EVENT_CAPACITY,
 };
 use anyhow::{anyhow, Context, Result};
 use fosterm_core::{AuthMethod, SshTunnelRule};
@@ -146,7 +146,7 @@ pub fn spawn_ssh(
     on_wake: Arc<dyn Fn() + Send + Sync>,
 ) -> (TransportHandle, mpsc::Receiver<TransportEvent>) {
     let (ev_tx, ev_rx) = mpsc::channel(TRANSPORT_EVENT_CAPACITY);
-    let (cmd_tx, cmd_rx) = mpsc::channel(TRANSPORT_CMD_CAPACITY);
+    let (cmd_tx, cmd_rx) = TransportHandle::channel();
 
     rt.spawn(async move {
         if let Err(err) = run_ssh_session(params, ev_tx.clone(), cmd_rx, on_wake.clone()).await {
@@ -157,7 +157,7 @@ pub fn spawn_ssh(
         }
     });
 
-    (TransportHandle { cmd_tx }, ev_rx)
+    (cmd_tx, ev_rx)
 }
 
 /// Recursively establish an SSH connection chain (supports multi-hop ProxyJump via `direct-tcpip`).
@@ -330,7 +330,7 @@ async fn spawn_local_port_forwards(
 async fn run_ssh_session(
     params: SshConnectParams,
     ev_tx: mpsc::Sender<TransportEvent>,
-    mut cmd_rx: mpsc::Receiver<TransportCommand>,
+    mut cmd_rx: crate::CommandReceiver,
     on_wake: Arc<dyn Fn() + Send + Sync>,
 ) -> Result<()> {
     let (session, jump_handles) = connect_ssh_chain(&params, &ev_tx, &on_wake, 0).await?;

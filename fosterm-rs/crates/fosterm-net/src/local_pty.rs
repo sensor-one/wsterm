@@ -1,7 +1,7 @@
 //! Local shell transport via `portable-pty` (Windows ConPTY / Unix PTY).
 
 use crate::{
-    TransportCommand, TransportEvent, TransportHandle, TRANSPORT_CMD_CAPACITY,
+    TransportCommand, TransportEvent, TransportHandle,
     TRANSPORT_EVENT_CAPACITY,
 };
 use fosterm_core::LocalShellConfig;
@@ -44,7 +44,7 @@ pub fn spawn_local_shell(
     let master = pair.master;
 
     let (ev_tx, ev_rx) = mpsc::channel(TRANSPORT_EVENT_CAPACITY);
-    let (cmd_tx, mut cmd_rx) = mpsc::channel(TRANSPORT_CMD_CAPACITY);
+    let (cmd_tx, mut cmd_rx) = TransportHandle::channel();
 
     let _ = ev_tx.try_send(TransportEvent::Connected);
     on_wake();
@@ -103,5 +103,5 @@ pub fn spawn_local_shell(
             }
         })?;
 
-    Ok((TransportHandle { cmd_tx }, ev_rx))
+    Ok((cmd_tx, ev_rx))
 }
