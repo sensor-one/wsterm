@@ -8,10 +8,12 @@
 
 mod app;
 mod autocomplete;
+mod broadcast;
 mod dialogs;
 mod logger;
 mod pane;
 mod shells;
+mod split_layout;
 mod tab_strip;
 mod term_canvas;
 mod win_util;
@@ -90,6 +92,10 @@ fn main() {
                     }
                     if shift && vk == b'F' as u16 {
                         PostMessageW(hwnd, app::WM_APP_SHORTCUT, 5, 0);
+                        continue;
+                    }
+                    if shift && vk == b'B' as u16 {
+                        PostMessageW(hwnd, app::WM_APP_SHORTCUT, 10, 0);
                         continue;
                     }
                     if !shift && vk == VK_OEM_PLUS {

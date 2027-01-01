@@ -32,7 +32,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetWindowLongPtrW, ShowWindow, TranslateMessage, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX,
     BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL,
     ES_AUTOHSCROLL, ES_MULTILINE, ES_PASSWORD, ES_READONLY, ES_WANTRETURN, GWLP_USERDATA,
-    IDC_ARROW, MSG, SW_SHOW, WM_CLOSE, WM_COMMAND, WM_KEYDOWN, WM_SETFONT, WNDCLASSW, WS_BORDER,
+    IDC_ARROW, LBS_NOINTEGRALHEIGHT, LBS_NOTIFY, LB_ADDSTRING, LB_GETCURSEL, LB_RESETCONTENT,
+    LB_SETCURSEL, MSG, SW_SHOW, WM_CLOSE, WM_COMMAND, WM_KEYDOWN, WM_SETFONT, WNDCLASSW, WS_BORDER,
     WS_CAPTION, WS_CHILD, WS_EX_DLGMODALFRAME, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
     WS_VSCROLL,
 };
@@ -590,14 +591,31 @@ pub fn show_session_editor_dialog(
     }
 }
 
-/// Native Win32 Quick Command Editor Dialog.
+/// Native Win32 Quick Command Editor Dialog (supports both Add and Edit).
 pub fn show_quick_cmd_dialog(
     hinst: HINSTANCE,
     owner: HWND,
     default_group: &str,
+    existing: Option<&QuickCommand>,
 ) -> Option<QuickCommand> {
     const ID_OK: u16 = 301;
     const ID_CANCEL: u16 = 302;
+
+    let init_grp = existing
+        .map(|c| c.group.clone())
+        .unwrap_or_else(|| default_group.to_string());
+    let init_lbl = existing.map(|c| c.label.clone()).unwrap_or_default();
+    let init_cmd = existing.map(|c| c.command.clone()).unwrap_or_default();
+    let init_enter = existing.map(|c| c.auto_enter).unwrap_or(true);
+    let init_esc = existing.map(|c| c.parse_escapes).unwrap_or(false);
+    let init_crt = existing.map(|c| c.securecrt_mode).unwrap_or(false);
+    let existing_id = existing.map(|c| c.id.clone());
+    let existing_order = existing.map(|c| c.sort_order).unwrap_or(0);
+    let title = if existing.is_some() {
+        "编辑快捷命令"
+    } else {
+        "添加快捷命令"
+    };
 
     let ctrls = std::rc::Rc::new(std::cell::RefCell::new([ptr::null_mut::<std::ffi::c_void>(); 6]));
     let ctrls_build = ctrls.clone();
@@ -609,16 +627,16 @@ pub fn show_quick_cmd_dialog(
         hinst,
         owner,
         owner,
-        "添加快捷命令",
+        title,
         400,
         300,
         |dlg, font, dpi| {
             let s = |v| scale_px(v, dpi);
             mk_ctrl(hinst, dlg, font, "STATIC", "分组:", 0, s(14), s(16), s(60), s(20), 0);
-            let h_grp = mk_ctrl(hinst, dlg, font, "EDIT", default_group, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(78), s(12), s(294), s(22), 310);
+            let h_grp = mk_ctrl(hinst, dlg, font, "EDIT", &init_grp, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(78), s(12), s(294), s(22), 310);
 
             mk_ctrl(hinst, dlg, font, "STATIC", "名称:", 0, s(14), s(46), s(60), s(20), 0);
-            let h_lbl = mk_ctrl(hinst, dlg, font, "EDIT", "", WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(78), s(42), s(294), s(22), 311);
+            let h_lbl = mk_ctrl(hinst, dlg, font, "EDIT", &init_lbl, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(78), s(42), s(294), s(22), 311);
 
             mk_ctrl(hinst, dlg, font, "STATIC", "命令内容 (支持 @delay 秒数 或 SecureCRT \\r / \\p):", 0, s(14), s(74), s(358), s(20), 0);
             let h_cmd = mk_ctrl(
@@ -626,7 +644,7 @@ pub fn show_quick_cmd_dialog(
                 dlg,
                 font,
                 "EDIT",
-                "",
+                &init_cmd,
                 WS_BORDER | ES_MULTILINE as u32 | ES_WANTRETURN as u32 | WS_VSCROLL | WS_TABSTOP,
                 s(14),
                 s(96),
@@ -639,7 +657,9 @@ pub fn show_quick_cmd_dialog(
             let h_esc = mk_ctrl(hinst, dlg, font, "BUTTON", "解析转义", BS_AUTOCHECKBOX as u32 | WS_TABSTOP, s(116), s(192), s(96), s(22), 314);
             let h_crt = mk_ctrl(hinst, dlg, font, "BUTTON", "SecureCRT 模式", BS_AUTOCHECKBOX as u32 | WS_TABSTOP, s(218), s(192), s(140), s(22), 315);
             unsafe {
-                SendMessageW(h_enter, BM_SETCHECK, BST_CHECKED as usize, 0);
+                SendMessageW(h_enter, BM_SETCHECK, if init_enter { BST_CHECKED } else { BST_UNCHECKED } as usize, 0);
+                SendMessageW(h_esc, BM_SETCHECK, if init_esc { BST_CHECKED } else { BST_UNCHECKED } as usize, 0);
+                SendMessageW(h_crt, BM_SETCHECK, if init_crt { BST_CHECKED } else { BST_UNCHECKED } as usize, 0);
             }
 
             mk_ctrl(hinst, dlg, font, "BUTTON", "保存", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(210), s(226), s(76), s(26), ID_OK);
@@ -662,6 +682,10 @@ pub fn show_quick_cmd_dialog(
                         lbl,
                         text,
                     );
+                    if let Some(id) = existing_id.as_ref() {
+                        qc.id = id.clone();
+                        qc.sort_order = existing_order;
+                    }
                     qc.auto_enter = unsafe { SendMessageW(cs[3], BM_GETCHECK, 0, 0) == BST_CHECKED as isize };
                     qc.parse_escapes = unsafe { SendMessageW(cs[4], BM_GETCHECK, 0, 0) == BST_CHECKED as isize };
                     qc.securecrt_mode = unsafe { SendMessageW(cs[5], BM_GETCHECK, 0, 0) == BST_CHECKED as isize };
@@ -676,6 +700,184 @@ pub fn show_quick_cmd_dialog(
 
     if cmd == ID_OK {
         out_slot.borrow_mut().take()
+    } else {
+        None
+    }
+}
+
+/// Quick Command Manager dialog (Task 3.3): Add / Edit / Delete / Move Up / Move Down.
+/// Returns `Some((updated_commands_with_sort_order, deleted_ids))` when saved.
+pub fn show_quick_cmd_manager_dialog(
+    hinst: HINSTANCE,
+    owner: HWND,
+    current_group: &str,
+    initial: &[QuickCommand],
+) -> Option<(Vec<QuickCommand>, Vec<String>)> {
+    const ID_ADD: u16 = 341;
+    const ID_EDIT: u16 = 342;
+    const ID_DEL: u16 = 343;
+    const ID_UP: u16 = 344;
+    const ID_DOWN: u16 = 345;
+    const ID_OK: u16 = 346;
+    const ID_CANCEL: u16 = 347;
+
+    let items = std::rc::Rc::new(std::cell::RefCell::new(initial.to_vec()));
+    let deleted = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let list_cell = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+    let default_grp = current_group.to_string();
+
+    let populate_list = |lb: HWND, vec: &[QuickCommand], sel: Option<usize>| unsafe {
+        SendMessageW(lb, LB_RESETCONTENT, 0, 0);
+        for c in vec {
+            let preview: String = c
+                .command
+                .replace(['\r', '\n'], " ")
+                .chars()
+                .take(40)
+                .collect();
+            let row = format!("[{}] {}  —  {}", c.group, c.label, preview);
+            let w = to_wide(&row);
+            SendMessageW(lb, LB_ADDSTRING, 0, w.as_ptr() as isize);
+        }
+        if let Some(i) = sel {
+            if i < vec.len() {
+                SendMessageW(lb, LB_SETCURSEL, i, 0);
+            }
+        } else if !vec.is_empty() {
+            SendMessageW(lb, LB_SETCURSEL, 0, 0);
+        }
+    };
+
+    let items_build = items.clone();
+    let list_build = list_cell.clone();
+    let items_cmd = items.clone();
+    let del_cmd = deleted.clone();
+    let list_cmd = list_cell.clone();
+
+    let cmd = run_modal_window(
+        hinst,
+        owner,
+        owner,
+        "管理快捷命令（新建 / 编辑 / 删除 / 排序）",
+        540,
+        365,
+        |dlg, font, dpi| {
+            let s = |v| scale_px(v, dpi);
+            mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "STATIC",
+                "快捷命令列表（按分组与顺序显示在底部快捷栏）：",
+                0,
+                s(14),
+                s(10),
+                s(490),
+                s(18),
+                0,
+            );
+            let lb = mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "LISTBOX",
+                "",
+                WS_BORDER | WS_VSCROLL | LBS_NOTIFY as u32 | LBS_NOINTEGRALHEIGHT as u32 | WS_TABSTOP,
+                s(14),
+                s(32),
+                s(402),
+                s(248),
+                340,
+            );
+            list_build.set(lb);
+            populate_list(lb, &items_build.borrow(), Some(0));
+
+            let bx = s(426);
+            let bw = s(86);
+            let bh = s(26);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "新增...", BS_PUSHBUTTON as u32 | WS_TABSTOP, bx, s(32), bw, bh, ID_ADD);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "编辑...", BS_PUSHBUTTON as u32 | WS_TABSTOP, bx, s(66), bw, bh, ID_EDIT);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "删除", BS_PUSHBUTTON as u32 | WS_TABSTOP, bx, s(100), bw, bh, ID_DEL);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "上移", BS_PUSHBUTTON as u32 | WS_TABSTOP, bx, s(146), bw, bh, ID_UP);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "下移", BS_PUSHBUTTON as u32 | WS_TABSTOP, bx, s(180), bw, bh, ID_DOWN);
+
+            mk_ctrl(hinst, dlg, font, "BUTTON", "保存修改", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(336), s(292), s(84), s(28), ID_OK);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "取消", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(428), s(292), s(84), s(28), ID_CANCEL);
+        },
+        move |dlg, cmd| {
+            let lb = list_cmd.get();
+            let cur_sel = unsafe { SendMessageW(lb, LB_GETCURSEL, 0, 0) };
+            let sel_idx = if cur_sel >= 0 { Some(cur_sel as usize) } else { None };
+            match cmd {
+                ID_ADD => {
+                    if let Some(qc) = show_quick_cmd_dialog(hinst, dlg, &default_grp, None) {
+                        let mut v = items_cmd.borrow_mut();
+                        v.push(qc);
+                        let new_idx = v.len() - 1;
+                        populate_list(lb, &v, Some(new_idx));
+                    }
+                    None
+                }
+                ID_EDIT => {
+                    if let Some(idx) = sel_idx {
+                        let existing = items_cmd.borrow().get(idx).cloned();
+                        if let Some(orig) = existing {
+                            if let Some(updated) = show_quick_cmd_dialog(hinst, dlg, &orig.group, Some(&orig)) {
+                                let mut v = items_cmd.borrow_mut();
+                                if idx < v.len() {
+                                    v[idx] = updated;
+                                    populate_list(lb, &v, Some(idx));
+                                }
+                            }
+                        }
+                    }
+                    None
+                }
+                ID_DEL => {
+                    if let Some(idx) = sel_idx {
+                        let mut v = items_cmd.borrow_mut();
+                        if idx < v.len() {
+                            let removed = v.remove(idx);
+                            del_cmd.borrow_mut().push(removed.id);
+                            let next = if v.is_empty() { None } else { Some(idx.min(v.len() - 1)) };
+                            populate_list(lb, &v, next);
+                        }
+                    }
+                    None
+                }
+                ID_UP => {
+                    if let Some(idx) = sel_idx {
+                        let mut v = items_cmd.borrow_mut();
+                        if idx > 0 && idx < v.len() {
+                            v.swap(idx, idx - 1);
+                            populate_list(lb, &v, Some(idx - 1));
+                        }
+                    }
+                    None
+                }
+                ID_DOWN => {
+                    if let Some(idx) = sel_idx {
+                        let mut v = items_cmd.borrow_mut();
+                        if idx + 1 < v.len() {
+                            v.swap(idx, idx + 1);
+                            populate_list(lb, &v, Some(idx + 1));
+                        }
+                    }
+                    None
+                }
+                ID_OK => Some(ID_OK),
+                ID_CANCEL => Some(ID_CANCEL),
+                _ => None,
+            }
+        },
+    );
+
+    if cmd == ID_OK {
+        let mut final_list = items.borrow().clone();
+        for (i, c) in final_list.iter_mut().enumerate() {
+            c.sort_order = i as i32;
+        }
+        Some((final_list, deleted.borrow().clone()))
     } else {
         None
     }

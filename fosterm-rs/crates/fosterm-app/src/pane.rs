@@ -22,6 +22,7 @@ use fosterm_term::{
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::mpsc;
+use windows_sys::Win32::Foundation::HWND;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PaneId(pub u64);
@@ -138,6 +139,8 @@ impl TabSftpState {
 pub struct TerminalPane {
     pub pane_id: PaneId,
     pub epoch: ConnectionEpoch,
+    /// Dedicated Win32 `FOSTermCanvas` window owned by this pane (supports side-by-side splits!).
+    pub canvas_hwnd: HWND,
     /// Shared cancellation flag flipped to `false` when this connection closes or reconnects,
     /// preventing any in-flight async delayed quick-command step from writing to a stale target.
     pub alive_token: Arc<AtomicBool>,
@@ -277,6 +280,7 @@ mod tests {
         TerminalPane {
             pane_id: PaneId(id),
             epoch: ConnectionEpoch(epoch),
+            canvas_hwnd: std::ptr::null_mut(),
             alive_token: Arc::new(AtomicBool::new(true)),
             session_id: Some(session_id.to_string()),
             launch_config: cfg,

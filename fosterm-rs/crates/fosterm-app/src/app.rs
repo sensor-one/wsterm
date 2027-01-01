@@ -11,11 +11,12 @@
 #![allow(unsafe_code)]
 
 use crate::autocomplete::{AutoCompletePopup, WM_AUTOCOMPLETE_ACCEPT};
+use crate::broadcast::{build_broadcast_steps, select_broadcast_targets, BroadcastScope};
 use crate::dialogs::{
     show_auth_prompt_dialog, show_host_key_dialog, show_import_preview_dialog,
-    show_multiline_paste_dialog, show_quick_cmd_dialog, show_session_editor_dialog,
-    show_settings_dialog, show_sftp_conflict_dialog, show_storage_error_dialog,
-    show_text_input_dialog, StorageFailureAction,
+    show_multiline_paste_dialog, show_quick_cmd_dialog, show_quick_cmd_manager_dialog,
+    show_session_editor_dialog, show_settings_dialog, show_sftp_conflict_dialog,
+    show_storage_error_dialog, show_text_input_dialog, StorageFailureAction,
 };
 use crate::logger::SessionLogger;
 use crate::pane::{
@@ -23,6 +24,7 @@ use crate::pane::{
     TerminalPane,
 };
 use crate::shells::{build_local_shell_session, discover_available_shells, DiscoveredShell};
+use crate::split_layout::{SplitOrientation, TabWorkspace};
 use crate::tab_strip::{
     create_tab_strip, tab_strip_state_mut, TabItemInfo, TabStatus, TabStripState, WM_TAB_ACTIVATE,
     WM_TAB_CLOSE, WM_TAB_CONTEXT_MENU, WM_TAB_NEW, WM_TAB_REORDER,
@@ -97,7 +99,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetCursor, SetMenu, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow, TrackPopupMenu,
     BM_GETCHECK, BS_AUTOCHECKBOX, BS_PUSHBUTTON, CBN_SELCHANGE, CBS_DROPDOWNLIST, CB_ADDSTRING,
     CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, EN_CHANGE,
-    ES_AUTOHSCROLL, ES_PASSWORD, GWL_STYLE, GWLP_USERDATA, HWND_TOP, IDC_ARROW, IDC_SIZEWE, IDYES,
+    ES_AUTOHSCROLL, ES_MULTILINE, ES_PASSWORD, ES_WANTRETURN, GWL_STYLE, GWLP_USERDATA, HWND_TOP,
+    IDC_ARROW, IDC_SIZEWE, IDYES,
     MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_YESNO, MF_BYCOMMAND, MF_BYPOSITION, MF_CHECKED,
     MF_ENABLED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, SWP_FRAMECHANGED,
     SWP_NOOWNERZORDER, SW_HIDE, SW_SHOW, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON,
@@ -141,6 +144,14 @@ const IDM_ZOOM_IN: u16 = 1105;
 const IDM_ZOOM_OUT: u16 = 1106;
 const IDM_ZOOM_RESET: u16 = 1107;
 const IDM_FULLSCREEN: u16 = 1108;
+const IDM_TOGGLE_BROADCAST_BAR: u16 = 1109;
+
+// Multi-pane split actions (M3)
+const IDM_SPLIT_RIGHT: u16 = 1121;
+const IDM_SPLIT_DOWN: u16 = 1122;
+const IDM_SPLIT_MERGE_NEXT: u16 = 1123;
+const IDM_SPLIT_DETACH_PANE: u16 = 1124;
+const IDM_SPLIT_CLOSE_PANE: u16 = 1125;
 
 // Edit / Terminal interaction menu IDs (M2)
 const IDM_EDIT_COPY: u16 = 1151;
@@ -156,6 +167,7 @@ const IDM_EDIT_CANCEL_PASTE: u16 = 1159;
 const IDM_CONNECT_SFTP: u16 = 1201;
 const IDM_LOCATE_SFTP_CWD: u16 = 1202;
 const IDM_SETTINGS: u16 = 1203;
+const IDM_QCMD_MANAGE: u16 = 1204;
 const IDM_ABOUT: u16 = 1301;
 
 // Context menu IDs
@@ -210,6 +222,7 @@ const IDC_SFTP_CANCEL: u16 = 2215;
 const IDC_QCMD_GROUP: u16 = 2301;
 const IDC_QCMD_ADD: u16 = 2302;
 const IDC_QCMD_OVERFLOW: u16 = 2303;
+const IDC_QCMD_MANAGE: u16 = 2304;
 const IDC_QCMD_BTN_BASE: u16 = 2400;
 const MAX_VISIBLE_QCMD_BTNS: usize = 20;
 
@@ -220,6 +233,17 @@ const IDC_FIND_PREV: u16 = 2603;
 const IDC_FIND_NEXT: u16 = 2604;
 const IDC_FIND_COUNT: u16 = 2605;
 const IDC_FIND_CLOSE: u16 = 2606;
+
+// Command Input & Multi-Target Broadcast Panel (M3 Task 3.4)
+const IDC_BC_SCOPE: u16 = 2701;
+const IDC_BC_COUNT: u16 = 2702;
+const IDC_BC_DELAY_LBL: u16 = 2703;
+const IDC_BC_DELAY: u16 = 2704;
+const IDC_BC_HEX: u16 = 2705;
+const IDC_BC_ESC: u16 = 2706;
+const IDC_BC_SEND: u16 = 2707;
+const IDC_BC_STOP: u16 = 2708;
+const IDC_BC_INPUT: u16 = 2709;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SidePanelKind {
@@ -310,7 +334,7 @@ struct MainApp {
     sftp_prog_bar: HWND,
     sftp_btn_cancel: HWND,
 
-    // Center terminal workspace + M2 Find Bar + Autocomplete Popup + Fullscreen state
+    // Center terminal workspace + M2 Find Bar + M3 Multi-Pane Splits + Autocomplete Popup
     tab_strip: HWND,
     find_bar_visible: bool,
     find_edit: HWND,
@@ -319,16 +343,31 @@ struct MainApp {
     find_next_btn: HWND,
     find_count_lbl: HWND,
     find_close_btn: HWND,
-    canvas: HWND,
+    center_canvas_rc: RECT,
     autocomplete: Option<AutoCompletePopup>,
     fullscreen: bool,
     saved_window_rect: RECT,
+    workspaces: Vec<TabWorkspace>,
     panes: Vec<TerminalPane>,
     active_tab: usize,
+
+    // M3 Command Input & Multi-Target Broadcast Panel
+    show_broadcast_bar: bool,
+    bc_scope_combo: HWND,
+    bc_count_lbl: HWND,
+    bc_delay_lbl: HWND,
+    bc_delay_edit: HWND,
+    bc_hex_chk: HWND,
+    bc_esc_chk: HWND,
+    bc_send_btn: HWND,
+    bc_stop_btn: HWND,
+    bc_input_edit: HWND,
+    broadcast_cancel: Option<Arc<AtomicBool>>,
 
     // Bottom Quick Command Bar + Status Bar
     qcmd_group_combo: HWND,
     qcmd_btn_add: HWND,
+    qcmd_btn_manage: HWND,
     qcmd_btns: Vec<HWND>,
     qcmd_btn_overflow: HWND,
     qcmd_visible_ids: Vec<String>,
@@ -474,14 +513,27 @@ impl MainApp {
             find_next_btn: ptr::null_mut(),
             find_count_lbl: ptr::null_mut(),
             find_close_btn: ptr::null_mut(),
-            canvas: ptr::null_mut(),
+            center_canvas_rc: RECT { left: 0, top: 0, right: 800, bottom: 500 },
             autocomplete: None,
             fullscreen: false,
             saved_window_rect: zero_rect(),
+            workspaces: Vec::new(),
             panes: Vec::new(),
             active_tab: 0,
+            show_broadcast_bar: false,
+            bc_scope_combo: ptr::null_mut(),
+            bc_count_lbl: ptr::null_mut(),
+            bc_delay_lbl: ptr::null_mut(),
+            bc_delay_edit: ptr::null_mut(),
+            bc_hex_chk: ptr::null_mut(),
+            bc_esc_chk: ptr::null_mut(),
+            bc_send_btn: ptr::null_mut(),
+            bc_stop_btn: ptr::null_mut(),
+            bc_input_edit: ptr::null_mut(),
+            broadcast_cancel: None,
             qcmd_group_combo: ptr::null_mut(),
             qcmd_btn_add: ptr::null_mut(),
+            qcmd_btn_manage: ptr::null_mut(),
             qcmd_btns: Vec::new(),
             qcmd_btn_overflow: ptr::null_mut(),
             qcmd_visible_ids: Vec::new(),
@@ -564,6 +616,13 @@ impl MainApp {
             append_menu_item(view_menu, IDM_TOGGLE_RIGHT, "显示右侧栏");
             append_menu_item(view_menu, IDM_SWAP_SIDES, "互换左右侧栏位置 (会话 ↔ SFTP)");
             AppendMenuW(view_menu, MF_SEPARATOR, 0, ptr::null());
+            append_menu_item(view_menu, IDM_SPLIT_RIGHT, "左右分屏（克隆当前会话）");
+            append_menu_item(view_menu, IDM_SPLIT_DOWN, "上下分屏（克隆当前会话）");
+            append_menu_item(view_menu, IDM_SPLIT_MERGE_NEXT, "合并右侧标签到当前分屏");
+            append_menu_item(view_menu, IDM_SPLIT_DETACH_PANE, "拆出当前分屏为独立标签");
+            append_menu_item(view_menu, IDM_SPLIT_CLOSE_PANE, "关闭当前分屏窗格");
+            AppendMenuW(view_menu, MF_SEPARATOR, 0, ptr::null());
+            append_menu_item(view_menu, IDM_TOGGLE_BROADCAST_BAR, "命令输入与多目标广播栏\tCtrl+Shift+B");
             append_menu_item(view_menu, IDM_TOGGLE_QUICK_BAR, "显示底部快捷命令栏");
             AppendMenuW(view_menu, MF_SEPARATOR, 0, ptr::null());
             append_menu_item(view_menu, IDM_ZOOM_IN, "放大字体\tCtrl+=");
@@ -576,9 +635,11 @@ impl MainApp {
             append_menu_item(tools_menu, IDM_CONNECT_SFTP, "连接当前会话 SFTP");
             append_menu_item(tools_menu, IDM_LOCATE_SFTP_CWD, "定位 SFTP 到 SSH 当前目录");
             AppendMenuW(tools_menu, MF_SEPARATOR, 0, ptr::null());
-            append_menu_item(tools_menu, IDM_TAB_RECONNECT, "重新连接当前标签");
-            append_menu_item(tools_menu, IDM_TAB_RECONNECT_ALL, "重新连接全部标签");
-            append_menu_item(tools_menu, IDM_TAB_DISCONNECT, "断开当前标签");
+            append_menu_item(tools_menu, IDM_QCMD_MANAGE, "管理快捷命令...");
+            AppendMenuW(tools_menu, MF_SEPARATOR, 0, ptr::null());
+            append_menu_item(tools_menu, IDM_TAB_RECONNECT, "重新连接当前窗格");
+            append_menu_item(tools_menu, IDM_TAB_RECONNECT_ALL, "重新连接全部窗格");
+            append_menu_item(tools_menu, IDM_TAB_DISCONNECT, "断开当前窗格");
             AppendMenuW(tools_menu, MF_SEPARATOR, 0, ptr::null());
             append_menu_item(tools_menu, IDM_SETTINGS, "系统选项(&O)...");
             append_submenu(menu, tools_menu, "工具(&T)");
@@ -630,6 +691,12 @@ impl MainApp {
         let is_ro = pane.map(|p| p.read_only).unwrap_or(false);
         let has_log = pane.map(|p| p.logger.is_some()).unwrap_or(false);
         let has_paced = pane.map(|p| p.paced_paste_cancel.is_some()).unwrap_or(false);
+        let is_split = self
+            .workspaces
+            .get(self.active_tab)
+            .map(|w| w.is_split())
+            .unwrap_or(false);
+        let can_merge_next = has_tab && self.active_tab + 1 < self.workspaces.len();
 
         unsafe {
             let set_menu = |id: u16, enabled: bool| {
@@ -655,6 +722,12 @@ impl MainApp {
             set_menu(IDM_TAB_DISCONNECT, is_connected);
             set_menu(IDM_TAB_RECONNECT, has_tab);
             set_menu(IDM_TAB_RECONNECT_ALL, has_tab);
+            set_menu(IDM_SPLIT_RIGHT, has_tab);
+            set_menu(IDM_SPLIT_DOWN, has_tab);
+            set_menu(IDM_SPLIT_MERGE_NEXT, can_merge_next);
+            set_menu(IDM_SPLIT_DETACH_PANE, is_split);
+            set_menu(IDM_SPLIT_CLOSE_PANE, has_tab);
+            chk_menu(IDM_TOGGLE_BROADCAST_BAR, self.show_broadcast_bar);
             set_menu(IDM_EDIT_COPY, has_tab);
             set_menu(IDM_EDIT_PASTE, has_tab && !is_ro);
             set_menu(IDM_EDIT_COPY_ALL, has_tab);
@@ -697,6 +770,11 @@ impl MainApp {
                 self.hmenu,
                 IDM_TOGGLE_QUICK_BAR as u32,
                 chk(self.settings.show_quick_cmd_bar),
+            );
+            CheckMenuItem(
+                self.hmenu,
+                IDM_TOGGLE_BROADCAST_BAR as u32,
+                chk(self.show_broadcast_bar),
             );
         }
     }
@@ -804,15 +882,6 @@ impl MainApp {
                 self.dark_mode,
             )),
         );
-        self.canvas = create_canvas_window(
-            self.hinst,
-            self.hwnd,
-            Box::new(CanvasState::new(
-                self.hwnd,
-                self.settings.font_family.clone(),
-                self.settings.font_size.round() as i32,
-            )),
-        );
 
         // M2 Find Bar controls (hidden until Ctrl+Shift+F or Edit -> Find)
         self.find_edit = mk_child(self.hinst, self.hwnd, self.ui_font, "EDIT", "", WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, IDC_FIND_EDIT);
@@ -833,8 +902,53 @@ impl MainApp {
         }
         self.autocomplete = Some(AutoCompletePopup::new(self.hinst, self.hwnd, self.ui_font));
 
+        // M3 Command Input & Multi-Target Broadcast Panel (hidden until Ctrl+Shift+B)
+        self.bc_scope_combo = mk_child(self.hinst, self.hwnd, self.ui_font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_VSCROLL | WS_TABSTOP, IDC_BC_SCOPE);
+        unsafe {
+            for label in [
+                "仅当前焦点窗格",
+                "当前标签全部分屏",
+                "所有已连接(排除只读/TUI)",
+                "所有已连接(含TUI)",
+            ] {
+                let w = to_wide(label);
+                SendMessageW(self.bc_scope_combo, CB_ADDSTRING, 0, w.as_ptr() as isize);
+            }
+            SendMessageW(self.bc_scope_combo, CB_SETCURSEL, 0, 0);
+        }
+        self.bc_count_lbl = mk_child(self.hinst, self.hwnd, self.ui_font, "STATIC", "有效目标: 0", 0, IDC_BC_COUNT);
+        self.bc_delay_lbl = mk_child(self.hinst, self.hwnd, self.ui_font, "STATIC", "行间隔(ms):", 0, IDC_BC_DELAY_LBL);
+        self.bc_delay_edit = mk_child(self.hinst, self.hwnd, self.ui_font, "EDIT", "0", WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, IDC_BC_DELAY);
+        self.bc_hex_chk = mk_child(self.hinst, self.hwnd, self.ui_font, "BUTTON", "Hex", BS_AUTOCHECKBOX as u32, IDC_BC_HEX);
+        self.bc_esc_chk = mk_child(self.hinst, self.hwnd, self.ui_font, "BUTTON", "转义", BS_AUTOCHECKBOX as u32, IDC_BC_ESC);
+        self.bc_send_btn = mk_child(self.hinst, self.hwnd, self.ui_font, "BUTTON", "发送命令", BS_PUSHBUTTON as u32 | WS_TABSTOP, IDC_BC_SEND);
+        self.bc_stop_btn = mk_child(self.hinst, self.hwnd, self.ui_font, "BUTTON", "停止", BS_PUSHBUTTON as u32, IDC_BC_STOP);
+        self.bc_input_edit = mk_child(
+            self.hinst,
+            self.hwnd,
+            self.ui_font,
+            "EDIT",
+            "",
+            WS_BORDER | ES_MULTILINE as u32 | ES_WANTRETURN as u32 | WS_VSCROLL | WS_TABSTOP,
+            IDC_BC_INPUT,
+        );
+        for &h in &[
+            self.bc_scope_combo,
+            self.bc_count_lbl,
+            self.bc_delay_lbl,
+            self.bc_delay_edit,
+            self.bc_hex_chk,
+            self.bc_esc_chk,
+            self.bc_send_btn,
+            self.bc_stop_btn,
+            self.bc_input_edit,
+        ] {
+            unsafe { ShowWindow(h, SW_HIDE) };
+        }
+
         self.qcmd_group_combo = mk_child(self.hinst, self.hwnd, self.ui_font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_VSCROLL, IDC_QCMD_GROUP);
         self.qcmd_btn_add = mk_child(self.hinst, self.hwnd, self.ui_font, "BUTTON", "+", BS_PUSHBUTTON as u32, IDC_QCMD_ADD);
+        self.qcmd_btn_manage = mk_child(self.hinst, self.hwnd, self.ui_font, "BUTTON", "管理", BS_PUSHBUTTON as u32, IDC_QCMD_MANAGE);
         for i in 0..MAX_VISIBLE_QCMD_BTNS {
             let b = mk_child(self.hinst, self.hwnd, self.ui_font, "BUTTON", "", BS_PUSHBUTTON as u32, IDC_QCMD_BTN_BASE + i as u16);
             unsafe { ShowWindow(b, SW_HIDE) };
@@ -853,21 +967,147 @@ impl MainApp {
         self.relayout();
     }
 
-    // ==================== Snapshot Push & Timers ====================
+    // ==================== Snapshot Push, Multi-Pane Canvas Layout & Timers ====================
+
+    fn active_pane_id(&self) -> Option<PaneId> {
+        self.workspaces.get(self.active_tab).map(|w| w.focused_pane)
+    }
+
+    fn pane_by_id(&self, id: PaneId) -> Option<&TerminalPane> {
+        self.panes.iter().find(|p| p.pane_id == id)
+    }
+
+    fn pane_by_id_mut(&mut self, id: PaneId) -> Option<&mut TerminalPane> {
+        self.panes.iter_mut().find(|p| p.pane_id == id)
+    }
+
+    fn active_pane_ref(&self) -> Option<&TerminalPane> {
+        self.active_pane_id().and_then(|id| self.pane_by_id(id))
+    }
+
+    fn active_pane_mut(&mut self) -> Option<&mut TerminalPane> {
+        let id = self.active_pane_id()?;
+        self.pane_by_id_mut(id)
+    }
+
+    fn active_canvas_hwnd(&self) -> HWND {
+        self.active_pane_ref()
+            .map(|p| p.canvas_hwnd)
+            .unwrap_or(ptr::null_mut())
+    }
+
+    fn focus_active_canvas(&self) {
+        let h = self.active_canvas_hwnd();
+        if !h.is_null() {
+            unsafe { SetFocus(h) };
+        }
+    }
+
+    fn is_pane_visible(&self, pane_id: PaneId) -> bool {
+        self.workspaces
+            .get(self.active_tab)
+            .map(|w| w.contains(pane_id))
+            .unwrap_or(false)
+    }
+
+    fn workspace_index_of_pane(&self, pane_id: PaneId) -> Option<usize> {
+        self.workspaces.iter().position(|w| w.contains(pane_id))
+    }
+
+    fn sync_pane_snapshot(&self, pane_id: PaneId) {
+        let Some(pane) = self.pane_by_id(pane_id) else {
+            return;
+        };
+        let is_focused_split = self
+            .workspaces
+            .get(self.active_tab)
+            .map(|w| w.is_split() && w.focused_pane == pane_id)
+            .unwrap_or(false);
+        if let Some(cs) = canvas_state_mut(pane.canvas_hwnd) {
+            let snap = pane.engine.snapshot(self.settings.output_highlight_enabled);
+            let highlights = pane
+                .engine
+                .visible_search_highlights(&pane.search_matches, pane.active_match);
+            cs.is_focused_split = is_focused_split;
+            cs.set_snapshot(Some(snap), pane.selection.normalized(), highlights);
+        }
+        invalidate_canvas(pane.canvas_hwnd);
+    }
 
     fn sync_canvas_snapshot(&self) {
-        if let Some(cs) = canvas_state_mut(self.canvas) {
-            if let Some(pane) = self.active_pane_ref() {
-                let snap = pane.engine.snapshot(self.settings.output_highlight_enabled);
-                let highlights = pane
-                    .engine
-                    .visible_search_highlights(&pane.search_matches, pane.active_match);
-                cs.set_snapshot(Some(snap), pane.selection.normalized(), highlights);
-            } else {
-                cs.set_snapshot(None, None, Vec::new());
+        if let Some(ws) = self.workspaces.get(self.active_tab) {
+            for pid in ws.pane_ids() {
+                self.sync_pane_snapshot(pid);
             }
         }
-        invalidate_canvas(self.canvas);
+    }
+
+    fn layout_visible_canvases(&self) {
+        let visible_ids: Vec<PaneId> = self
+            .workspaces
+            .get(self.active_tab)
+            .map(|w| w.pane_ids())
+            .unwrap_or_default();
+
+        for pane in &self.panes {
+            if !visible_ids.contains(&pane.pane_id) {
+                unsafe { ShowWindow(pane.canvas_hwnd, SW_HIDE) };
+            }
+        }
+
+        let Some(ws) = self.workspaces.get(self.active_tab) else {
+            return;
+        };
+        let dpi = window_dpi(self.hwnd);
+        let gap = scale_px(3, dpi);
+        let rects = ws.compute_layout(self.center_canvas_rc, gap);
+        let is_split = ws.is_split();
+        for (pid, r) in rects {
+            if let Some(pane) = self.pane_by_id(pid) {
+                if let Some(cs) = canvas_state_mut(pane.canvas_hwnd) {
+                    cs.is_focused_split = is_split && ws.focused_pane == pid;
+                }
+                unsafe {
+                    MoveWindow(
+                        pane.canvas_hwnd,
+                        r.left,
+                        r.top,
+                        (r.right - r.left).max(40),
+                        (r.bottom - r.top).max(30),
+                        1,
+                    );
+                    ShowWindow(pane.canvas_hwnd, SW_SHOW);
+                }
+                invalidate_canvas(pane.canvas_hwnd);
+            }
+        }
+    }
+
+    fn focus_split_pane(&mut self, pane_id: PaneId) {
+        let Some(ws) = self.workspaces.get(self.active_tab) else {
+            return;
+        };
+        if !ws.contains(pane_id) || ws.focused_pane == pane_id {
+            return;
+        }
+        let prev_id = ws.focused_pane;
+        self.hide_autocomplete();
+        self.cancel_right_click_paste_timer();
+        if let Some(old_pane) = self.pane_by_id_mut(prev_id) {
+            let modes = old_pane.engine.mode_snapshot();
+            let bytes = old_pane.input.on_deactivate_view(&modes);
+            old_pane.send_bytes(bytes);
+        }
+        if let Some(ws_mut) = self.workspaces.get_mut(self.active_tab) {
+            ws_mut.focused_pane = pane_id;
+        }
+        self.sync_tab_strip();
+        self.sync_action_states();
+        self.sync_active_tab_quick_group();
+        self.refresh_sftp_list_ui();
+        self.update_broadcast_target_label();
+        self.sync_canvas_snapshot();
+        self.update_status_bar();
     }
 
     fn hide_autocomplete(&mut self) {
@@ -899,7 +1139,8 @@ impl MainApp {
             self.hide_autocomplete();
             return;
         }
-        let pos = canvas_state_mut(self.canvas).and_then(|cs| cs.cursor_screen_pos(self.canvas));
+        let hwnd_canvas = self.active_canvas_hwnd();
+        let pos = canvas_state_mut(hwnd_canvas).and_then(|cs| cs.cursor_screen_pos(hwnd_canvas));
         if let (Some((sx, sy)), Some(ac)) = (pos, self.autocomplete.as_mut()) {
             ac.show_at(sx, sy, candidates);
         }
@@ -922,7 +1163,7 @@ impl MainApp {
                 pane.send_user_text(suffix);
             }
         }
-        unsafe { SetFocus(self.canvas) };
+        self.focus_active_canvas();
     }
 
     fn toggle_find_bar(&mut self, show: bool) {
@@ -943,7 +1184,7 @@ impl MainApp {
                 pane.search_matches.clear();
                 pane.active_match = None;
             }
-            unsafe { SetFocus(self.canvas) };
+            self.focus_active_canvas();
         } else {
             self.run_find(false);
             unsafe { SetFocus(self.find_edit) };
@@ -1011,21 +1252,17 @@ impl MainApp {
         }
         self.settings.font_size = next;
         let _ = self.storage.save_settings(&self.settings);
-        let resized = if let Some(cs) = canvas_state_mut(self.canvas) {
-            cs.font_pt = next.round() as i32;
-            cs.rebuild_fonts(self.canvas);
-            let (c, r) = cs.measure_grid(self.canvas);
-            Some((c, r, cs.cell_w.max(1) as u16, cs.cell_h.max(1) as u16))
-        } else {
-            None
-        };
-        if let Some((cols, rows, cw, ch)) = resized {
-            if let Some(pane) = self.active_pane_mut() {
-                pane.engine.set_cell_metrics(cw, ch);
-                pane.resize_pty_if_changed(cols, rows);
+        let pt = next.round() as i32;
+        for pane in &mut self.panes {
+            if let Some(cs) = canvas_state_mut(pane.canvas_hwnd) {
+                cs.font_pt = pt;
+                cs.rebuild_fonts(pane.canvas_hwnd);
+                let (c, r) = cs.measure_grid(pane.canvas_hwnd);
+                pane.engine.set_cell_metrics(cs.cell_w.max(1) as u16, cs.cell_h.max(1) as u16);
+                pane.resize_pty_if_changed(c, r);
             }
         }
-        self.toast_msg = format!("终端字号: {} pt", next.round() as i32);
+        self.toast_msg = format!("终端字号: {pt} pt");
         self.sync_canvas_snapshot();
         self.update_status_bar();
     }
@@ -1145,17 +1382,18 @@ impl MainApp {
     fn handle_timer(&mut self, timer_id: usize) {
         if timer_id == TIMER_ID_SYNC_FLUSH {
             let now = Instant::now();
-            let mut active_dirty = false;
+            let mut dirty_panes = Vec::new();
             for idx in 0..self.panes.len() {
                 if let Some(res) = self.panes[idx].engine.flush_sync_if_expired(now) {
+                    let pid = self.panes[idx].pane_id;
                     self.apply_feed_side_effects(idx, res);
-                    if idx == self.active_tab {
-                        active_dirty = true;
+                    if self.is_pane_visible(pid) {
+                        dirty_panes.push(pid);
                     }
                 }
             }
-            if active_dirty {
-                self.sync_canvas_snapshot();
+            for pid in dirty_panes {
+                self.sync_pane_snapshot(pid);
             }
             self.update_sync_flush_timer();
         } else if timer_id == TIMER_ID_RIGHT_CLICK_PASTE {
@@ -1176,21 +1414,38 @@ impl MainApp {
 
     // ==================== Synchronous Canvas Event Arbitration ====================
 
-    fn handle_canvas_event(&mut self, ev: &CanvasEvent) {
+    fn handle_canvas_event(&mut self, pane_id: PaneId, ev: &CanvasEvent) {
+        // Clicking / focusing / typing inside any split pane switches focus to that pane first!
+        let should_focus = match ev {
+            CanvasEvent::FocusChanged(true)
+            | CanvasEvent::Key(_)
+            | CanvasEvent::Utf16Char { .. } => true,
+            CanvasEvent::Mouse(m) => matches!(
+                m.action,
+                fosterm_term::MouseAction::Down(_) | fosterm_term::MouseAction::DoubleClick(_)
+            ),
+            _ => false,
+        };
+        if should_focus && self.is_pane_visible(pane_id) && self.active_pane_id() != Some(pane_id) {
+            self.focus_split_pane(pane_id);
+        }
+
         match ev {
             CanvasEvent::Resize { cols, rows, cell_w, cell_h } => {
-                if let Some(pane) = self.active_pane_mut() {
+                if let Some(pane) = self.pane_by_id_mut(pane_id) {
                     pane.engine.set_cell_metrics(*cell_w, *cell_h);
                     pane.resize_pty_if_changed(*cols, *rows);
                 }
-                self.sync_canvas_snapshot();
-                self.update_status_bar();
+                self.sync_pane_snapshot(pane_id);
+                if self.active_pane_id() == Some(pane_id) {
+                    self.update_status_bar();
+                }
             }
             CanvasEvent::FocusChanged(focused) => {
                 if !*focused {
                     self.hide_autocomplete();
                 }
-                if let Some(pane) = self.active_pane_mut() {
+                if let Some(pane) = self.pane_by_id_mut(pane_id) {
                     let modes = pane.engine.mode_snapshot();
                     if let Some(bytes) = pane.input.on_focus_change(*focused, &modes) {
                         pane.send_bytes(bytes);
@@ -1563,6 +1818,7 @@ impl MainApp {
         let qc_h = s(30);
         let status_h = s(22);
         let qcmd_h = if self.settings.show_quick_cmd_bar { s(28) } else { 0 };
+        let bc_h = if self.show_broadcast_bar { s(94) } else { 0 };
         let split_w = s(5);
         let tab_h = s(28);
         let hdr_h = s(24);
@@ -1586,7 +1842,7 @@ impl MainApp {
         }
 
         let body_top = qc_h;
-        let body_bottom = (h - status_h - qcmd_h).max(body_top + s(80));
+        let body_bottom = (h - status_h - qcmd_h - bc_h).max(body_top + s(80));
         let body_h = body_bottom - body_top;
 
         let max_side = (w / 2).max(s(150));
@@ -1685,22 +1941,226 @@ impl MainApp {
                 MoveWindow(self.find_count_lbl, fx, fy + s(3), count_w, bh, 1);
                 MoveWindow(self.find_close_btn, center_left + center_w - close_w - s(4), fy, close_w, bh, 1);
             }
-            MoveWindow(
-                self.canvas,
-                center_left,
-                body_top + tab_h + find_h,
-                center_w,
-                (body_h - tab_h - find_h).max(40),
-                1,
-            );
+            self.center_canvas_rc = RECT {
+                left: center_left,
+                top: body_top + tab_h + find_h,
+                right: center_left + center_w,
+                bottom: body_top + tab_h + find_h + (body_h - tab_h - find_h).max(40),
+            };
         }
 
-        self.layout_quick_cmd_bar(w, body_bottom, qcmd_h, dpi);
+        self.layout_visible_canvases();
+        self.layout_broadcast_bar(w, body_bottom, bc_h, dpi);
+        self.layout_quick_cmd_bar(w, body_bottom + bc_h, qcmd_h, dpi);
 
         unsafe {
             MoveWindow(self.status_bar, 0, h - status_h, w, status_h, 1);
             InvalidateRect(self.hwnd, ptr::null(), 1);
         }
+    }
+
+    fn layout_broadcast_bar(&self, w: i32, top: i32, bar_h: i32, dpi: u32) {
+        let show = self.show_broadcast_bar && bar_h > 0;
+        let sw = if show { SW_SHOW } else { SW_HIDE };
+        for &h in &[
+            self.bc_scope_combo,
+            self.bc_count_lbl,
+            self.bc_delay_lbl,
+            self.bc_delay_edit,
+            self.bc_hex_chk,
+            self.bc_esc_chk,
+            self.bc_send_btn,
+            self.bc_stop_btn,
+            self.bc_input_edit,
+        ] {
+            unsafe { ShowWindow(h, sw) };
+        }
+        if !show {
+            return;
+        }
+        let s = |v| scale_px(v, dpi);
+        let pad = s(6);
+        let y1 = top + s(4);
+        let bh = s(22);
+        unsafe {
+            let mut x = pad;
+            let scope_w = s(172);
+            MoveWindow(self.bc_scope_combo, x, y1, scope_w, s(160), 1);
+            x += scope_w + s(6);
+            let cnt_w = s(156);
+            MoveWindow(self.bc_count_lbl, x, y1 + s(3), cnt_w, bh, 1);
+            x += cnt_w + s(6);
+            MoveWindow(self.bc_delay_lbl, x, y1 + s(3), s(68), bh, 1);
+            x += s(70);
+            MoveWindow(self.bc_delay_edit, x, y1, s(46), bh, 1);
+            x += s(52);
+            MoveWindow(self.bc_hex_chk, x, y1, s(46), bh, 1);
+            x += s(50);
+            MoveWindow(self.bc_esc_chk, x, y1, s(50), bh, 1);
+
+            let stop_w = s(48);
+            let send_w = s(74);
+            MoveWindow(self.bc_stop_btn, w - pad - stop_w, y1, stop_w, bh, 1);
+            MoveWindow(self.bc_send_btn, w - pad - stop_w - s(4) - send_w, y1, send_w, bh, 1);
+
+            let y2 = y1 + bh + s(4);
+            let input_h = (bar_h - bh - s(12)).max(s(40));
+            MoveWindow(self.bc_input_edit, pad, y2, (w - pad * 2).max(120), input_h, 1);
+        }
+    }
+
+    fn toggle_broadcast_bar(&mut self, show: bool) {
+        self.show_broadcast_bar = show;
+        self.sync_menu_checks();
+        self.sync_action_states();
+        self.update_broadcast_target_label();
+        self.relayout();
+        if show {
+            unsafe { SetFocus(self.bc_input_edit) };
+        } else {
+            self.focus_active_canvas();
+        }
+    }
+
+    fn current_broadcast_scope(&self) -> BroadcastScope {
+        let idx = unsafe { SendMessageW(self.bc_scope_combo, CB_GETCURSEL, 0, 0) };
+        BroadcastScope::from_index(idx.max(0) as usize)
+    }
+
+    fn update_broadcast_target_label(&self) {
+        if self.bc_count_lbl.is_null() {
+            return;
+        }
+        let scope = self.current_broadcast_scope();
+        let tab_panes = self
+            .workspaces
+            .get(self.active_tab)
+            .map(|w| w.pane_ids())
+            .unwrap_or_default();
+        let summary = select_broadcast_targets(scope, self.active_pane_id(), &tab_panes, &self.panes);
+        let mut lbl = format!("有效目标: {} 个", summary.targets.len());
+        let mut notes = Vec::new();
+        if summary.skipped_tui > 0 {
+            notes.push(format!("TUI:{}", summary.skipped_tui));
+        }
+        if summary.skipped_readonly > 0 {
+            notes.push(format!("只读:{}", summary.skipped_readonly));
+        }
+        if summary.skipped_disconnected > 0 {
+            notes.push(format!("断开:{}", summary.skipped_disconnected));
+        }
+        if !notes.is_empty() {
+            lbl.push_str(&format!(" (跳过 {})", notes.join(" ")));
+        }
+        set_window_text(self.bc_count_lbl, &lbl);
+    }
+
+    fn stop_broadcast(&mut self) {
+        if let Some(cancel) = self.broadcast_cancel.take() {
+            cancel.store(true, Ordering::Release);
+            self.toast_msg = "已停止正在进行的广播发送".to_string();
+            self.update_status_bar();
+        }
+    }
+
+    fn send_broadcast_command(&mut self) {
+        let raw = get_window_text(self.bc_input_edit);
+        let scope = self.current_broadcast_scope();
+        let tab_panes = self
+            .workspaces
+            .get(self.active_tab)
+            .map(|w| w.pane_ids())
+            .unwrap_or_default();
+        let summary = select_broadcast_targets(scope, self.active_pane_id(), &tab_panes, &self.panes);
+        self.update_broadcast_target_label();
+
+        if summary.targets.is_empty() {
+            // Preserve input text & do NOT record history when there are zero valid receivers!
+            self.toast_msg = format!(
+                "广播未发送：无有效目标（跳过 断开:{} 只读:{} TUI:{}）",
+                summary.skipped_disconnected, summary.skipped_readonly, summary.skipped_tui
+            );
+            self.update_status_bar();
+            return;
+        }
+
+        let hex_mode =
+            unsafe { SendMessageW(self.bc_hex_chk, BM_GETCHECK, 0, 0) == BST_CHECKED as isize };
+        let parse_esc =
+            unsafe { SendMessageW(self.bc_esc_chk, BM_GETCHECK, 0, 0) == BST_CHECKED as isize };
+        let delay_ms = get_window_text(self.bc_delay_edit)
+            .trim()
+            .parse::<u64>()
+            .unwrap_or(0)
+            .min(10_000);
+
+        let steps = match build_broadcast_steps(&raw, hex_mode, parse_esc, delay_ms) {
+            Ok(s) => s,
+            Err(e) => {
+                self.toast_msg = format!("命令格式错误: {e}");
+                self.update_status_bar();
+                return;
+            }
+        };
+
+        // Record each original line into command history only after target lock & validation succeed.
+        if !hex_mode && self.settings.autocomplete_enabled {
+            let norm = raw.replace("\r\n", "\n").replace('\r', "\n");
+            for line in norm.split('\n') {
+                let t = line.trim();
+                if !t.is_empty() {
+                    let _ = self.storage.record_command_history(t);
+                }
+            }
+        }
+
+        self.stop_broadcast();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.broadcast_cancel = Some(cancel.clone());
+        let target_count = summary.targets.len();
+        let target_names: String = summary
+            .targets
+            .iter()
+            .take(3)
+            .map(|t| t.title.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let suffix = if target_count > 3 { " 等" } else { "" };
+        let targets = summary.targets;
+
+        set_window_text(self.bc_input_edit, "");
+        self.toast_msg = format!(
+            "已向 {target_count} 个目标 [{target_names}{suffix}] 提交 {} 步命令（跳过 断开:{} 只读:{} TUI:{}）",
+            steps.len(),
+            summary.skipped_disconnected,
+            summary.skipped_readonly,
+            summary.skipped_tui
+        );
+        self.update_status_bar();
+
+        self.rt.spawn(async move {
+            for step in steps {
+                if cancel.load(Ordering::Acquire) {
+                    break;
+                }
+                if step.delay_ms > 0 {
+                    tokio::time::sleep(std::time::Duration::from_millis(step.delay_ms)).await;
+                }
+                if cancel.load(Ordering::Acquire) {
+                    break;
+                }
+                for target in &targets {
+                    // Connection-epoch guard: if target closed or reconnected mid-sequence, stop sending to it!
+                    if !target.alive_token.load(Ordering::Acquire) {
+                        continue;
+                    }
+                    let encoded = step.payload.encode_for(target.encoding);
+                    if !encoded.is_empty() {
+                        let _ = target.transport.send_bytes_async(encoded).await;
+                    }
+                }
+            }
+        });
     }
 
     fn layout_sessions_panel(&self, w: i32, h: i32, dpi: u32) {
@@ -1785,6 +2245,7 @@ impl MainApp {
             let sw = if show { SW_SHOW } else { SW_HIDE };
             ShowWindow(self.qcmd_group_combo, sw);
             ShowWindow(self.qcmd_btn_add, sw);
+            ShowWindow(self.qcmd_btn_manage, sw);
             if !show {
                 for &b in &self.qcmd_btns {
                     ShowWindow(b, SW_HIDE);
@@ -1800,14 +2261,16 @@ impl MainApp {
         let y = top + s(3);
         let combo_w = s(108);
         let add_w = s(24);
+        let mgr_w = s(42);
         let overflow_w = s(26);
 
         unsafe {
             MoveWindow(self.qcmd_group_combo, pad, y, combo_w, s(200), 1);
             MoveWindow(self.qcmd_btn_add, pad * 2 + combo_w, y, add_w, bh, 1);
+            MoveWindow(self.qcmd_btn_manage, pad * 3 + combo_w + add_w, y, mgr_w, bh, 1);
         }
 
-        let mut x = pad * 3 + combo_w + add_w;
+        let mut x = pad * 4 + combo_w + add_w + mgr_w;
         let right_limit = w - pad - overflow_w - s(4);
 
         let group_cmds: Vec<QuickCommand> = self
@@ -2032,18 +2495,10 @@ impl MainApp {
                 }
             }
         });
-        unsafe { SetFocus(self.canvas) };
+        self.focus_active_canvas();
     }
 
-    // ==================== Pane / Tab Lifecycle ====================
-
-    fn active_pane_ref(&self) -> Option<&TerminalPane> {
-        self.panes.get(self.active_tab)
-    }
-
-    fn active_pane_mut(&mut self) -> Option<&mut TerminalPane> {
-        self.panes.get_mut(self.active_tab)
-    }
+    // ==================== Pane / Tab / Split Workspace Lifecycle ====================
 
     fn spawn_transport_for_session(
         &self,
@@ -2136,19 +2591,41 @@ impl MainApp {
         }
     }
 
-    fn open_session(&mut self, session: &SessionConfig, override_password: Option<String>) {
-        self.open_session_at(session, override_password, self.panes.len());
-    }
-
-    fn open_session_at(
+    fn create_pane(
         &mut self,
         session: &SessionConfig,
         override_password: Option<String>,
-        insert_idx: usize,
-    ) {
-        let (cols, rows, cell_w, cell_h) = canvas_state_mut(self.canvas)
+        initial_rect: RECT,
+    ) -> PaneId {
+        let pane_id = PaneId(self.next_pane_id);
+        self.next_pane_id += 1;
+        let epoch = ConnectionEpoch(self.next_epoch);
+        self.next_epoch += 1;
+
+        let canvas_hwnd = create_canvas_window(
+            self.hinst,
+            self.hwnd,
+            Box::new(CanvasState::new(
+                self.hwnd,
+                pane_id.0,
+                self.settings.font_family.clone(),
+                self.settings.font_size.round() as i32,
+            )),
+        );
+        unsafe {
+            MoveWindow(
+                canvas_hwnd,
+                initial_rect.left,
+                initial_rect.top,
+                (initial_rect.right - initial_rect.left).max(120),
+                (initial_rect.bottom - initial_rect.top).max(80),
+                0,
+            );
+        }
+
+        let (cols, rows, cell_w, cell_h) = canvas_state_mut(canvas_hwnd)
             .map(|cs| {
-                let (c, r) = cs.measure_grid(self.canvas);
+                let (c, r) = cs.measure_grid(canvas_hwnd);
                 (c as usize, r as usize, cs.cell_w.max(1) as u16, cs.cell_h.max(1) as u16)
             })
             .unwrap_or((100, 30, 8, 16));
@@ -2160,11 +2637,6 @@ impl MainApp {
         let (transport, event_rx, status, status_text) =
             self.spawn_transport_for_session(session, override_password, cols as u16, rows as u16);
 
-        let pane_id = PaneId(self.next_pane_id);
-        self.next_pane_id += 1;
-        let epoch = ConnectionEpoch(self.next_epoch);
-        self.next_epoch += 1;
-
         let saved_session_id = if self.sessions.iter().any(|s| s.id == session.id) {
             let _ = self.storage.mark_session_connected(&session.id);
             self.refresh_recent_menu();
@@ -2175,6 +2647,7 @@ impl MainApp {
         let pane = TerminalPane {
             pane_id,
             epoch,
+            canvas_hwnd,
             alive_token: Arc::new(AtomicBool::new(true)),
             session_id: saved_session_id,
             launch_config: session.clone(),
@@ -2199,73 +2672,223 @@ impl MainApp {
             quick_cmd_group: session.quick_cmd_group.clone(),
             last_pty_size: (cols as u16, rows as u16),
         };
-        let pos = insert_idx.min(self.panes.len());
-        self.panes.insert(pos, pane);
+        self.panes.push(pane);
+        pane_id
+    }
+
+    fn open_session(&mut self, session: &SessionConfig, override_password: Option<String>) {
+        self.open_session_at(session, override_password, self.workspaces.len());
+    }
+
+    fn open_session_at(
+        &mut self,
+        session: &SessionConfig,
+        override_password: Option<String>,
+        insert_idx: usize,
+    ) {
+        let rc = self.center_canvas_rc;
+        let pane_id = self.create_pane(session, override_password, rc);
+        let pos = insert_idx.min(self.workspaces.len());
+        self.workspaces.insert(pos, TabWorkspace::new(pane_id));
         self.activate_tab(pos);
     }
 
-    /// Reconnect a tab IN PLACE without creating a new tab (increments `ConnectionEpoch`, Task 1.4).
-    fn reconnect_tab(&mut self, idx: usize) {
-        if idx >= self.panes.len() {
+    /// Split the currently focused pane right or down (clones session launch config, Task 3.1).
+    fn split_focused_pane(&mut self, orientation: SplitOrientation) {
+        if self.workspaces.is_empty() {
+            let s = SessionConfig::new_local("PowerShell");
+            self.open_session(&s, None);
             return;
         }
-        let cfg = self.panes[idx].launch_config.clone();
-        let (cols, rows) = (
-            self.panes[idx].engine.cols() as u16,
-            self.panes[idx].engine.rows() as u16,
-        );
-        self.panes[idx].shutdown();
+        let cfg = self
+            .active_pane_ref()
+            .map(|p| p.launch_config.clone())
+            .unwrap_or_else(|| SessionConfig::new_local("PowerShell"));
+        let prev_focus = self.active_pane_id();
+        if let Some(prev_id) = prev_focus {
+            if let Some(old) = self.pane_by_id_mut(prev_id) {
+                let modes = old.engine.mode_snapshot();
+                let bytes = old.input.on_deactivate_view(&modes);
+                old.send_bytes(bytes);
+            }
+        }
+        let new_pid = self.create_pane(&cfg, None, self.center_canvas_rc);
+        if let Some(ws) = self.workspaces.get_mut(self.active_tab) {
+            ws.split_focused(new_pid, orientation);
+        }
+        self.layout_visible_canvases();
+        self.sync_tab_strip();
+        self.sync_action_states();
+        self.sync_active_tab_quick_group();
+        self.refresh_sftp_list_ui();
+        self.update_broadcast_target_label();
+        self.sync_canvas_snapshot();
+        self.update_status_bar();
+        self.focus_active_canvas();
+    }
 
+    /// Merge the right-adjacent tab into the current tab as a split without interrupting connections!
+    fn merge_next_tab_into_current(&mut self) {
+        if self.active_tab + 1 >= self.workspaces.len() {
+            self.toast_msg = "右侧没有可合并的标签页".to_string();
+            self.update_status_bar();
+            return;
+        }
+        let next_ws = self.workspaces.remove(self.active_tab + 1);
+        if let Some(cur_ws) = self.workspaces.get_mut(self.active_tab) {
+            cur_ws.merge_right(next_ws.root, next_ws.focused_pane);
+        }
+        self.layout_visible_canvases();
+        self.sync_tab_strip();
+        self.sync_action_states();
+        self.sync_active_tab_quick_group();
+        self.refresh_sftp_list_ui();
+        self.update_broadcast_target_label();
+        self.sync_canvas_snapshot();
+        self.toast_msg = "已合并右侧标签为分屏（连接保持不断开）".to_string();
+        self.update_status_bar();
+        self.focus_active_canvas();
+    }
+
+    /// Detach the currently focused split pane back into an independent tab without reconnecting!
+    fn detach_focused_pane_to_new_tab(&mut self) {
+        let Some(ws) = self.workspaces.get(self.active_tab) else {
+            return;
+        };
+        if !ws.is_split() {
+            return;
+        }
+        let detached_id = ws.focused_pane;
+        if let Some(ws_mut) = self.workspaces.get_mut(self.active_tab) {
+            ws_mut.remove_pane(detached_id);
+        }
+        let insert_at = self.active_tab + 1;
+        self.workspaces.insert(insert_at, TabWorkspace::new(detached_id));
+        self.toast_msg = "已将当前分屏拆出为独立标签（连接保持不断开）".to_string();
+        self.activate_tab(insert_at);
+    }
+
+    /// Close only the focused pane inside a split tab (or close the whole tab if single pane).
+    fn close_focused_pane(&mut self) -> bool {
+        let Some(ws) = self.workspaces.get(self.active_tab) else {
+            return false;
+        };
+        if !ws.is_split() {
+            let idx = self.active_tab;
+            return self.close_tab(idx);
+        }
+        let pid = ws.focused_pane;
+        if let Some(tr) = self.pane_by_id(pid).and_then(|p| p.sftp.active_transfer.as_ref()) {
+            let title = self.pane_by_id(pid).map(|p| p.title.clone()).unwrap_or_default();
+            let msg = to_wide(&format!(
+                "分屏窗格「{title}」正在进行 SFTP 文件传输（{}，{}%），确定中止并关闭该窗格吗？",
+                tr.file_name, tr.percent
+            ));
+            let ttl = to_wide("文件传输进行中");
+            let ans = unsafe {
+                MessageBoxW(self.hwnd, msg.as_ptr(), ttl.as_ptr(), MB_YESNO | MB_ICONWARNING)
+            };
+            if ans != IDYES {
+                return false;
+            }
+        }
+        self.cancel_right_click_paste_timer();
+        if let Some(ws_mut) = self.workspaces.get_mut(self.active_tab) {
+            ws_mut.remove_pane(pid);
+        }
+        self.destroy_pane_by_id(pid);
+        self.layout_visible_canvases();
+        self.sync_tab_strip();
+        self.sync_action_states();
+        self.sync_active_tab_quick_group();
+        self.refresh_sftp_list_ui();
+        self.update_broadcast_target_label();
+        self.sync_canvas_snapshot();
+        self.update_status_bar();
+        self.update_sync_flush_timer();
+        self.focus_active_canvas();
+        true
+    }
+
+    fn destroy_pane_by_id(&mut self, pane_id: PaneId) {
+        if let Some(pos) = self.panes.iter().position(|p| p.pane_id == pane_id) {
+            let mut pane = self.panes.remove(pos);
+            pane.shutdown();
+            if !pane.canvas_hwnd.is_null() {
+                unsafe { DestroyWindow(pane.canvas_hwnd) };
+            }
+        }
+    }
+
+    /// Reconnect a specific pane IN PLACE (increments `ConnectionEpoch`, Task 1.4).
+    fn reconnect_pane(&mut self, pane_id: PaneId) {
+        let Some((cfg, cols, rows)) = self.pane_by_id(pane_id).map(|p| {
+            (
+                p.launch_config.clone(),
+                p.engine.cols() as u16,
+                p.engine.rows() as u16,
+            )
+        }) else {
+            return;
+        };
+        if let Some(p) = self.pane_by_id_mut(pane_id) {
+            p.shutdown();
+        }
         let (transport, event_rx, status, status_text) =
             self.spawn_transport_for_session(&cfg, None, cols, rows);
 
         let new_epoch = ConnectionEpoch(self.next_epoch);
         self.next_epoch += 1;
 
-        let pane = &mut self.panes[idx];
-        pane.epoch = new_epoch;
-        pane.alive_token = Arc::new(AtomicBool::new(true));
-        pane.transport = transport;
-        pane.event_rx = event_rx;
-        pane.status = status;
-        pane.status_text = status_text;
-        pane.sftp = TabSftpState::new();
-        let _ = pane
-            .engine
-            .feed(b"\r\n\x1b[36m[FOSTerm: \xe6\xad\xa3\xe5\x9c\xa8\xe9\x87\x8d\xe6\x96\xb0\xe8\xbf\x9e\xe6\x8e\xa5...]\x1b[0m\r\n");
+        if let Some(pane) = self.pane_by_id_mut(pane_id) {
+            pane.epoch = new_epoch;
+            pane.alive_token = Arc::new(AtomicBool::new(true));
+            pane.transport = transport;
+            pane.event_rx = event_rx;
+            pane.status = status;
+            pane.status_text = status_text;
+            pane.sftp = TabSftpState::new();
+            let _ = pane
+                .engine
+                .feed(b"\r\n\x1b[36m[FOSTerm: \xe6\xad\xa3\xe5\x9c\xa8\xe9\x87\x8d\xe6\x96\xb0\xe8\xbf\x9e\xe6\x8e\xa5...]\x1b[0m\r\n");
+        }
 
         self.sync_tab_strip();
         self.sync_action_states();
-        if idx == self.active_tab {
+        self.update_broadcast_target_label();
+        if self.is_pane_visible(pane_id) {
+            self.sync_pane_snapshot(pane_id);
+        }
+        if self.active_pane_id() == Some(pane_id) {
             self.refresh_sftp_list_ui();
-            self.sync_canvas_snapshot();
             self.update_status_bar();
         }
     }
 
-    fn disconnect_tab(&mut self, idx: usize) {
-        if idx >= self.panes.len() {
-            return;
+    fn disconnect_pane(&mut self, pane_id: PaneId) {
+        if let Some(pane) = self.pane_by_id_mut(pane_id) {
+            pane.shutdown();
+            pane.status = TabStatus::Disconnected;
+            pane.status_text = "已手动断开".to_string();
+            let _ = pane
+                .engine
+                .feed(b"\r\n\x1b[33m[\xe5\xb7\xb2\xe6\x89\x8b\xe5\x8a\xa8\xe6\x96\xad\xe5\xbc\x80\xe8\xbf\x9e\xe6\x8e\xa5]\x1b[0m\r\n");
         }
-        self.panes[idx].shutdown();
-        self.panes[idx].status = TabStatus::Disconnected;
-        self.panes[idx].status_text = "已手动断开".to_string();
-        let _ = self.panes[idx]
-            .engine
-            .feed(b"\r\n\x1b[33m[\xe5\xb7\xb2\xe6\x89\x8b\xe5\x8a\xa8\xe6\x96\xad\xe5\xbc\x80\xe8\xbf\x9e\xe6\x8e\xa5]\x1b[0m\r\n");
         self.sync_tab_strip();
         self.sync_action_states();
-        if idx == self.active_tab {
-            self.sync_canvas_snapshot();
+        self.update_broadcast_target_label();
+        if self.is_pane_visible(pane_id) {
+            self.sync_pane_snapshot(pane_id);
+        }
+        if self.active_pane_id() == Some(pane_id) {
             self.update_status_bar();
         }
     }
 
-    fn save_tab_as_session(&mut self, idx: usize) {
-        let Some(pane) = self.panes.get(idx) else {
+    fn save_pane_as_session(&mut self, pane_id: PaneId) {
+        let Some(mut draft) = self.pane_by_id(pane_id).map(|p| p.launch_config.clone()) else {
             return;
         };
-        let mut draft = pane.launch_config.clone();
         draft.id = Uuid::new_v4().to_string();
         if let Some(saved) = show_session_editor_dialog(self.hinst, self.hwnd, &draft, true) {
             if let Err(e) = self.storage.upsert_session(&saved) {
@@ -2273,7 +2896,7 @@ impl MainApp {
             } else {
                 self.sessions = self.storage.list_sessions().unwrap_or_default();
                 self.refresh_session_tree();
-                if let Some(p) = self.panes.get_mut(idx) {
+                if let Some(p) = self.pane_by_id_mut(pane_id) {
                     p.session_id = Some(saved.id.clone());
                     p.launch_config = saved.clone();
                     p.title = saved.name.clone();
@@ -2290,18 +2913,35 @@ impl MainApp {
     }
 
     fn show_tab_context_menu(&mut self, idx: usize) {
-        if idx >= self.panes.len() {
+        let Some(ws) = self.workspaces.get(idx).cloned() else {
             return;
-        }
-        let is_connected = self.panes[idx].status == TabStatus::Connected;
-        let has_others = self.panes.len() > 1;
+        };
+        let focused_pid = ws.focused_pane;
+        let is_connected = self
+            .pane_by_id(focused_pid)
+            .map(|p| p.status == TabStatus::Connected)
+            .unwrap_or(false);
+        let has_others = self.workspaces.len() > 1;
+        let can_merge = idx + 1 < self.workspaces.len();
+        let is_split = ws.is_split();
         let mut pt = POINT { x: 0, y: 0 };
         unsafe {
             GetCursorPos(&mut pt);
             let pop = CreatePopupMenu();
             append_menu_item(pop, IDM_TAB_DUPLICATE, "复制标签到相邻位置");
-            append_menu_item(pop, IDM_TAB_RECONNECT, "重新连接");
-            append_menu_item(pop, IDM_TAB_RECONNECT_ALL, "重新连接全部标签");
+            append_menu_item(pop, IDM_SPLIT_RIGHT, "左右分屏");
+            append_menu_item(pop, IDM_SPLIT_DOWN, "上下分屏");
+            append_menu_item(pop, IDM_SPLIT_MERGE_NEXT, "合并右侧标签到当前分屏");
+            if !can_merge {
+                EnableMenuItem(pop, IDM_SPLIT_MERGE_NEXT as u32, MF_BYCOMMAND | MF_GRAYED);
+            }
+            append_menu_item(pop, IDM_SPLIT_DETACH_PANE, "拆出当前分屏为独立标签");
+            if !is_split {
+                EnableMenuItem(pop, IDM_SPLIT_DETACH_PANE as u32, MF_BYCOMMAND | MF_GRAYED);
+            }
+            AppendMenuW(pop, MF_SEPARATOR, 0, ptr::null());
+            append_menu_item(pop, IDM_TAB_RECONNECT, "重新连接当前窗格");
+            append_menu_item(pop, IDM_TAB_RECONNECT_ALL, "重新连接全部窗格");
             append_menu_item(pop, IDM_TAB_DISCONNECT, "断开连接");
             if !is_connected {
                 EnableMenuItem(pop, IDM_TAB_DISCONNECT as u32, MF_BYCOMMAND | MF_GRAYED);
@@ -2328,22 +2968,40 @@ impl MainApp {
 
             match cmd {
                 IDM_TAB_DUPLICATE => {
-                    let cfg = self.panes[idx].launch_config.clone();
-                    self.open_session_at(&cfg, None, idx + 1);
-                }
-                IDM_TAB_RECONNECT => self.reconnect_tab(idx),
-                IDM_TAB_RECONNECT_ALL => {
-                    for i in 0..self.panes.len() {
-                        self.reconnect_tab(i);
+                    if let Some(cfg) = self.pane_by_id(focused_pid).map(|p| p.launch_config.clone()) {
+                        self.open_session_at(&cfg, None, idx + 1);
                     }
                 }
-                IDM_TAB_DISCONNECT => self.disconnect_tab(idx),
-                IDM_TAB_SAVE_AS => self.save_tab_as_session(idx),
+                IDM_SPLIT_RIGHT => {
+                    self.activate_tab(idx);
+                    self.split_focused_pane(SplitOrientation::Vertical);
+                }
+                IDM_SPLIT_DOWN => {
+                    self.activate_tab(idx);
+                    self.split_focused_pane(SplitOrientation::Horizontal);
+                }
+                IDM_SPLIT_MERGE_NEXT => {
+                    self.activate_tab(idx);
+                    self.merge_next_tab_into_current();
+                }
+                IDM_SPLIT_DETACH_PANE => {
+                    self.activate_tab(idx);
+                    self.detach_focused_pane_to_new_tab();
+                }
+                IDM_TAB_RECONNECT => self.reconnect_pane(focused_pid),
+                IDM_TAB_RECONNECT_ALL => {
+                    let ids: Vec<PaneId> = self.panes.iter().map(|p| p.pane_id).collect();
+                    for id in ids {
+                        self.reconnect_pane(id);
+                    }
+                }
+                IDM_TAB_DISCONNECT => self.disconnect_pane(focused_pid),
+                IDM_TAB_SAVE_AS => self.save_pane_as_session(focused_pid),
                 IDM_TAB_CLOSE_OTHERS => {
-                    let keep_id = self.panes[idx].pane_id;
+                    let keep_focus = focused_pid;
                     let mut i = 0;
-                    while i < self.panes.len() {
-                        if self.panes[i].pane_id != keep_id {
+                    while i < self.workspaces.len() {
+                        if !self.workspaces[i].contains(keep_focus) {
                             if !self.close_tab(i) {
                                 i += 1;
                             }
@@ -2362,36 +3020,46 @@ impl MainApp {
 
     fn activate_tab(&mut self, idx: usize) {
         self.hide_autocomplete();
-        // Properly deactivate old pane (send missing mouse release + focus-out, cancel timers).
         self.cancel_right_click_paste_timer();
         if self.active_tab != idx {
-            if let Some(old_pane) = self.panes.get_mut(self.active_tab) {
-                let modes = old_pane.engine.mode_snapshot();
-                let bytes = old_pane.input.on_deactivate_view(&modes);
-                old_pane.send_bytes(bytes);
+            if let Some(old_pid) = self.active_pane_id() {
+                if let Some(old_pane) = self.pane_by_id_mut(old_pid) {
+                    let modes = old_pane.engine.mode_snapshot();
+                    let bytes = old_pane.input.on_deactivate_view(&modes);
+                    old_pane.send_bytes(bytes);
+                }
             }
         }
 
-        if self.panes.is_empty() {
+        if self.workspaces.is_empty() {
             self.active_tab = 0;
+            self.layout_visible_canvases();
             self.sync_tab_strip();
+            self.sync_action_states();
             self.refresh_sftp_list_ui();
+            self.update_broadcast_target_label();
             self.update_status_bar();
-            self.sync_canvas_snapshot();
             return;
         }
 
-        self.active_tab = idx.min(self.panes.len() - 1);
-        let (cols, rows, cell_w, cell_h) = canvas_state_mut(self.canvas)
-            .map(|cs| {
-                let (c, r) = cs.measure_grid(self.canvas);
+        self.active_tab = idx.min(self.workspaces.len() - 1);
+        self.workspaces[self.active_tab].has_unread = false;
+        self.layout_visible_canvases();
+
+        let visible_ids = self.workspaces[self.active_tab].pane_ids();
+        for pid in visible_ids {
+            let canvas_hwnd = self.pane_by_id(pid).map(|p| p.canvas_hwnd).unwrap_or(ptr::null_mut());
+            let metrics = canvas_state_mut(canvas_hwnd).map(|cs| {
+                let (c, r) = cs.measure_grid(canvas_hwnd);
                 (c, r, cs.cell_w.max(1) as u16, cs.cell_h.max(1) as u16)
-            })
-            .unwrap_or((80, 24, 8, 16));
+            });
+            if let (Some((cols, rows, cw, ch)), Some(pane)) = (metrics, self.pane_by_id_mut(pid)) {
+                pane.engine.set_cell_metrics(cw, ch);
+                pane.resize_pty_if_changed(cols, rows);
+            }
+        }
 
         if let Some(pane) = self.active_pane_mut() {
-            pane.engine.set_cell_metrics(cell_w, cell_h);
-            pane.resize_pty_if_changed(cols, rows);
             let modes = pane.engine.mode_snapshot();
             if let Some(focus_in) = pane.input.on_focus_change(true, &modes) {
                 pane.send_bytes(focus_in);
@@ -2402,40 +3070,47 @@ impl MainApp {
         self.sync_action_states();
         self.sync_active_tab_quick_group();
         self.refresh_sftp_list_ui();
+        self.update_broadcast_target_label();
         self.update_status_bar();
         if self.find_bar_visible {
             self.run_find(false);
         } else {
             self.sync_canvas_snapshot();
         }
-        unsafe { SetFocus(self.canvas) };
+        self.focus_active_canvas();
     }
 
-    /// Close a tab with busy SFTP transfer protection (Task 1.4). Returns true if closed.
+    /// Close a tab (and all split panes inside it) with busy SFTP transfer protection (Task 1.4).
     fn close_tab(&mut self, idx: usize) -> bool {
-        if idx >= self.panes.len() {
+        let Some(ws) = self.workspaces.get(idx).cloned() else {
             return false;
-        }
-        if let Some(tr) = self.panes[idx].sftp.active_transfer.as_ref() {
-            let msg = to_wide(&format!(
-                "标签「{}」正在进行 SFTP 文件传输（{}，{}%），确定中止传输并关闭该标签吗？",
-                self.panes[idx].title, tr.file_name, tr.percent
-            ));
-            let ttl = to_wide("文件传输进行中");
-            let ans = unsafe {
-                MessageBoxW(self.hwnd, msg.as_ptr(), ttl.as_ptr(), MB_YESNO | MB_ICONWARNING)
-            };
-            if ans != IDYES {
-                return false;
+        };
+        let pane_ids = ws.pane_ids();
+        for &pid in &pane_ids {
+            if let Some(tr) = self.pane_by_id(pid).and_then(|p| p.sftp.active_transfer.as_ref()) {
+                let title = self.pane_by_id(pid).map(|p| p.title.clone()).unwrap_or_default();
+                let msg = to_wide(&format!(
+                    "标签「{title}」正在进行 SFTP 文件传输（{}，{}%），确定中止传输并关闭该标签吗？",
+                    tr.file_name, tr.percent
+                ));
+                let ttl = to_wide("文件传输进行中");
+                let ans = unsafe {
+                    MessageBoxW(self.hwnd, msg.as_ptr(), ttl.as_ptr(), MB_YESNO | MB_ICONWARNING)
+                };
+                if ans != IDYES {
+                    return false;
+                }
             }
         }
         self.cancel_right_click_paste_timer();
-        let mut pane = self.panes.remove(idx);
-        pane.shutdown();
-        let next = if self.panes.is_empty() {
+        self.workspaces.remove(idx);
+        for pid in pane_ids {
+            self.destroy_pane_by_id(pid);
+        }
+        let next = if self.workspaces.is_empty() {
             0
         } else {
-            self.active_tab.min(self.panes.len() - 1)
+            self.active_tab.min(self.workspaces.len() - 1)
         };
         self.active_tab = next;
         self.activate_tab(next);
@@ -2444,11 +3119,11 @@ impl MainApp {
     }
 
     fn reorder_tab(&mut self, from: usize, to: usize) {
-        if from >= self.panes.len() || to >= self.panes.len() || from == to {
+        if from >= self.workspaces.len() || to >= self.workspaces.len() || from == to {
             return;
         }
-        let item = self.panes.remove(from);
-        self.panes.insert(to, item);
+        let item = self.workspaces.remove(from);
+        self.workspaces.insert(to, item);
         if self.active_tab == from {
             self.active_tab = to;
         } else if from < self.active_tab && to >= self.active_tab {
@@ -2463,11 +3138,25 @@ impl MainApp {
     fn sync_tab_strip(&self) {
         if let Some(ts) = tab_strip_state_mut(self.tab_strip) {
             ts.items = self
-                .panes
+                .workspaces
                 .iter()
-                .map(|t| TabItemInfo {
-                    title: t.title.clone(),
-                    status: t.status,
+                .map(|ws| {
+                    let pids = ws.pane_ids();
+                    let focused = self.pane_by_id(ws.focused_pane);
+                    let base_title = focused
+                        .map(|p| p.title.clone())
+                        .unwrap_or_else(|| "Terminal".to_string());
+                    let title = if pids.len() > 1 {
+                        format!("{base_title} [分屏×{}]", pids.len())
+                    } else {
+                        base_title
+                    };
+                    let status = focused.map(|p| p.status).unwrap_or(TabStatus::Disconnected);
+                    TabItemInfo {
+                        title,
+                        status,
+                        has_unread: ws.has_unread,
+                    }
                 })
                 .collect();
             ts.active_index = self.active_tab;
@@ -2530,8 +3219,8 @@ impl MainApp {
         }
         if !res.clipboard_writes.is_empty() {
             let eff = pane.effective_input_settings(&self.settings.input);
-            // Allow OSC 52 writes only when permitted and within size limit (active pane or foreground).
-            if eff.allow_osc52_write && pane_idx == self.active_tab {
+            // Allow OSC 52 writes only when permitted and within size limit for the focused pane.
+            if eff.allow_osc52_write && self.active_pane_id() == Some(pane.pane_id) {
                 for text in res.clipboard_writes {
                     if text.len() <= eff.osc52_max_bytes {
                         clipboard_set_text(self.hwnd, &text);
@@ -2545,7 +3234,8 @@ impl MainApp {
         // Clear coalescing flag BEFORE draining so concurrent producer wakeups are never missed!
         self.wake_pending.store(false, Ordering::Release);
 
-        let mut active_dirty = false;
+        let mut dirty_visible_panes: Vec<PaneId> = Vec::new();
+        let mut active_status_dirty = false;
         let mut tabs_changed = false;
         let mut sftp_changed = false;
 
@@ -2553,8 +3243,13 @@ impl MainApp {
         // Per-pane fair budget per UI turn prevents a noisy background log from starving input.
         const MAX_EVENTS_PER_PANE: usize = 64;
         let mut hit_budget = false;
+        let focused_id = self.active_pane_id();
 
         for idx in 0..self.panes.len() {
+            let pid = self.panes[idx].pane_id;
+            let visible = self.is_pane_visible(pid);
+            let is_focused = focused_id == Some(pid);
+
             let mut drained = Vec::new();
             if let Some(rx) = self.panes[idx].event_rx.as_mut() {
                 for _ in 0..MAX_EVENTS_PER_PANE {
@@ -2582,14 +3277,27 @@ impl MainApp {
                         }
                         let res = self.panes[idx].engine.feed_with_events(&decoded);
                         self.apply_feed_side_effects(idx, res);
-                        if idx == self.active_tab {
-                            active_dirty = true;
+                        if visible {
+                            if !dirty_visible_panes.contains(&pid) {
+                                dirty_visible_panes.push(pid);
+                            }
+                            if is_focused {
+                                active_status_dirty = true;
+                            }
+                        } else if !decoded.is_empty() {
+                            // Task 3.2: mark background tab unread activity badge!
+                            if let Some(ws_idx) = self.workspace_index_of_pane(pid) {
+                                if !self.workspaces[ws_idx].has_unread {
+                                    self.workspaces[ws_idx].has_unread = true;
+                                    tabs_changed = true;
+                                }
+                            }
                         }
                     }
                     TransportEvent::Status(msg) => {
                         self.panes[idx].status_text = msg;
-                        if idx == self.active_tab {
-                            active_dirty = true;
+                        if is_focused {
+                            active_status_dirty = true;
                         }
                     }
                     TransportEvent::Disconnected(reason) => {
@@ -2599,8 +3307,13 @@ impl MainApp {
                         let banner = format!("\r\n\x1b[33m[连接已断开: {reason}]\x1b[0m\r\n");
                         let _ = self.panes[idx].engine.feed(banner.as_bytes());
                         tabs_changed = true;
-                        if idx == self.active_tab {
-                            active_dirty = true;
+                        if visible {
+                            if !dirty_visible_panes.contains(&pid) {
+                                dirty_visible_panes.push(pid);
+                            }
+                            if is_focused {
+                                active_status_dirty = true;
+                            }
                         }
                     }
                     TransportEvent::SftpReady(client) => {
@@ -2621,7 +3334,7 @@ impl MainApp {
                             }
                             w_cb();
                         });
-                        if idx == self.active_tab {
+                        if is_focused {
                             sftp_changed = true;
                         }
                     }
@@ -2673,14 +3386,14 @@ impl MainApp {
                             "共 {} 项（拖拽本地文件可上传）",
                             self.panes[idx].sftp.entries.len()
                         );
-                        if idx == self.active_tab {
+                        if is_focused {
                             sftp_changed = true;
                         }
                     }
                     SftpAsyncMsg::OpError(err) => {
                         self.panes[idx].sftp.busy = false;
                         self.panes[idx].sftp.status_line = format!("错误: {err}");
-                        if idx == self.active_tab {
+                        if is_focused {
                             sftp_changed = true;
                         }
                     }
@@ -2708,7 +3421,7 @@ impl MainApp {
                         } else {
                             self.panes[idx].sftp.active_transfer = Some(prog);
                         }
-                        if idx == self.active_tab {
+                        if is_focused {
                             sftp_changed = true;
                         }
                     }
@@ -2721,10 +3434,16 @@ impl MainApp {
         if tabs_changed {
             self.sync_tab_strip();
             self.sync_action_states();
+            self.update_broadcast_target_label();
         }
-        if active_dirty {
-            self.sync_canvas_snapshot();
+        for pid in dirty_visible_panes {
+            self.sync_pane_snapshot(pid);
+        }
+        if active_status_dirty {
             self.update_status_bar();
+            if self.show_broadcast_bar {
+                self.update_broadcast_target_label();
+            }
         }
         if sftp_changed {
             self.refresh_sftp_list_ui();
@@ -3221,15 +3940,15 @@ impl MainApp {
         match code {
             1 => {
                 // Ctrl+Tab -> next tab
-                if self.panes.len() > 1 {
-                    let next = (self.active_tab + 1) % self.panes.len();
+                if self.workspaces.len() > 1 {
+                    let next = (self.active_tab + 1) % self.workspaces.len();
                     self.activate_tab(next);
                 }
             }
             2 => {
                 // Ctrl+Shift+Tab -> previous tab
-                if self.panes.len() > 1 {
-                    let prev = (self.active_tab + self.panes.len() - 1) % self.panes.len();
+                if self.workspaces.len() > 1 {
+                    let prev = (self.active_tab + self.workspaces.len() - 1) % self.workspaces.len();
                     self.activate_tab(prev);
                 }
             }
@@ -3239,9 +3958,8 @@ impl MainApp {
                 self.open_session(&s, None);
             }
             4 => {
-                // Ctrl+Shift+W -> close active tab
-                let idx = self.active_tab;
-                let _ = self.close_tab(idx);
+                // Ctrl+Shift+W -> close focused split pane or active tab
+                let _ = self.close_focused_pane();
             }
             5 => {
                 // Ctrl+Shift+F -> toggle Find bar
@@ -3252,6 +3970,11 @@ impl MainApp {
             7 => self.adjust_font_zoom(1),
             8 => self.adjust_font_zoom(-1),
             9 => self.adjust_font_zoom(0),
+            10 => {
+                // Ctrl+Shift+B -> toggle Command Input & Broadcast panel
+                let show = !self.show_broadcast_bar;
+                self.toggle_broadcast_bar(show);
+            }
             _ => {}
         }
     }
@@ -3271,6 +3994,10 @@ impl MainApp {
         }
         if id == IDC_FIND_EDIT && notify == EN_CHANGE as u16 {
             self.run_find(true);
+            return;
+        }
+        if id == IDC_BC_SCOPE && notify == CBN_SELCHANGE as u16 {
+            self.update_broadcast_target_label();
             return;
         }
         if id == IDC_QCMD_GROUP && notify == CBN_SELCHANGE as u16 {
@@ -3406,18 +4133,34 @@ impl MainApp {
                 let _ = std::process::Command::new("explorer.exe").arg(&dir).spawn();
             }
             IDM_TAB_RECONNECT => {
-                let idx = self.active_tab;
-                self.reconnect_tab(idx);
+                if let Some(pid) = self.active_pane_id() {
+                    self.reconnect_pane(pid);
+                }
             }
             IDM_TAB_RECONNECT_ALL => {
-                for i in 0..self.panes.len() {
-                    self.reconnect_tab(i);
+                let ids: Vec<PaneId> = self.panes.iter().map(|p| p.pane_id).collect();
+                for id in ids {
+                    self.reconnect_pane(id);
                 }
             }
             IDM_TAB_DISCONNECT => {
-                let idx = self.active_tab;
-                self.disconnect_tab(idx);
+                if let Some(pid) = self.active_pane_id() {
+                    self.disconnect_pane(pid);
+                }
             }
+            IDM_SPLIT_RIGHT => self.split_focused_pane(SplitOrientation::Vertical),
+            IDM_SPLIT_DOWN => self.split_focused_pane(SplitOrientation::Horizontal),
+            IDM_SPLIT_MERGE_NEXT => self.merge_next_tab_into_current(),
+            IDM_SPLIT_DETACH_PANE => self.detach_focused_pane_to_new_tab(),
+            IDM_SPLIT_CLOSE_PANE => {
+                let _ = self.close_focused_pane();
+            }
+            IDM_TOGGLE_BROADCAST_BAR => {
+                let next = !self.show_broadcast_bar;
+                self.toggle_broadcast_bar(next);
+            }
+            IDC_BC_SEND => self.send_broadcast_command(),
+            IDC_BC_STOP => self.stop_broadcast(),
             IDM_IMPORT_CRT_SESSIONS => {
                 if let Some(dir) = rfd::FileDialog::new().pick_folder() {
                     match import_securecrt_sessions_dir(&dir) {
@@ -3551,6 +4294,7 @@ impl MainApp {
                     };
                 }
                 self.sync_action_states();
+                self.update_broadcast_target_label();
                 self.update_status_bar();
             }
             IDM_EDIT_LOG_TOGGLE => self.toggle_session_logging(),
@@ -3651,13 +4395,33 @@ impl MainApp {
                 }
             }
             IDC_QCMD_ADD => {
-                if let Some(qc) = show_quick_cmd_dialog(self.hinst, self.hwnd, &self.active_qcmd_group) {
+                if let Some(qc) = show_quick_cmd_dialog(self.hinst, self.hwnd, &self.active_qcmd_group, None) {
                     if self.storage.upsert_quick_command(&qc).is_ok() {
                         self.quick_commands = self.storage.list_quick_commands().unwrap_or_default();
                         self.active_qcmd_group = qc.group;
                         self.refresh_quick_cmd_groups();
                         self.relayout();
                     }
+                }
+            }
+            IDC_QCMD_MANAGE | IDM_QCMD_MANAGE => {
+                if let Some((updated, deleted_ids)) = show_quick_cmd_manager_dialog(
+                    self.hinst,
+                    self.hwnd,
+                    &self.active_qcmd_group,
+                    &self.quick_commands,
+                ) {
+                    for del_id in deleted_ids {
+                        let _ = self.storage.delete_quick_command(&del_id);
+                    }
+                    for qc in updated {
+                        let _ = self.storage.upsert_quick_command(&qc);
+                    }
+                    self.quick_commands = self.storage.list_quick_commands().unwrap_or_default();
+                    self.refresh_quick_cmd_groups();
+                    self.relayout();
+                    self.toast_msg = "快捷命令列表已更新并保存".to_string();
+                    self.update_status_bar();
                 }
             }
             IDC_QCMD_OVERFLOW => {
@@ -3700,18 +4464,15 @@ impl MainApp {
                         self.bg_brush = CreateSolidBrush(bg_col);
                         self.panel_brush = CreateSolidBrush(panel_col);
                     }
-                    let resized = if let Some(cs) = canvas_state_mut(self.canvas) {
-                        cs.font_pt = self.settings.font_size.round() as i32;
-                        cs.rebuild_fonts(self.canvas);
-                        let (c, r) = cs.measure_grid(self.canvas);
-                        Some((c, r, cs.cell_w.max(1) as u16, cs.cell_h.max(1) as u16))
-                    } else {
-                        None
-                    };
-                    if let Some((cols, rows, cw, ch)) = resized {
-                        if let Some(pane) = self.active_pane_mut() {
-                            pane.engine.set_cell_metrics(cw, ch);
-                            pane.resize_pty_if_changed(cols, rows);
+                    let pt = self.settings.font_size.round() as i32;
+                    for pane in &mut self.panes {
+                        if let Some(cs) = canvas_state_mut(pane.canvas_hwnd) {
+                            cs.font_pt = pt;
+                            cs.rebuild_fonts(pane.canvas_hwnd);
+                            let (c, r) = cs.measure_grid(pane.canvas_hwnd);
+                            pane.engine
+                                .set_cell_metrics(cs.cell_w.max(1) as u16, cs.cell_h.max(1) as u16);
+                            pane.resize_pty_if_changed(c, r);
                         }
                     }
                     self.sync_tab_strip();
@@ -4032,12 +4793,16 @@ impl MainApp {
 
 impl Drop for MainApp {
     fn drop(&mut self) {
+        self.stop_broadcast();
         self.cancel_right_click_paste_timer();
         if self.sync_timer_active {
             unsafe { KillTimer(self.hwnd, TIMER_ID_SYNC_FLUSH) };
         }
         for mut pane in self.panes.drain(..) {
             pane.shutdown();
+            if !pane.canvas_hwnd.is_null() {
+                unsafe { DestroyWindow(pane.canvas_hwnd) };
+            }
         }
         unsafe {
             if !self.ui_font.is_null() {
@@ -4319,7 +5084,7 @@ unsafe extern "system" fn main_wnd_proc(
         WM_CANVAS_EVENT => {
             if lparam != 0 {
                 let ev = &*(lparam as *const CanvasEvent);
-                app.handle_canvas_event(ev);
+                app.handle_canvas_event(PaneId(wparam as u64), ev);
             }
             0
         }
@@ -4351,8 +5116,10 @@ unsafe extern "system" fn main_wnd_proc(
                 DeleteObject(app.ui_font_bold);
                 app.ui_font = create_ui_font(new_dpi, 9, false);
                 app.ui_font_bold = create_ui_font(new_dpi, 9, true);
-                if let Some(cs) = canvas_state_mut(app.canvas) {
-                    cs.rebuild_fonts(app.canvas);
+                for pane in &app.panes {
+                    if let Some(cs) = canvas_state_mut(pane.canvas_hwnd) {
+                        cs.rebuild_fonts(pane.canvas_hwnd);
+                    }
                 }
                 if let Some(ts) = tab_strip_state_mut(app.tab_strip) {
                     ts.rebuild_font(app.tab_strip);

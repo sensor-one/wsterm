@@ -63,6 +63,8 @@ pub enum CanvasEvent {
 
 pub struct CanvasState {
     pub parent_hwnd: HWND,
+    pub pane_id: u64,
+    pub is_focused_split: bool,
     pub font_family: String,
     pub font_pt: i32,
     pub font_normal: HFONT,
@@ -77,9 +79,11 @@ pub struct CanvasState {
 }
 
 impl CanvasState {
-    pub fn new(parent_hwnd: HWND, font_family: String, font_pt: i32) -> Self {
+    pub fn new(parent_hwnd: HWND, pane_id: u64, font_family: String, font_pt: i32) -> Self {
         Self {
             parent_hwnd,
+            pane_id,
+            is_focused_split: false,
             font_family,
             font_pt,
             font_normal: ptr::null_mut(),
@@ -196,7 +200,7 @@ impl CanvasState {
             SendMessageW(
                 self.parent_hwnd,
                 WM_CANVAS_EVENT,
-                0,
+                self.pane_id as usize,
                 &ev as *const CanvasEvent as isize,
             );
         }
@@ -370,6 +374,19 @@ impl CanvasState {
                 }
 
                 SelectObject(mem_dc, old_font);
+            }
+
+            if self.is_focused_split {
+                let focus_br = CreateSolidBrush(rgb(0, 122, 204));
+                FrameRect(mem_dc, &rc, focus_br);
+                let inner = RECT {
+                    left: rc.left + 1,
+                    top: rc.top + 1,
+                    right: (rc.right - 1).max(rc.left + 1),
+                    bottom: (rc.bottom - 1).max(rc.top + 1),
+                };
+                FrameRect(mem_dc, &inner, focus_br);
+                DeleteObject(focus_br);
             }
 
             BitBlt(hdc, 0, 0, width, height, mem_dc, 0, 0, SRCCOPY);

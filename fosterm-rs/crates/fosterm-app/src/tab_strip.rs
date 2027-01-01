@@ -43,6 +43,7 @@ pub enum TabStatus {
 pub struct TabItemInfo {
     pub title: String,
     pub status: TabStatus,
+    pub has_unread: bool,
 }
 
 pub struct TabStripState {
@@ -242,11 +243,15 @@ impl TabStripState {
                     LineTo(mem_dc, tr.right - 1, tr.top + 1);
                 }
 
-                // Connection status dot.
-                let dot_col = match item.status {
-                    TabStatus::Connected => rgb(78, 201, 176),
-                    TabStatus::Connecting => rgb(229, 192, 123),
-                    TabStatus::Disconnected => rgb(244, 71, 71),
+                // Connection status dot (pulsed bright cyan when background tab has unread output).
+                let dot_col = if item.has_unread && !is_active {
+                    rgb(56, 189, 248)
+                } else {
+                    match item.status {
+                        TabStatus::Connected => rgb(78, 201, 176),
+                        TabStatus::Connecting => rgb(229, 192, 123),
+                        TabStatus::Disconnected => rgb(244, 71, 71),
+                    }
                 };
                 let dot_sz = scale_px(6, dpi);
                 let dot_rc = RECT {
