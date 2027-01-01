@@ -167,10 +167,7 @@ async fn connect_live_ssh(
 #[test]
 #[ignore]
 fn live_1_ssh_shell_term_resize_sftp_and_tunnel() {
-    let Some((host, port, user, key)) = live_ssh_env() else {
-        eprintln!("FOSTERM_LIVE_HOST not set, skipping live test");
-        return;
-    };
+    let (host, port, user, key) = live_ssh_env().expect("set FOSTERM_LIVE_HOST to run the live SSH test");
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
         let (tx, mut ev_rx, server_fp) =
@@ -375,6 +372,27 @@ fn live_1_ssh_shell_term_resize_sftp_and_tunnel() {
 
 /// Shared Herdr v0.9.5 live protocol verification driver used across all 3 paths
 /// (SSH Linux, Windows ConPTY, ConPTY -> WSL).
+// Compare the actual rendered grid, not cursor-blink, clock or prompt changes.
+fn vertical_dividers(engine: &TerminalEngine) -> Vec<usize> {
+    let snap = engine.snapshot(false);
+    (1..engine.cols().saturating_sub(1)).filter(|&col| {
+        snap.cells.iter().filter(|row| {
+            row.get(col).is_some_and(|cell| matches!(cell.c, '│' | '┃' | '║' | '▏' | '▕' | '|' | '┆' | '┊'))
+        }).count() >= (engine.rows() / 3).max(3)
+    }).collect()
+}
+
+#[test]
+fn split_probe_requires_an_additional_vertical_divider() {
+    let mut term = TerminalEngine::new(80, 24, 100);
+    term.feed(b"clock 12:34");
+    assert!(vertical_dividers(&term).is_empty());
+    for i in 1..20 {
+        term.feed(format!("\x1b[{i};40H│").as_bytes());
+    }
+    assert_eq!(vertical_dividers(&term), vec![39]);
+}
+
 async fn run_herdr_protocol_verification(
     label: &str,
     tx: &TransportHandle,
@@ -462,6 +480,7 @@ async fn run_herdr_protocol_verification(
     }
 
     // Test 2: Send real prefix Ctrl+B + 'v' (vertical split) through PaneInputState & verify zero history leak
+    let before = vertical_dividers(&engine);
     let (dec_prefix, hist_p) = input.handle_key(
         KeyEvent {
             code: KeyCode::Char('b'),
@@ -474,9 +493,10 @@ async fn run_herdr_protocol_verification(
         false,
     );
     assert_eq!(hist_p, None, "[{label}] Herdr prefix must never enter command history");
-    if let KeyDecision::SendBytes(b) = dec_prefix {
-        tx.send_bytes(b);
-    }
+    let KeyDecision::SendBytes(b) = dec_prefix else {
+        panic!("[{label}] Herdr prefix key was consumed locally");
+    };
+    assert!(!b.is_empty() && tx.send_bytes(b));
     tokio::time::sleep(Duration::from_millis(200)).await;
     let (dec_v, hist_v) = input.handle_key(
         KeyEvent {
@@ -490,19 +510,23 @@ async fn run_herdr_protocol_verification(
         false,
     );
     assert_eq!(hist_v, None);
-    if let KeyDecision::SendBytes(b) = dec_v {
-        tx.send_bytes(b);
-    }
-    let _ = pump_until(ev_rx, tx, &mut engine, &mut raw, Duration::from_millis(1200), |_, _| false).await;
+    let KeyDecision::SendBytes(b) = dec_v else {
+        panic!("[{label}] Herdr v key was consumed locally");
+    };
+    assert!(!b.is_empty() && tx.send_bytes(b));
+    let split = pump_until(ev_rx, tx, &mut engine, &mut raw, Duration::from_secs(5), |eng, _| {
+        eng.mode_snapshot().is_tui_active() && vertical_dividers(eng).len() > before.len()
+    }).await;
+    assert!(split, "[{label}] Ctrl+B v did not produce a new visible pane divider");
 
     // Test 3: Live resize while Herdr is running
     engine.resize(88, 26);
-    tx.resize(88, 26);
+    assert!(tx.resize(88, 26));
     let _ = pump_until(ev_rx, tx, &mut engine, &mut raw, Duration::from_millis(800), |_, _| false).await;
 
     // Test 4: Detach cleanly via Ctrl+B + 'q' through PaneInputState
     let modes_before_quit = engine.mode_snapshot();
-    if let (KeyDecision::SendBytes(b), None) = input.handle_key(
+    let (KeyDecision::SendBytes(b), None) = input.handle_key(
         KeyEvent {
             code: KeyCode::Char('b'),
             modifiers: InputModifiers { ctrl: true, shift: false, alt: false },
@@ -512,11 +536,12 @@ async fn run_herdr_protocol_verification(
         &modes_before_quit,
         &settings,
         false,
-    ) {
-        tx.send_bytes(b);
-    }
+    ) else {
+        panic!("[{label}] detach key lost or written to history");
+    };
+    assert!(!b.is_empty() && tx.send_bytes(b));
     tokio::time::sleep(Duration::from_millis(200)).await;
-    if let (KeyDecision::SendBytes(b), None) = input.handle_key(
+    let (KeyDecision::SendBytes(b), None) = input.handle_key(
         KeyEvent {
             code: KeyCode::Char('q'),
             modifiers: InputModifiers::none(),
@@ -526,9 +551,10 @@ async fn run_herdr_protocol_verification(
         &modes_before_quit,
         &settings,
         false,
-    ) {
-        tx.send_bytes(b);
-    }
+    ) else {
+        panic!("[{label}] detach key lost or written to history");
+    };
+    assert!(!b.is_empty() && tx.send_bytes(b));
 
     let exited_tui = pump_until(
         ev_rx,
@@ -580,14 +606,13 @@ async fn run_herdr_protocol_verification(
 #[test]
 #[ignore]
 fn live_2_ssh_linux_herdr_full_protocol_audit() {
-    let Some((host, port, user, key)) = live_ssh_env() else {
-        return;
-    };
+    let (host, port, user, key) = live_ssh_env().expect("set FOSTERM_LIVE_HOST to run the live SSH test");
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
         let (tx, mut ev_rx, _) =
             connect_live_ssh(rt.handle(), &host, port, &user, &key, 100, 32).await;
         let sess_name = format!("fosterm-ssh-{}", &Uuid::new_v4().simple().to_string()[..8]);
+        eprintln!("isolated Herdr session {sess_name}");
         let cfg_path = format!("/tmp/{sess_name}.toml");
         let launch = format!(
             "printf 'onboarding = false\\n' > {cfg_path} && HERDR_CONFIG_PATH={cfg_path} ~/.local/bin/herdr --session {sess_name}\n"
@@ -613,10 +638,8 @@ fn live_2_ssh_linux_herdr_full_protocol_audit() {
 #[test]
 #[ignore]
 fn live_3_windows_conpty_herdr_verification() {
-    let Ok(herdr_exe) = std::env::var("FOSTERM_LIVE_WIN_HERDR") else {
-        eprintln!("FOSTERM_LIVE_WIN_HERDR not set, skipping ConPTY test");
-        return;
-    };
+    let herdr_exe = std::env::var("FOSTERM_LIVE_WIN_HERDR")
+        .expect("set FOSTERM_LIVE_WIN_HERDR to run the live ConPTY test");
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
         let cfg = LocalShellConfig {
@@ -669,6 +692,7 @@ fn live_4_conpty_to_wsl_herdr_verification() {
         let (tx, mut ev_rx) =
             spawn_local_shell(cfg, "xterm-256color".to_string(), 100, 32, noop_wake()).unwrap();
         let sess_name = format!("fosterm-wsl-{}", &Uuid::new_v4().simple().to_string()[..8]);
+        eprintln!("isolated Herdr session {sess_name}");
         let cfg_path = format!("/tmp/{sess_name}.toml");
         let launch = format!(
             "printf 'onboarding = false\\n' > {cfg_path} && HERDR_CONFIG_PATH={cfg_path} ~/.local/bin/herdr --session {sess_name}\n"

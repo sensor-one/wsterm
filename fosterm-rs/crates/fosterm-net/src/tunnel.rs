@@ -3,8 +3,8 @@
 //! Manages independent background TCP/SSH tunnels with explicit start/stop cancellation
 //! and non-loopback LAN-binding security guards.
 
-use crate::ssh::{spawn_ssh, SshConnectParams};
-use crate::{TransportEvent, TransportHandle};
+use crate::ssh::{run_ssh_tunnel, SshConnectParams};
+use crate::TransportEvent;
 use fosterm_core::StandaloneTunnel;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -22,7 +22,7 @@ pub struct TunnelStatus {
 
 struct RunningTunnel {
     stop_tx: watch::Sender<bool>,
-    ssh_handle: Option<TransportHandle>,
+    events: Option<tokio::sync::mpsc::Receiver<TransportEvent>>,
     status: Arc<Mutex<String>>,
 }
 
@@ -38,7 +38,7 @@ impl StandaloneTunnelRuntime {
     }
 
     pub fn is_running(&self, tunnel_id: &str) -> bool {
-        self.active.contains_key(tunnel_id)
+        self.active.get(tunnel_id).is_some_and(|rt| !rt.stop_tx.is_closed())
     }
 
     pub fn status_text(&self, tunnel_id: &str) -> String {
@@ -53,7 +53,27 @@ impl StandaloneTunnelRuntime {
     }
 
     pub fn active_count(&self) -> usize {
-        self.active.len()
+        self.active.values().filter(|rt| !rt.stop_tx.is_closed()).count()
+    }
+
+    /// Drain on the UI thread. Retire closed workers without retaining their channels.
+    pub fn poll_events(&mut self) -> Vec<TransportEvent> {
+        let mut pending = Vec::new();
+        self.active.retain(|_, rt| {
+            if let Some(rx) = &mut rt.events {
+                while let Ok(event) = rx.try_recv() {
+                    pending.push(event);
+                }
+            }
+            if rt.stop_tx.is_closed() {
+                if let Ok(text) = rt.status.lock() {
+                    pending.push(TransportEvent::Disconnected(text.clone()));
+                }
+                return false;
+            }
+            true
+        });
+        pending
     }
 
     /// Start an SSH-backed local port forward tunnel (`-L local_host:local_port -> remote_host:remote_port`).
@@ -65,65 +85,37 @@ impl StandaloneTunnelRuntime {
         on_wake: Arc<dyn Fn() + Send + Sync>,
     ) -> Result<(), String> {
         tunnel.validate()?;
-        if self.active.contains_key(&tunnel.id) {
+        if self.is_running(&tunnel.id) {
             return Err(format!("隧道「{}」已在运行", tunnel.name));
         }
-        ssh_params.local_forwards = vec![tunnel.to_rule()];
+        ssh_params.local_forwards.clear();
         ssh_params.auto_open_sftp = false;
-
-        let (handle, mut ev_rx) = spawn_ssh(rt, ssh_params, on_wake.clone());
+        let (tx, rx) = tokio::sync::mpsc::channel(crate::TRANSPORT_EVENT_CAPACITY);
         let (stop_tx, mut stop_rx) = watch::channel(false);
-        let status = Arc::new(Mutex::new(format!(
-            "连接中 ({}:{} -> {}:{})",
-            tunnel.local_host, tunnel.local_port, tunnel.remote_host, tunnel.remote_port
-        )));
+        let status = Arc::new(Mutex::new("连接中".into()));
         let status_bg = status.clone();
-        let cmd_tx = handle.clone();
-
+        let rule = tunnel.to_rule();
+        let name = tunnel.name.clone();
         rt.spawn(async move {
-            loop {
-                tokio::select! {
-                    _ = stop_rx.changed() => {
-                        cmd_tx.close();
-                        if let Ok(mut g) = status_bg.lock() {
-                            *g = "已停止".to_string();
-                        }
-                        break;
-                    }
-                    ev = ev_rx.recv() => {
-                        match ev {
-                            Some(TransportEvent::Connected) => {
-                                if let Ok(mut g) = status_bg.lock() {
-                                    *g = "运行中".to_string();
-                                }
-                                on_wake();
-                            }
-                            Some(TransportEvent::Status(msg)) => {
-                                if let Ok(mut g) = status_bg.lock() {
-                                    *g = msg;
-                                }
-                                on_wake();
-                            }
-                            Some(TransportEvent::Disconnected(reason)) => {
-                                if let Ok(mut g) = status_bg.lock() {
-                                    *g = format!("已断开: {reason}");
-                                }
-                                on_wake();
-                                break;
-                            }
-                            Some(_) => {}
-                            None => break,
+            tokio::select! {
+                _ = stop_rx.changed() => return,
+                result = run_ssh_tunnel(ssh_params, rule, tx, on_wake.clone(), status_bg.clone()) => {
+                    if let Err(e) = result {
+                        if let Ok(mut text) = status_bg.lock() {
+                            *text = format!("隧道「{name}」已断开: {e:#}");
                         }
                     }
                 }
             }
+            drop(stop_rx);
+            on_wake();
         });
 
         self.active.insert(
             tunnel.id.clone(),
             RunningTunnel {
                 stop_tx,
-                ssh_handle: Some(handle),
+                events: Some(rx),
                 status,
             },
         );
@@ -168,7 +160,7 @@ impl StandaloneTunnelRuntime {
             tunnel.id.clone(),
             RunningTunnel {
                 stop_tx,
-                ssh_handle: None,
+                events: None,
                 status,
             },
         );
@@ -178,9 +170,6 @@ impl StandaloneTunnelRuntime {
     pub fn stop_tunnel(&mut self, tunnel_id: &str) -> bool {
         if let Some(rt) = self.active.remove(tunnel_id) {
             let _ = rt.stop_tx.send(true);
-            if let Some(h) = rt.ssh_handle {
-                h.close();
-            }
             true
         } else {
             false
@@ -205,6 +194,32 @@ impl Drop for StandaloneTunnelRuntime {
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[test]
+    fn failed_worker_is_retryable_and_reaped() {
+        let mut runtime = StandaloneTunnelRuntime::new();
+        let (stop_tx, rx) = watch::channel(false);
+        let (tx, events) = tokio::sync::mpsc::channel(1);
+        let (respond, answer) = tokio::sync::oneshot::channel();
+        let challenge = crate::AuthPromptChallenge {
+            title: "OTP".into(), instruction: String::new(), questions: vec![], respond,
+        };
+        assert!(tx.try_send(TransportEvent::AuthPrompt(challenge)).is_ok());
+        runtime.active.insert("id".into(), RunningTunnel {
+            stop_tx, events: Some(events), status: Arc::new(Mutex::new("failed".into())),
+        });
+        assert!(runtime.is_running("id"));
+        let Some(TransportEvent::AuthPrompt(ch)) = runtime.poll_events().pop() else {
+            panic!("authentication challenge lost");
+        };
+        ch.respond.send(None).unwrap();
+        assert!(answer.blocking_recv().unwrap().is_none());
+        drop(rx);
+        assert!(!runtime.is_running("id"));
+        assert_eq!(runtime.active_count(), 0);
+        assert!(matches!(runtime.poll_events().pop(), Some(TransportEvent::Disconnected(_))));
+        assert!(runtime.active.is_empty());
+    }
 
     #[tokio::test]
     async fn m14_standalone_tunnel_lan_guard_and_cancellable_lifecycle() {

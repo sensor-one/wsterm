@@ -36,7 +36,7 @@ impl MainApp {
     }
 
     pub(in crate::app) fn is_pane_visible(&self, pane_id: PaneId) -> bool {
-        self.workspaces
+        self.floating.contains_key(&pane_id) || self.workspaces
             .get(self.active_tab)
             .map(|w| w.contains(pane_id))
             .unwrap_or(false)
@@ -183,9 +183,13 @@ impl MainApp {
     pub(in crate::app) fn destroy_pane_by_id(&mut self, pane_id: PaneId) {
         if let Some(pos) = self.panes.iter().position(|p| p.pane_id == pane_id) {
             let mut pane = self.panes.remove(pos);
+            let floating = self.floating.remove(&pane_id);
             pane.shutdown();
             if !pane.canvas_hwnd.is_null() {
                 unsafe { DestroyWindow(pane.canvas_hwnd) };
+            }
+            if let Some(host) = floating {
+                unsafe { DestroyWindow(host) };
             }
         }
     }

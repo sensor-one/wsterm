@@ -210,7 +210,7 @@ impl MainApp {
 
             let show_queue_bar = self
                 .active_pane_ref()
-                .map(|t| t.sftp.queue.has_active_work() || t.sftp.queue.failed_count() > 0)
+                .map(|t| t.sftp.is_scanning() || t.sftp.queue.has_active_work() || t.sftp.queue.failed_count() > 0)
                 .unwrap_or(false);
             let footer_h = if show_queue_bar { s(48) } else { s(22) };
             let list_top = y3 + bh + s(4);

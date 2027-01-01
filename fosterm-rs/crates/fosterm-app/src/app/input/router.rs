@@ -18,6 +18,14 @@ impl MainApp {
             return;
         }
         if should_focus && self.is_pane_visible(pane_id) && self.active_pane_id() != Some(pane_id) {
+            if self.floating.contains_key(&pane_id) {
+                if let Some(tab) = self.workspace_index_of_pane(pane_id) {
+                    if tab != self.active_tab {
+                        self.workspaces[tab].focused_pane = pane_id;
+                        self.activate_tab(tab);
+                    }
+                }
+            }
             self.focus_split_pane(pane_id);
         }
 

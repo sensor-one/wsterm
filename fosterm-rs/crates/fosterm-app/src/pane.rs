@@ -102,20 +102,27 @@ impl PaneSelection {
     }
 }
 
+/// All preflights started between two Cancel All actions share a generation.
+/// Dropping its sole sender also invalidates responses already waiting on the UI thread.
+pub type Preflight = tokio::sync::watch::Receiver<()>;
+
 pub enum SftpAsyncMsg {
     DirListed {
         path: String,
         entries: Vec<RemoteDirEntry>,
     },
     UploadStatReady {
+        batch: Preflight,
         remote_dir: String,
         candidates: Vec<TransferCandidate>,
         existing: HashMap<String, ExistingEntry>,
     },
     DownloadWalkReady {
+        batch: Preflight,
         items: Vec<QueueItem>,
         errors: Vec<String>,
     },
+    PreflightError(Preflight, String),
     OpError(String),
     Progress(TransferProgressUpdate),
 }
@@ -128,6 +135,7 @@ pub struct TabSftpState {
     pub show_hidden: bool,
     pub busy: bool,
     pub status_line: String,
+    preflights: tokio::sync::watch::Sender<()>,
     pub queue: SftpTransferQueue,
     pub async_tx: mpsc::UnboundedSender<SftpAsyncMsg>,
     pub async_rx: mpsc::UnboundedReceiver<SftpAsyncMsg>,
@@ -148,10 +156,28 @@ impl TabSftpState {
             show_hidden: false,
             busy: false,
             status_line: "按需连接 SFTP (点击「连SFTP」)".to_string(),
+            preflights: tokio::sync::watch::channel(()).0,
             queue: SftpTransferQueue::new(),
             async_tx: tx,
             async_rx: rx,
         }
+    }
+
+    pub fn preflight(&self) -> Preflight {
+        self.preflights.subscribe()
+    }
+
+    pub fn is_scanning(&self) -> bool {
+        self.preflights.receiver_count() != 0
+    }
+
+    pub fn cancel_transfers(&mut self) {
+        if self.is_scanning() {
+            self.busy = false;
+            self.status_line = "已取消传输扫描".into();
+        }
+        self.preflights = tokio::sync::watch::channel(()).0;
+        self.queue.cancel_all();
     }
 
     /// Retire stale directory responses and isolate old progress events from the next connection.
@@ -256,7 +282,7 @@ impl TerminalPane {
         if let Some(tr) = self.transport.take() {
             tr.close();
         }
-        self.sftp.queue.cancel_all();
+        self.sftp.cancel_transfers();
     }
 }
 
@@ -496,16 +522,33 @@ mod tests {
     fn m12_sftp_interrupt_discards_stale_off_ui_stat_and_walk_messages() {
         let mut sftp = TabSftpState::new();
         let old_tx = sftp.async_tx.clone();
+        let batch = sftp.preflight();
         sftp.local_dir = PathBuf::from("C:\\Downloads");
         // Disconnect/interrupt replaces channel so slow in-flight stat/walk from old link is dropped!
         sftp.interrupt();
         assert_eq!(sftp.local_dir, PathBuf::from("C:\\Downloads"));
         assert!(old_tx
             .send(SftpAsyncMsg::DownloadWalkReady {
+                batch,
                 items: Vec::new(),
                 errors: Vec::new(),
             })
             .is_err());
         assert!(sftp.async_rx.try_recv().is_err());
     }
+}
+
+#[test]
+fn cancel_invalidates_scans_and_already_queued_replies() {
+    let mut sftp = TabSftpState::new();
+    let upload = sftp.preflight();
+    let download = sftp.preflight();
+    assert!(sftp.is_scanning());
+    sftp.cancel_transfers();
+    assert!(!sftp.is_scanning());
+    let next = sftp.preflight();
+    assert!(upload.has_changed().is_err() && download.has_changed().is_err());
+    assert!(next.has_changed().is_ok());
+    sftp.interrupt();
+    assert!(next.has_changed().is_err());
 }

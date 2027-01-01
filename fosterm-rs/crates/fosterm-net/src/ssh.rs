@@ -327,6 +327,50 @@ async fn spawn_local_port_forwards(
     handles
 }
 
+/// Forwarding-only gateways need no interactive shell or PTY. Dropping this
+/// future cancels authentication, the listener and all outstanding streams.
+pub(crate) async fn run_ssh_tunnel(
+    params: SshConnectParams,
+    rule: SshTunnelRule,
+    events: mpsc::Sender<TransportEvent>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    status: Arc<std::sync::Mutex<String>>,
+) -> Result<()> {
+    let (session, _jumps) = connect_ssh_chain(&params, &events, &wake, 0).await?;
+    let session = Arc::new(session);
+    let listener = TcpListener::bind((rule.local_host.as_str(), rule.local_port)).await
+        .context("隧道监听失败")?;
+    if let Ok(mut text) = status.lock() {
+        *text = "运行中".into();
+    }
+    wake();
+    let mut streams = tokio::task::JoinSet::new();
+    let mut check = tokio::time::interval(Duration::from_secs(1));
+    loop {
+        tokio::select! {
+            _ = check.tick() => {
+                if session.is_closed() {
+                    return Err(anyhow!("SSH 连接已关闭"));
+                }
+            }
+            _ = streams.join_next(), if !streams.is_empty() => {}
+            accepted = listener.accept() => {
+                let (mut socket, peer) = accepted?;
+                let ssh = session.clone();
+                let host = rule.remote_host.clone();
+                let port = u32::from(rule.remote_port);
+                streams.spawn(async move {
+                    if let Ok(channel) = ssh.channel_open_direct_tcpip(
+                        host, port, peer.ip().to_string(), u32::from(peer.port()),
+                    ).await {
+                        let _ = tokio::io::copy_bidirectional(&mut socket, &mut channel.into_stream()).await;
+                    }
+                });
+            }
+        }
+    }
+}
+
 async fn run_ssh_session(
     params: SshConnectParams,
     ev_tx: mpsc::Sender<TransportEvent>,

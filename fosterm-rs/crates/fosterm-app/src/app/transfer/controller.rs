@@ -185,7 +185,7 @@ impl MainApp {
             }
             TransferQueueAction::CancelAll => {
                 if let Some(p) = self.pane_by_id_mut(pid) {
-                    p.sftp.queue.cancel_all();
+                    p.sftp.cancel_transfers();
                 }
                 self.toast_msg = "已取消所有待传和进行中的 SFTP 任务".to_string();
             }
@@ -270,11 +270,11 @@ impl MainApp {
         let Some(pid) = self.active_pane_id() else {
             return;
         };
-        let Some((client, remote_dir, tx)) = self.pane_by_id_mut(pid).and_then(|t| {
+        let Some((client, remote_dir, tx, mut batch)) = self.pane_by_id_mut(pid).and_then(|t| {
             let client = t.sftp.client.clone()?;
             t.sftp.busy = true;
             t.sftp.status_line = "正在后台检查远端同名项...".to_string();
-            Some((client, t.sftp.current_path.clone(), t.sftp.async_tx.clone()))
+            Some((client, t.sftp.current_path.clone(), t.sftp.async_tx.clone(), t.sftp.preflight()))
         }) else {
             self.toast_msg = "请先连接 SFTP 后再上传".to_string();
             self.update_status_bar();
@@ -309,17 +309,23 @@ impl MainApp {
         // M12: Move remote conflict stat off the Win32 UI thread so slow links never freeze terminals!
         let wake = self.wake_callback();
         self.refresh_sftp_list_ui();
+        self.relayout();
         self.rt.spawn(async move {
-            match client.stat_existing_in_dir(&remote_dir, &names).await {
+            let result = tokio::select! {
+                _ = batch.changed() => return,
+                result = client.stat_existing_in_dir(&remote_dir, &names) => result,
+            };
+            match result {
                 Ok(existing) => {
                     let _ = tx.send(SftpAsyncMsg::UploadStatReady {
+                        batch,
                         remote_dir,
                         candidates,
                         existing,
                     });
                 }
                 Err(e) => {
-                    let _ = tx.send(SftpAsyncMsg::OpError(format!(
+                    let _ = tx.send(SftpAsyncMsg::PreflightError(batch, format!(
                         "检查远端同名项失败，已中止上传: {e}"
                     )));
                 }
@@ -331,6 +337,7 @@ impl MainApp {
     pub(in crate::app) fn finish_sftp_upload_after_stat(
         &mut self,
         pid: PaneId,
+        token: crate::pane::Preflight,
         remote_dir: String,
         candidates: Vec<TransferCandidate>,
         existing: HashMap<String, ExistingEntry>,
@@ -364,6 +371,8 @@ impl MainApp {
             return;
         }
 
+        if token.has_changed().is_err() { return; }
+        drop(token);
         let enqueued = queue_items.len();
         if let Some(p) = self.pane_by_id_mut(pid) {
             p.sftp.queue.enqueue(queue_items);
@@ -386,7 +395,7 @@ impl MainApp {
         let Some(pid) = self.active_pane_id() else {
             return;
         };
-        let (client, remote_dir, local_dir_init, tx, selected_entries) = {
+        let (client, remote_dir, local_dir_init, tx, selected_entries, mut token) = {
             let Some(tab) = self.pane_by_id(pid) else {
                 return;
             };
@@ -404,6 +413,7 @@ impl MainApp {
                 tab.sftp.local_dir.clone(),
                 tab.sftp.async_tx.clone(),
                 chosen,
+                tab.sftp.preflight(),
             )
         };
         if selected_entries.is_empty() {
@@ -455,6 +465,7 @@ impl MainApp {
         }
 
         let mut queue_items = Vec::new();
+        if token.has_changed().is_err() { return; }
         let mut dir_tasks = Vec::new();
         for task in batch.tasks {
             if !task.is_dir {
@@ -499,7 +510,11 @@ impl MainApp {
                 let mut walked_items = Vec::new();
                 let mut errors = Vec::new();
                 for task in dir_tasks {
-                    match client.walk_remote_dir(&task.remote_path).await {
+                    let result = tokio::select! {
+                        _ = token.changed() => return,
+                        result = client.walk_remote_dir(&task.remote_path) => result,
+                    };
+                    match result {
                         Ok(files) => {
                             let base_local = PathBuf::from(&task.local_path);
                             for (rel_posix, size) in files {
@@ -528,6 +543,7 @@ impl MainApp {
                     }
                 }
                 let _ = tx.send(SftpAsyncMsg::DownloadWalkReady {
+                    batch: token,
                     items: walked_items,
                     errors,
                 });
@@ -539,6 +555,7 @@ impl MainApp {
                 "正在后台扫描远端目录...".to_string()
             };
         } else if immediate_count > 0 {
+            drop(token);
             self.toast_msg = format!("已加入 SFTP 下载队列（共 {immediate_count} 个文件）");
         } else {
             self.toast_msg = "所选远端目录中没有可下载的文件".to_string();

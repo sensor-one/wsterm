@@ -9,7 +9,7 @@ impl MainApp {
             .unwrap_or_default();
 
         for pane in &self.panes {
-            if !visible_ids.contains(&pane.pane_id) {
+            if !visible_ids.contains(&pane.pane_id) && !self.floating.contains_key(&pane.pane_id) {
                 unsafe { ShowWindow(pane.canvas_hwnd, SW_HIDE) };
             }
         }
@@ -19,7 +19,15 @@ impl MainApp {
         };
         let dpi = window_dpi(self.hwnd);
         let gap = scale_px(3, dpi);
-        let rects = ws.compute_layout(self.center_canvas_rc, gap);
+        // Only the render layout excludes floating leaves. The canonical tree keeps
+        // the original split, focus and persistence identity for docking/restart.
+        let mut docked = ws.clone();
+        for id in ws.pane_ids() {
+            if self.floating.contains_key(&id) && !docked.remove_pane(id) {
+                return;
+            }
+        }
+        let rects = docked.compute_layout(self.center_canvas_rc, gap);
         let is_split = ws.is_split();
         for (pid, r) in rects {
             if let Some(pane) = self.pane_by_id(pid) {
@@ -154,7 +162,7 @@ impl MainApp {
             return self.close_tab(idx);
         }
         let pid = ws.focused_pane;
-        if self.pane_by_id(pid).map(|p| p.sftp.queue.has_active_work() || p.sftp.queue.failed_count() > 0).unwrap_or(false) {
+        if self.pane_by_id(pid).map(|p| p.sftp.is_scanning() || p.sftp.queue.has_active_work() || p.sftp.queue.failed_count() > 0).unwrap_or(false) {
             let title = self.pane_by_id(pid).map(|p| p.title.clone()).unwrap_or_default();
             let msg = to_wide(&format!(
                 "分屏窗格「{title}」仍有 SFTP 传输队列未完成，确定中止传输并关闭该窗格吗？"

@@ -131,7 +131,7 @@ impl MainApp {
             if !is_split {
                 EnableMenuItem(pop, IDM_SPLIT_DETACH_PANE as u32, MF_BYCOMMAND | MF_GRAYED);
             }
-            append_menu_item(pop, IDM_TAB_FLOAT, "在独立新窗口打开此会话（浮动）");
+            append_menu_item(pop, IDM_TAB_FLOAT, "浮动当前窗格（关闭浮窗可停靠）");
             AppendMenuW(pop, MF_SEPARATOR, 0, ptr::null());
             append_menu_item(pop, IDM_TAB_RECONNECT, "重新连接当前窗格");
             append_menu_item(pop, IDM_TAB_RECONNECT_ALL, "重新连接全部窗格");
@@ -281,7 +281,7 @@ impl MainApp {
         };
         let pane_ids = ws.pane_ids();
         for &pid in &pane_ids {
-            if self.pane_by_id(pid).map(|p| p.sftp.queue.has_active_work() || p.sftp.queue.failed_count() > 0).unwrap_or(false) {
+            if self.pane_by_id(pid).map(|p| p.sftp.is_scanning() || p.sftp.queue.has_active_work() || p.sftp.queue.failed_count() > 0).unwrap_or(false) {
                 let title = self.pane_by_id(pid).map(|p| p.title.clone()).unwrap_or_default();
                 let msg = to_wide(&format!(
                     "标签「{title}」仍有 SFTP 传输队列未完成，确定中止传输并关闭该标签吗？"
@@ -360,44 +360,6 @@ impl MainApp {
         }
     }
 
-    /// Spawn an independent FOSTerm window targeting the focused pane's session (M13 float parity).
-    pub(in crate::app) fn float_pane_to_new_window(&mut self, pane_id: PaneId) {
-        let Some((sid, cfg)) = self
-            .pane_by_id(pane_id)
-            .map(|p| (p.session_id.clone(), p.launch_config.clone()))
-        else {
-            return;
-        };
-        let Ok(exe) = std::env::current_exe() else {
-            self.toast_msg = "无法定位程序路径，浮动窗口启动失败".to_string();
-            self.update_status_bar();
-            return;
-        };
-        let mut cmd = std::process::Command::new(exe);
-        if let Some(id) = sid {
-            cmd.arg("--open-session").arg(id);
-        } else if cfg.protocol == Protocol::Ssh && !cfg.host.is_empty() {
-            let target = if cfg.username.is_empty() {
-                format!("{}:{}", cfg.host, cfg.port)
-            } else {
-                format!("{}@{}:{}", cfg.username, cfg.host, cfg.port)
-            };
-            cmd.arg("--quick-connect").arg(target);
-        } else {
-            cmd.arg("--open-local");
-        }
-        match cmd.spawn() {
-            Ok(_) => {
-                self.toast_msg = format!("已在独立窗口打开「{}」", cfg.name);
-            }
-            Err(e) => {
-                self.toast_msg = format!("启动独立浮动窗口失败: {e}");
-            }
-        }
-        self.update_status_bar();
-    }
-
-    /// Capture the current tabs, split trees, ratios, and active tab without any secrets or commands.
     pub(in crate::app) fn capture_workspace_snapshot(&self) -> fosterm_core::WorkspaceSnapshot {
         let mut tabs = Vec::with_capacity(self.workspaces.len());
         for ws in &self.workspaces {
@@ -425,6 +387,11 @@ impl MainApp {
                 let p = self.pane_by_id(*pid)?;
                 Some(fosterm_core::RestorableSplitNode::Leaf(
                     fosterm_core::RestorablePane {
+                        serial: (p.protocol == Protocol::Serial).then(|| p.launch_config.serial.clone()),
+                        shell: (p.protocol == Protocol::LocalShell).then(|| shell_kind(&p.launch_config.local_shell)),
+                        working_dir: (p.protocol == Protocol::LocalShell)
+                            .then(|| p.launch_config.local_shell.working_dir.clone()).flatten(),
+                        jump_session_id: p.launch_config.jump_session_id.clone(),
                         session_id: p.session_id.clone(),
                         protocol: p.protocol,
                         title: p.title.clone(),
@@ -467,7 +434,7 @@ impl MainApp {
         let _ = self.storage.save_workspace_snapshot(&snap);
     }
 
-    /// Restore CLI-targeted floated session OR persisted workspace tabs & split layout on startup.
+    /// Restore CLI-targeted session or persisted workspace tabs & split layout on startup.
     /// Never replays commands or sensitive inputs; failed connections stay open for one-click retry.
     pub(in crate::app) fn restore_startup_workspace(&mut self) -> bool {
         let args: Vec<String> = std::env::args().collect();
@@ -574,6 +541,43 @@ impl MainApp {
     }
 }
 
+// Persist a shell selector only. Never serialize or replay arbitrary arguments
+// such as PowerShell -Command, cmd /c, or a command following the WSL distro.
+fn shell_kind(shell: &fosterm_core::LocalShellConfig) -> LocalShellKind {
+    let name = std::path::Path::new(&shell.program).file_stem()
+        .and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
+    match name.as_str() {
+        "cmd" => LocalShellKind::Cmd,
+        "pwsh" => LocalShellKind::Pwsh,
+        "bash" => LocalShellKind::GitBash,
+        "wsl" => {
+            let distro = shell.args.windows(2)
+                .find(|args| matches!(args[0].as_str(), "-d" | "--distribution"))
+                .map(|args| args[1].clone());
+            LocalShellKind::Wsl(distro)
+        }
+        _ => LocalShellKind::PowerShell,
+    }
+}
+
+fn restore_shell(kind: LocalShellKind, working_dir: Option<String>) -> fosterm_core::LocalShellConfig {
+    use fosterm_core::LocalShellConfig;
+    let (program, args) = match kind {
+        LocalShellKind::Wsl(distro) => ("wsl.exe", distro.map(|d| vec!["-d".into(), d]).unwrap_or_default()),
+        LocalShellKind::PowerShell => ("powershell.exe", vec![]),
+        LocalShellKind::Cmd => ("cmd.exe", vec![]),
+        LocalShellKind::Pwsh => ("pwsh.exe", vec![]),
+        LocalShellKind::GitBash => {
+            if let Ok(mut shell) = crate::shells::resolve_local_shell(&kind) {
+                shell.working_dir = working_dir;
+                return shell;
+            }
+            ("bash.exe", vec!["--login".into(), "-i".into()])
+        }
+    };
+    LocalShellConfig { program: program.into(), args, working_dir }
+}
+
 /// Resolve a `RestorablePane` into a clean `SessionConfig` (preferring the live saved session by
 /// stable `session_id`, falling back to sanitized metadata if deleted; never replaying commands).
 pub(crate) fn resolve_restorable_pane_config(
@@ -582,7 +586,11 @@ pub(crate) fn resolve_restorable_pane_config(
 ) -> SessionConfig {
     if let Some(sid) = rp.session_id.as_deref() {
         if let Some(found) = saved_sessions.iter().find(|s| s.id == sid) {
-            return found.clone();
+            let mut cfg = found.clone();
+            if cfg.protocol == Protocol::LocalShell {
+                cfg.local_shell = restore_shell(shell_kind(&cfg.local_shell), cfg.local_shell.working_dir);
+            }
+            return cfg;
         }
     }
     let mut cfg = match rp.protocol {
@@ -596,6 +604,13 @@ pub(crate) fn resolve_restorable_pane_config(
         Protocol::Web => SessionConfig::new_web(&rp.title, &rp.host),
         Protocol::LocalShell => SessionConfig::new_local(&rp.title),
     };
+    if let Some(serial) = &rp.serial {
+        cfg.serial = serial.clone();
+    }
+    if let Some(kind) = &rp.shell {
+        cfg.local_shell = restore_shell(kind.clone(), rp.working_dir.clone());
+    }
+    cfg.jump_session_id = rp.jump_session_id.clone();
     cfg.term_type = rp.term_type.clone();
     cfg.encoding = if rp.encoding.trim().is_empty() {
         "UTF-8".to_string()
@@ -626,6 +641,10 @@ mod tests {
                         vertical: true,
                         ratio: 0.35,
                         first: Box::new(RestorableSplitNode::Leaf(RestorablePane {
+                            serial: None,
+                            shell: None,
+                            working_dir: None,
+                            jump_session_id: None,
                             session_id: Some(s1.id.clone()),
                             protocol: Protocol::Ssh,
                             title: s1.name.clone(),
@@ -638,6 +657,10 @@ mod tests {
                             quick_cmd_group: Some("Prod".to_string()),
                         })),
                         second: Box::new(RestorableSplitNode::Leaf(RestorablePane {
+                            serial: None,
+                            shell: None,
+                            working_dir: None,
+                            jump_session_id: None,
                             session_id: None,
                             protocol: Protocol::LocalShell,
                             title: s2.name.clone(),
@@ -654,6 +677,10 @@ mod tests {
                 },
                 RestorableTab {
                     root: RestorableSplitNode::Leaf(RestorablePane {
+                        serial: None,
+                        shell: None,
+                        working_dir: None,
+                        jump_session_id: None,
                         session_id: Some("deleted-session-id".to_string()),
                         protocol: Protocol::Telnet,
                         title: "Old-Switch".to_string(),
@@ -707,4 +734,31 @@ mod tests {
         }
         let _ = std::fs::remove_file(&tmp_db);
     }
+}
+
+#[test]
+fn temporary_serial_and_wsl_restore_without_command_replay() {
+    let mut rp = fosterm_core::RestorablePane {
+        serial: Some(SessionConfig::new_serial("lab", "COM5", 9600).serial),
+        shell: None, working_dir: None, jump_session_id: None, session_id: None,
+        protocol: Protocol::Serial, title: "lab".into(), host: String::new(),
+        port: 0, username: String::new(), term_type: String::new(), encoding: String::new(),
+        sftp_only_tab: false, quick_cmd_group: None,
+    };
+    let cfg = resolve_restorable_pane_config(&rp, &[]);
+    assert_eq!(cfg.serial.port_name, "COM5");
+    assert_eq!(cfg.serial.baud_rate, 9600);
+    let source = fosterm_core::LocalShellConfig {
+        program: "wsl.exe".into(),
+        args: vec!["-d".into(), "Ubuntu".into(), "--exec".into(), "private".into()],
+        working_dir: Some("C:/work".into()),
+    };
+    rp.protocol = Protocol::LocalShell;
+    rp.serial = None;
+    rp.shell = Some(shell_kind(&source));
+    rp.working_dir = source.working_dir;
+    let shell = resolve_restorable_pane_config(&rp, &[]).local_shell;
+    assert_eq!(shell.program, "wsl.exe");
+    assert_eq!(shell.args, ["-d", "Ubuntu"]);
+    assert_eq!(shell.working_dir.as_deref(), Some("C:/work"));
 }

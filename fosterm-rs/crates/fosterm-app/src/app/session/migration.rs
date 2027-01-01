@@ -35,64 +35,41 @@ pub fn commit_import_preview(
         .map_err(|e| format!("读取现有会话失败: {e}"))?;
     let existing_names: HashSet<String> = existing.iter().map(|s| s.name.clone()).collect();
     let plan = resolve_import_duplicates(&preview.sessions, &existing_names, policy);
-    storage
-        .import_sessions(&plan.to_insert)
-        .map_err(|e| format!("导入失败，已回滚本批会话 ({e})"))?;
-
-    // Idempotently import quick commands from sibling legacy cfg (deduplicating by group+label+command).
-    let mut quick_commands_written = 0usize;
-    if !preview.quick_commands.is_empty() {
-        let existing_qcs = storage.list_quick_commands().unwrap_or_default();
-        let seen: HashSet<(String, String, String)> = existing_qcs
-            .iter()
-            .map(|q| (q.group.clone(), q.label.clone(), q.command.clone()))
-            .collect();
-        let new_qcs: Vec<QuickCommand> = preview
-            .quick_commands
-            .iter()
-            .filter(|q| !seen.contains(&(q.group.clone(), q.label.clone(), q.command.clone())))
-            .cloned()
-            .collect();
-        if !new_qcs.is_empty() {
-            storage
-                .import_quick_commands(&new_qcs)
-                .map_err(|e| format!("导入快捷命令失败，已回滚 ({e})"))?;
-            quick_commands_written = new_qcs.len();
+    let mut seen: HashSet<_> = storage.list_quick_commands()
+        .map_err(|e| format!("读取快捷命令失败: {e}"))?
+        .into_iter().map(|q| (q.group, q.label, q.command)).collect();
+    let new_qcs: Vec<_> = preview.quick_commands.iter()
+        .filter(|q| seen.insert((q.group.clone(), q.label.clone(), q.command.clone())))
+        .cloned().collect();
+    let quick_commands_written = new_qcs.len();
+    let mut migrated = None;
+    if let Some(prefs) = preview.preferences.as_ref().filter(|p| !p.is_empty()) {
+        let mut settings = storage.load_settings().map_err(|e| format!("读取设置失败: {e}"))?;
+        if let Some(w) = prefs.quick_cmd_button_width {
+            settings.quick_cmd_button_width = w;
         }
-    }
-
-    // Apply migrated legacy preferences if detected.
-    if let Some(prefs) = &preview.preferences {
-        if !prefs.is_empty() {
-            let mut settings = storage.load_settings().unwrap_or_default();
-            if let Some(w) = prefs.quick_cmd_button_width {
-                settings.quick_cmd_button_width = w;
-            }
-            if let Some(vis) = prefs.show_quick_cmd_bar {
-                settings.show_quick_cmd_bar = vis;
-            }
-            if let Some(ref term) = prefs.default_term_type {
-                settings.default_term_type = term.clone();
-            }
-            if let Some(ref font) = prefs.font_family {
-                settings.font_family = font.clone();
-            }
-            if let Some(sz) = prefs.font_size {
-                settings.font_size = sz;
-            }
-            if let Some(lines) = prefs.scrollback_lines {
-                settings.scrollback_lines = lines;
-            }
-            if let Some(lang) = prefs.language {
-                settings.language = lang;
-            }
-            let _ = storage.save_settings(&settings);
+        if let Some(vis) = prefs.show_quick_cmd_bar {
+            settings.show_quick_cmd_bar = vis;
         }
+        if let Some(ref term) = prefs.default_term_type {
+            settings.default_term_type = term.clone();
+        }
+        if let Some(ref font) = prefs.font_family {
+            settings.font_family = font.clone();
+        }
+        if let Some(sz) = prefs.font_size {
+            settings.font_size = sz;
+        }
+        if let Some(lines) = prefs.scrollback_lines {
+            settings.scrollback_lines = lines;
+        }
+        if let Some(lang) = prefs.language {
+            settings.language = lang;
+        }
+        migrated = Some(settings);
     }
-
-    let reloaded = storage
-        .list_sessions()
-        .map_err(|e| format!("导入已写入，会话刷新失败 ({e})"))?;
+    let reloaded = storage.import_profile(&plan.to_insert, &new_qcs, migrated.as_ref())
+        .map_err(|e| format!("导入失败，已回滚本批资料 ({e})"))?;
     let blocked_jump_count = plan
         .to_insert
         .iter()

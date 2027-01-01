@@ -54,6 +54,28 @@ impl MainApp {
         }
     }
 
+    pub(in crate::app) fn ssh_connection_plan(
+        &self,
+        session: &SessionConfig,
+        override_password: Option<String>,
+        cols: u16,
+        rows: u16,
+        force_auto_sftp: bool,
+    ) -> Result<SshConnectParams, String> {
+        let route = session.ssh_route(&self.sessions)?;
+        let mut jump_host = None;
+        for gateway in route.into_iter().skip(1).rev() {
+            jump_host = Some(Box::new(self.build_ssh_connect_params(
+                gateway, None, cols, rows, false, jump_host,
+            )));
+        }
+        let auto_sftp = force_auto_sftp || session.protocol == Protocol::Sftp;
+        let params = self.build_ssh_connect_params(
+            session, override_password, cols, rows, auto_sftp, jump_host,
+        );
+        Ok(params)
+    }
+
     pub(in crate::app) fn spawn_transport_for_session(
         &self,
         session: &SessionConfig,
@@ -136,20 +158,12 @@ impl MainApp {
                 )
             }
             Protocol::Ssh | Protocol::Sftp => {
-                let route = match session.ssh_route(&self.sessions) {
-                    Ok(route) => route,
+                let params = match self.ssh_connection_plan(
+                    session, override_password, cols, rows, force_auto_sftp,
+                ) {
+                    Ok(params) => params,
                     Err(e) => return (None, None, TabStatus::Disconnected, e),
                 };
-                let mut jump_host = None;
-                for gateway in route.into_iter().skip(1).rev() {
-                    jump_host = Some(Box::new(self.build_ssh_connect_params(
-                        gateway, None, cols, rows, false, jump_host,
-                    )));
-                }
-                let auto_sftp = force_auto_sftp || session.protocol == Protocol::Sftp;
-                let params = self.build_ssh_connect_params(
-                    session, override_password, cols, rows, auto_sftp, jump_host,
-                );
                 let via = if params.jump_host.is_some() { " (经跳板机)" } else { "" };
                 let proto_tag = if session.protocol == Protocol::Sftp { "SFTP " } else { "" };
                 let status_line = format!(

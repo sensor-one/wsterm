@@ -627,6 +627,14 @@ impl Default for AppSettings {
 /// Never stores plaintext passwords, passphrases, command history, or replayable commands.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RestorablePane {
+    #[serde(default)]
+    pub serial: Option<SerialConfig>,
+    #[serde(default)]
+    pub shell: Option<LocalShellKind>,
+    #[serde(default)]
+    pub working_dir: Option<String>,
+    #[serde(default)]
+    pub jump_session_id: Option<String>,
     pub session_id: Option<String>,
     pub protocol: Protocol,
     pub title: String,
@@ -664,7 +672,7 @@ pub struct WorkspaceSnapshot {
 }
 
 /// Recognized local shell variant parsed from quick-connect input.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LocalShellKind {
     PowerShell,
     Pwsh,

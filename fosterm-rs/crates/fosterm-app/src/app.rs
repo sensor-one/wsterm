@@ -116,6 +116,7 @@ pub const MAIN_CLASS: &str = "FOSTermMainWnd";
 const PANEL_HOST_CLASS: &str = "FOSTermPanelHost";
 
 /// Coalesced wake message posted from background Tokio / PTY threads.
+const WM_DOCK_CANVAS: u32 = WM_APP + 35;
 const WM_APP_NET_WAKE: u32 = WM_APP + 10;
 /// Global tab shortcut message posted from `main.rs` message loop.
 pub const WM_APP_INPUT_FAILED: u32 = WM_APP + 12;
@@ -289,7 +290,7 @@ enum DragMode {
 }
 
 mod commands {
-    mod automation;
+    pub(super) mod automation;
     mod broadcast;
     mod quick_command;
     mod dispatch;
@@ -311,6 +312,7 @@ pub(crate) mod transfer {
     pub(crate) mod queue;
 }
 mod workspace {
+    mod floating;
     mod lifecycle;
     mod split;
     mod tabs;
@@ -333,6 +335,7 @@ struct MainApp {
     settings: AppSettings,
     sessions: Vec<SessionConfig>,
     quick_commands: Vec<QuickCommand>,
+    update_check: Option<commands::automation::UpdateCheck>,
     tunnel_runtime: fosterm_net::tunnel::StandaloneTunnelRuntime,
     playbook_cancel: Option<Arc<AtomicBool>>,
 
@@ -417,6 +420,7 @@ struct MainApp {
     fullscreen: bool,
     saved_window_rect: RECT,
     workspaces: Vec<TabWorkspace>,
+    floating: HashMap<PaneId, HWND>,
     panes: Vec<TerminalPane>,
     active_tab: usize,
 
@@ -540,6 +544,7 @@ impl MainApp {
             settings,
             sessions,
             quick_commands,
+            update_check: None,
             tunnel_runtime: fosterm_net::tunnel::StandaloneTunnelRuntime::new(),
             playbook_cancel: None,
             wake_pending: Arc::new(AtomicBool::new(false)),
@@ -609,6 +614,7 @@ impl MainApp {
             fullscreen: false,
             saved_window_rect: zero_rect(),
             workspaces: Vec::new(),
+            floating: HashMap::new(),
             panes: Vec::new(),
             active_tab: 0,
             show_broadcast_bar: false,
@@ -634,6 +640,18 @@ impl MainApp {
             status_bar: ptr::null_mut(),
             toast_msg: init_toast,
         })
+    }
+
+    pub(in crate::app) fn apply_theme(&mut self) {
+        self.dark_mode = !matches!(self.settings.theme, AppTheme::Light);
+        apply_dark_titlebar(self.hwnd, self.dark_mode);
+        let (bg_col, panel_col) = Self::palette_colors(self.dark_mode);
+        unsafe {
+            DeleteObject(self.bg_brush);
+            DeleteObject(self.panel_brush);
+            self.bg_brush = CreateSolidBrush(bg_col);
+            self.panel_brush = CreateSolidBrush(panel_col);
+        }
     }
 
     fn palette_colors(dark: bool) -> (u32, u32) {
@@ -1114,6 +1132,9 @@ impl MainApp {
         self.refresh_session_tree();
         self.refresh_quick_cmd_groups();
 
+        if self.settings.auto_check_updates {
+            self.start_update_check(false);
+        }
         if !self.restore_startup_workspace() {
             let welcome = SessionConfig::new_local("Local PowerShell");
             self.open_session(&welcome, None);
@@ -1655,6 +1676,10 @@ unsafe extern "system" fn main_wnd_proc(
             }
             0
         }
+        WM_DOCK_CANVAS => {
+            app.dock_canvas(wparam as HWND);
+            0
+        }
         WM_APP_NET_WAKE => {
             app.poll_all_events();
             0
@@ -1732,7 +1757,7 @@ unsafe extern "system" fn main_wnd_proc(
             0
         }
         WM_CLOSE => {
-            if app.panes.iter().any(|p| p.sftp.queue.has_active_work() || p.sftp.queue.failed_count() > 0) {
+            if app.panes.iter().any(|p| p.sftp.is_scanning() || p.sftp.queue.has_active_work() || p.sftp.queue.failed_count() > 0) {
                 let msg = to_wide("仍有未完成的文件传输。退出将放弃本次续传记录，确定退出吗？");
                 let title = to_wide("确认退出");
                 if MessageBoxW(hwnd, msg.as_ptr(), title.as_ptr(), MB_YESNO | MB_ICONWARNING) != IDYES {

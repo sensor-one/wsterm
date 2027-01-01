@@ -374,6 +374,28 @@ impl Storage {
         Ok(())
     }
 
+    /// All data accepted in a single import preview commits together.
+    pub fn import_profile(
+        &self,
+        sessions: &[SessionConfig],
+        commands: &[QuickCommand],
+        settings: Option<&AppSettings>,
+    ) -> Result<Vec<SessionConfig>, StorageError> {
+        let tx = self.conn.unchecked_transaction()?;
+        for session in sessions {
+            self.upsert_session(session)?;
+        }
+        for command in commands {
+            self.upsert_quick_command(command)?;
+        }
+        if let Some(settings) = settings {
+            self.save_settings(settings)?;
+        }
+        let reloaded = self.list_sessions()?;
+        tx.commit()?;
+        Ok(reloaded)
+    }
+
     pub fn import_sessions(&self, batch: &[SessionConfig]) -> Result<(), StorageError> {
         let tx = self.conn.unchecked_transaction()?;
         for session in batch {
@@ -713,7 +735,7 @@ impl Storage {
             )
             .optional()?;
         match raw {
-            Some(json) => Ok(serde_json::from_str(&json).unwrap_or_default()),
+            Some(json) => Ok(serde_json::from_str(&json)?),
             None => Ok(AppSettings::default()),
         }
     }
@@ -740,7 +762,7 @@ impl Storage {
             )
             .optional()?;
         match raw {
-            Some(json) => Ok(serde_json::from_str(&json).unwrap_or_default()),
+            Some(json) => Ok(serde_json::from_str(&json)?),
             None => Ok(WorkspaceSnapshot::default()),
         }
     }
@@ -765,7 +787,7 @@ impl Storage {
             )
             .optional()?;
         match raw {
-            Some(json) => Ok(serde_json::from_str(&json).unwrap_or_default()),
+            Some(json) => Ok(serde_json::from_str(&json)?),
             None => Ok(Vec::new()),
         }
     }
@@ -790,7 +812,7 @@ impl Storage {
             )
             .optional()?;
         match raw {
-            Some(json) => Ok(serde_json::from_str(&json).unwrap_or_default()),
+            Some(json) => Ok(serde_json::from_str(&json)?),
             None => Ok(Vec::new()),
         }
     }
@@ -809,7 +831,7 @@ impl Storage {
     pub fn backup_to_file(&self, dest: impl AsRef<Path>) -> Result<(), StorageError> {
         let dest = dest.as_ref();
         if let Some(active) = self.db_path.as_deref() {
-            if active == dest {
+            if active == dest || (dest.exists() && active.canonicalize()? == dest.canonicalize()?) {
                 return Err(StorageError::InvalidBackup(
                     "备份目标路径不能与当前活动数据库相同".into(),
                 ));
@@ -820,145 +842,92 @@ impl Storage {
                 std::fs::create_dir_all(parent)?;
             }
         }
-        let tmp = dest.with_extension(format!(
-            "bak.tmp.{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_file(&tmp);
-        let tmp_str = tmp.to_string_lossy().to_string();
-        if let Err(e) = self.conn.execute("VACUUM INTO ?1", params![tmp_str]) {
+        let tmp = dest.with_extension(format!("bak.tmp.{}", uuid::Uuid::new_v4()));
+        let result = (|| {
+            self.conn.execute("VACUUM INTO ?1", params![tmp.to_string_lossy()])?;
+            Self::validate_backup_file(&tmp)?;
+            // Replace without first deleting the previous snapshot.
+            std::fs::rename(&tmp, dest)?;
+            Ok(())
+        })();
+        if result.is_err() {
             let _ = std::fs::remove_file(&tmp);
-            return Err(StorageError::Sql(e));
         }
-        // Validate the snapshot before replacing destination
-        if let Err(e) = Self::validate_backup_file(&tmp) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e);
-        }
-        if dest.exists() {
-            let _ = std::fs::remove_file(dest);
-        }
-        std::fs::rename(&tmp, dest)?;
-        Ok(())
+        result
     }
 
-    /// M14: Validate a backup SQLite database in complete isolation without touching the active DB.
-    /// Returns the verified session count on success.
-    pub fn validate_backup_file(backup_path: impl AsRef<Path>) -> Result<usize, StorageError> {
-        let path = backup_path.as_ref();
-        if !path.is_file() {
-            return Err(StorageError::InvalidBackup("备份文件不存在".into()));
+    /// One SQLite backup step copies a consistent snapshot, including committed WAL pages.
+    /// Dropping an unfinished backup rolls back the destination transaction (also on BUSY).
+    fn copy_database(source: &Connection, dest: &mut Connection) -> Result<(), StorageError> {
+        use rusqlite::backup::{Backup, StepResult};
+        let backup = Backup::new(source, dest)?;
+        match backup.step(-1)? {
+            StepResult::Done => Ok(()),
+            state => Err(StorageError::InvalidBackup(format!("无法完成数据库快照: {state:?}"))),
         }
-        let meta = std::fs::metadata(path)?;
-        if meta.len() < 100 {
-            return Err(StorageError::InvalidBackup("备份文件为空或长度异常".into()));
+    }
+
+    fn stage_backup(path: &Path) -> Result<Self, StorageError> {
+        if !path.is_file() || path.metadata()?.len() < 100 {
+            return Err(StorageError::InvalidBackup("备份文件不存在或长度异常".into()));
         }
-        let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
-            | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        let conn = Connection::open_with_flags(path, flags)
-            .map_err(|e| StorageError::InvalidBackup(format!("无法打开 SQLite 文件: {e}")))?;
-        let check: String = conn
-            .query_row("PRAGMA quick_check(1)", [], |r| r.get(0))
-            .map_err(|e| StorageError::InvalidBackup(format!("数据库完整性校验失败: {e}")))?;
+        let source = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let mut staged = Self {
+            conn: Connection::open_in_memory()?,
+            temporary: true,
+            db_path: None,
+        };
+        Self::copy_database(&source, &mut staged.conn)?;
+        let check: String = staged.conn.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
         if !check.eq_ignore_ascii_case("ok") {
-            return Err(StorageError::InvalidBackup(format!(
-                "数据库损坏: {check}"
-            )));
+            return Err(StorageError::InvalidBackup(format!("数据库损坏: {check}")));
         }
-        let has_sessions: bool = conn
-            .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='sessions'",
-                [],
-                |r| r.get::<_, i64>(0),
-            )
-            .map(|c| c > 0)
-            .unwrap_or(false);
-        if !has_sessions {
-            return Err(StorageError::InvalidBackup(
-                "备份文件缺少 FOSTerm 所需的 sessions 表".into(),
-            ));
+        // Verify identity before init_schema can create missing tables. Migrate only the copy.
+        let sessions: bool = staged.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions')",
+            [], |r| r.get(0),
+        )?;
+        if !sessions {
+            return Err(StorageError::InvalidBackup("备份文件缺少 sessions 表".into()));
         }
-        let count: i64 = conn
-            .query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0))
-            .map_err(|e| StorageError::InvalidBackup(format!("无法读取 sessions 表: {e}")))?;
-        Ok(count.max(0) as usize)
+        staged.init_schema()?;
+        staged.list_sessions()?;
+        staged.list_quick_commands()?;
+        staged.list_known_hosts()?;
+        staged.list_recent_session_ids(1)?;
+        staged.conn.prepare("SELECT command, use_count, last_used_at FROM command_history")?;
+        staged.load_settings()?;
+        staged.load_tunnels()?;
+        staged.load_playbooks()?;
+        staged.load_workspace_snapshot()?;
+        Ok(staged)
     }
 
-    /// M14: Isolated profile restore.
-    /// Validates candidate BEFORE touching the active DB; saves a `.pre-restore.bak` safety snapshot
-    /// and rolls back automatically if reopening fails. Corrupt or invalid files NEVER modify active DB.
-    pub fn restore_from_file(&mut self, backup_path: impl AsRef<Path>) -> Result<usize, StorageError> {
-        let backup_path = backup_path.as_ref();
-        let active_path = self.db_path.clone().ok_or_else(|| {
+    pub fn validate_backup_file(path: impl AsRef<Path>) -> Result<usize, StorageError> {
+        Ok(Self::stage_backup(path.as_ref())?.list_sessions()?.len())
+    }
+
+    pub fn restore_from_file(&mut self, path: impl AsRef<Path>) -> Result<usize, StorageError> {
+        Ok(self.restore_profile(path)?.0.len())
+    }
+
+    /// Prepare the UI data before publishing. No fallible operations after the SQLite commit.
+    pub fn restore_profile(
+        &mut self,
+        path: impl AsRef<Path>,
+    ) -> Result<(Vec<SessionConfig>, Vec<QuickCommand>, AppSettings), StorageError> {
+        let path = path.as_ref();
+        let active = self.db_path.as_deref().ok_or_else(|| {
             StorageError::InvalidBackup("当前处于临时内存模式，无法执行数据库恢复".into())
         })?;
-        if active_path == backup_path {
-            return Err(StorageError::InvalidBackup(
-                "恢复来源不能是当前活动数据库本身".into(),
-            ));
+        if active.canonicalize()? == path.canonicalize()? {
+            return Err(StorageError::InvalidBackup("恢复来源不能是当前活动数据库".into()));
         }
-
-        // Step 1: Validate candidate strictly in isolation before touching active DB!
-        let verified_sessions = Self::validate_backup_file(backup_path)?;
-
-        // Step 2: Stage candidate to a sibling temp copy & re-verify
-        let staged = active_path.with_extension(format!("restore.tmp.{}", std::process::id()));
-        let _ = std::fs::remove_file(&staged);
-        std::fs::copy(backup_path, &staged)?;
-        if let Err(e) = Self::validate_backup_file(&staged) {
-            let _ = std::fs::remove_file(&staged);
-            return Err(e);
-        }
-
-        // Step 3: Save a safety pre-restore backup of current active DB
-        let safety_bak = active_path.with_extension("pre-restore.bak");
-        let _ = self.backup_to_file(&safety_bak);
-
-        // Step 4: Flush WAL & close current connection by swapping in an in-memory sentinel
-        let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
-        let sentinel = Connection::open_in_memory()?;
-        let old_conn = std::mem::replace(&mut self.conn, sentinel);
-        drop(old_conn);
-
-        // Remove WAL/SHM sidecars for clean swap
-        let wal_path = PathBuf::from(format!("{}-wal", active_path.display()));
-        let shm_path = PathBuf::from(format!("{}-shm", active_path.display()));
-        let _ = std::fs::remove_file(&wal_path);
-        let _ = std::fs::remove_file(&shm_path);
-
-        // Step 5: Replace active DB and reopen, rolling back from safety_bak on any failure
-        let replace_res = (|| -> Result<Connection, StorageError> {
-            if active_path.exists() {
-                std::fs::remove_file(&active_path)?;
-            }
-            std::fs::rename(&staged, &active_path)?;
-            let new_conn = Connection::open(&active_path)?;
-            let chk: String = new_conn.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
-            if !chk.eq_ignore_ascii_case("ok") {
-                return Err(StorageError::InvalidBackup(format!(
-                    "恢复后完整性复检失败: {chk}"
-                )));
-            }
-            Ok(new_conn)
-        })();
-
-        match replace_res {
-            Ok(new_conn) => {
-                self.conn = new_conn;
-                self.init_schema()?;
-                Ok(verified_sessions)
-            }
-            Err(err) => {
-                let _ = std::fs::remove_file(&staged);
-                if safety_bak.is_file() {
-                    let _ = std::fs::copy(&safety_bak, &active_path);
-                }
-                if let Ok(recovered) = Connection::open(&active_path) {
-                    self.conn = recovered;
-                }
-                Err(err)
-            }
-        }
+        let staged = Self::stage_backup(path)?;
+        let data = (staged.list_sessions()?, staged.list_quick_commands()?, staged.load_settings()?);
+        self.backup_to_file(active.with_extension("pre-restore.bak"))?;
+        Self::copy_database(&staged.conn, &mut self.conn)?;
+        Ok(data)
     }
 }
 
@@ -986,6 +955,23 @@ pub fn is_sensitive_command(cmd: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn import_profile_rolls_back_on_command_or_settings_failure() {
+        for table in ["quick_commands", "kv_settings"] {
+            let db = Storage::open_in_memory().unwrap();
+            db.conn.execute_batch(&format!(
+                "CREATE TRIGGER fail BEFORE INSERT ON {table} BEGIN SELECT RAISE(ABORT,'failure'); END;"
+            )).unwrap();
+            assert!(db.import_profile(
+                &[SessionConfig::new_ssh("test", "server", 22, "me")],
+                &[QuickCommand::new("group", "label", "cmd")],
+                Some(&AppSettings::default()),
+            ).is_err());
+            assert!(db.list_sessions().unwrap().is_empty());
+            assert!(db.list_quick_commands().unwrap().is_empty());
+        }
+    }
 
     #[test]
     fn batch_rollback_and_jump_references() {
@@ -1100,6 +1086,14 @@ mod tests {
         assert!(st.restore_from_file(&empty_schema_db).is_err());
         assert_eq!(st.list_sessions().unwrap().len(), 2);
 
+        assert!(st.backup_to_file(&active_db).is_err());
+        assert!(st.restore_from_file(&active_db).is_err());
+        Connection::open(&empty_schema_db).unwrap().execute_batch(
+            "CREATE TABLE sessions(id TEXT); INSERT INTO sessions VALUES ('wrong');"
+        ).unwrap();
+        assert!(st.restore_from_file(&empty_schema_db).is_err());
+        assert_eq!(st.list_sessions().unwrap().len(), 2);
+
         // 4. Mutate active DB, then restore from valid backup -> restores exact prior state!
         let s3 = SessionConfig::new_ssh("Temp-Extra", "10.0.0.9", 22, "root");
         st.upsert_session(&s3).unwrap();
@@ -1107,8 +1101,27 @@ mod tests {
         assert_eq!(st.list_sessions().unwrap().len(), 2);
         assert!(st.list_sessions().unwrap().iter().any(|s| s.name == "Temp-Extra"));
 
+        let safety = active_db.with_extension("pre-restore.bak");
+        std::fs::create_dir(&safety).unwrap();
+        assert!(st.restore_from_file(&backup_db).is_err());
+        assert!(st.list_sessions().unwrap().iter().any(|s| s.name == "Temp-Extra"));
+        std::fs::remove_dir(&safety).unwrap();
+
+        // A concurrent writer prevents publication. The existing handle and file stay usable.
+        let blocker = Connection::open(&active_db).unwrap();
+        blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
+        st.conn.busy_timeout(std::time::Duration::from_millis(50)).unwrap();
+        assert!(st.restore_from_file(&backup_db).is_err());
+        blocker.execute_batch("ROLLBACK").unwrap();
+        drop(blocker);
+        assert!(st.list_sessions().unwrap().iter().any(|s| s.name == "Temp-Extra"));
+        assert!(Storage::open(&active_db).unwrap().list_sessions().unwrap()
+            .iter().any(|s| s.name == "Temp-Extra"));
+
         let restored_count = st.restore_from_file(&backup_db).unwrap();
         assert_eq!(restored_count, 2);
+        assert!(Storage::open(&safety).unwrap().list_sessions().unwrap()
+            .iter().any(|s| s.name == "Temp-Extra"));
         let after = st.list_sessions().unwrap();
         assert_eq!(after.len(), 2);
         assert!(after.iter().any(|s| s.name == "Prod-Core"));

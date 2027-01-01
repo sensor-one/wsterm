@@ -38,14 +38,62 @@ impl MainApp {
         }
     }
 
+    fn answer_ssh_challenge(&self, event: TransportEvent) {
+        match event {
+            TransportEvent::HostKeyVerify(ch) => {
+                let decision = show_host_key_dialog(
+                    self.hinst,
+                    self.hwnd,
+                    &ch.host,
+                    ch.port,
+                    &ch.key_type,
+                    &ch.fingerprint,
+                    ch.previous_fingerprint.as_deref(),
+                );
+                if decision == HostKeyDecision::TrustAndSave && !self.storage.is_temporary() {
+                    let _ = self.storage.upsert_known_host(
+                        &ch.host,
+                        ch.port,
+                        &ch.key_type,
+                        &ch.fingerprint,
+                        &ch.public_key_openssh,
+                    );
+                }
+                let _ = ch.respond.send(decision);
+            }
+            TransportEvent::AuthPrompt(ch) => {
+                let answers = show_auth_prompt_dialog(
+                    self.hinst,
+                    self.hwnd,
+                    &ch.title,
+                    &ch.instruction,
+                    &ch.questions,
+                );
+                let _ = ch.respond.send(answers);
+            }
+            _ => {}
+        }
+    }
+
     pub(in crate::app) fn poll_all_events(&mut self) {
         // Clear coalescing flag BEFORE draining so concurrent producer wakeups are never missed!
         self.wake_pending.store(false, Ordering::Release);
+        self.poll_update_check();
+        for event in self.tunnel_runtime.poll_events() {
+            match event {
+                TransportEvent::Disconnected(reason) | TransportEvent::Status(reason) => {
+                    self.toast_msg = reason;
+                    self.update_status_bar();
+                }
+                other => self.answer_ssh_challenge(other),
+            }
+        }
 
         let mut dirty_visible_panes: Vec<PaneId> = Vec::new();
         let mut panes_to_kick_queue: Vec<PaneId> = Vec::new();
         let mut deferred_upload_stats: Vec<(
             PaneId,
+            crate::pane::Preflight,
             String,
             Vec<TransferCandidate>,
             HashMap<String, ExistingEntry>,
@@ -158,36 +206,8 @@ impl MainApp {
                             sftp_changed = true;
                         }
                     }
-                    TransportEvent::HostKeyVerify(ch) => {
-                        let decision = show_host_key_dialog(
-                            self.hinst,
-                            self.hwnd,
-                            &ch.host,
-                            ch.port,
-                            &ch.key_type,
-                            &ch.fingerprint,
-                            ch.previous_fingerprint.as_deref(),
-                        );
-                        if decision == HostKeyDecision::TrustAndSave && !self.storage.is_temporary() {
-                            let _ = self.storage.upsert_known_host(
-                                &ch.host,
-                                ch.port,
-                                &ch.key_type,
-                                &ch.fingerprint,
-                                &ch.public_key_openssh,
-                            );
-                        }
-                        let _ = ch.respond.send(decision);
-                    }
-                    TransportEvent::AuthPrompt(ch) => {
-                        let answers = show_auth_prompt_dialog(
-                            self.hinst,
-                            self.hwnd,
-                            &ch.title,
-                            &ch.instruction,
-                            &ch.questions,
-                        );
-                        let _ = ch.respond.send(answers);
+                    event @ (TransportEvent::HostKeyVerify(_) | TransportEvent::AuthPrompt(_)) => {
+                        self.answer_ssh_challenge(event);
                     }
                 }
             }
@@ -210,14 +230,24 @@ impl MainApp {
                             sftp_changed = true;
                         }
                     }
+                    SftpAsyncMsg::PreflightError(batch, error) => {
+                        if batch.has_changed().is_err() { continue; }
+                        self.panes[idx].sftp.busy = false;
+                        self.panes[idx].sftp.status_line = error.clone();
+                        self.toast_msg = error;
+                        active_status_dirty |= is_focused;
+                        sftp_changed |= is_focused;
+                    }
                     SftpAsyncMsg::UploadStatReady {
+                        batch,
                         remote_dir,
                         candidates,
                         existing,
                     } => {
-                        deferred_upload_stats.push((pid, remote_dir, candidates, existing));
+                        deferred_upload_stats.push((pid, batch, remote_dir, candidates, existing));
                     }
-                    SftpAsyncMsg::DownloadWalkReady { items, errors } => {
+                    SftpAsyncMsg::DownloadWalkReady { batch, items, errors } => {
+                        if batch.has_changed().is_err() { continue; }
                         self.panes[idx].sftp.busy = false;
                         if !errors.is_empty() {
                             self.toast_msg = errors.join("; ");
@@ -228,7 +258,9 @@ impl MainApp {
                             if !panes_to_kick_queue.contains(&pid) {
                                 panes_to_kick_queue.push(pid);
                             }
-                            self.toast_msg = format!("远端目录扫描完成，已加入 {n} 个下载文件");
+                            if errors.is_empty() {
+                                self.toast_msg = format!("远端目录扫描完成，已加入 {n} 个下载文件");
+                            }
                         } else if errors.is_empty() {
                             self.toast_msg = "所选远端目录为空，无文件需要下载".to_string();
                         }
@@ -279,8 +311,9 @@ impl MainApp {
             }
         }
 
-        for (pid, remote_dir, candidates, existing) in deferred_upload_stats {
-            self.finish_sftp_upload_after_stat(pid, remote_dir, candidates, existing);
+        for (pid, batch, remote_dir, candidates, existing) in deferred_upload_stats {
+            if batch.has_changed().is_err() { continue; }
+            self.finish_sftp_upload_after_stat(pid, batch, remote_dir, candidates, existing);
         }
 
         for pid in panes_to_kick_queue {

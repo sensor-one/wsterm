@@ -7,16 +7,28 @@ use crate::dialogs::{
 };
 use fosterm_core::update_policy::{
     evaluate_update, parse_manifest_json, read_feed_url_from_config_file, resolve_manifest_url,
-    UpdateCheckDecision, DEFAULT_INTRANET_FEED_URL,
+    UpdateCheckDecision, UpdateManifest, DEFAULT_INTRANET_FEED_URL,
 };
 use fosterm_core::{
     parse_quick_command_steps, EscapeMode, PlaybookProfile, QuickCommandStep, StandaloneTunnel,
 };
-use fosterm_net::ssh::SshConnectParams;
 use fosterm_storage::Storage;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+
+pub(in crate::app) struct UpdateCheck {
+    interactive: bool,
+    result: std::sync::mpsc::Receiver<(String, Result<UpdateManifest, String>)>,
+}
+
+fn check_manifest(feed: &str) -> Result<UpdateManifest, String> {
+    let url = resolve_manifest_url(feed).ok_or_else(|| format!("无效的更新源 URL: {feed}"))?;
+    let bytes = fetch_intranet_manifest_bytes(&url)
+        .map_err(|e| format!("无法连接内网更新源 {url}: {e}"))?;
+    parse_manifest_json(&bytes, &url, env!("CARGO_PKG_VERSION"))
+        .map_err(|e| format!("更新清单解析失败: {e}"))
+}
 
 impl MainApp {
     /// Open the M14 Standalone SSH Tunnel Manager dialog and execute the chosen action.
@@ -92,37 +104,12 @@ impl MainApp {
             self.toast_msg = "隧道绑定的 SSH 会话不存在，请重新选择 SSH 网关会话".to_string();
             return;
         };
-        let password = sess
-            .encrypted_password
-            .as_deref()
-            .and_then(|e| unprotect_secret(e).ok());
-        let passphrase = sess
-            .encrypted_passphrase
-            .as_deref()
-            .and_then(|e| unprotect_secret(e).ok());
-        let known_fp = self
-            .storage
-            .get_known_host(&sess.host, sess.port)
-            .ok()
-            .flatten()
-            .map(|r| r.fingerprint);
-
-        let params = SshConnectParams {
-            host: sess.host.clone(),
-            port: sess.port,
-            username: sess.username.clone(),
-            auth_method: sess.auth_method,
-            password,
-            private_key_path: sess.private_key_path.clone(),
-            passphrase,
-            term_type: sess.effective_term_type(&self.settings.default_term_type),
-            cols: 80,
-            rows: 24,
-            keepalive_secs: 20,
-            expected_host_fingerprint: known_fp,
-            auto_open_sftp: false,
-            jump_host: None,
-            local_forwards: vec![tun.to_rule()],
+        let params = match self.ssh_connection_plan(&sess, None, 80, 24, false) {
+            Ok(params) => params,
+            Err(e) => {
+                self.toast_msg = format!("隧道连接路径无效: {e}");
+                return;
+            }
         };
         let wake = self.wake_callback();
         match self
@@ -131,7 +118,7 @@ impl MainApp {
         {
             Ok(()) => {
                 self.toast_msg = format!(
-                    "已启动隧道「{}」({}:{} -> {}:{})",
+                    "正在连接隧道「{}」({}:{} -> {}:{})",
                     tun.name, tun.local_host, tun.local_port, tun.remote_host, tun.remote_port
                 );
             }
@@ -301,11 +288,13 @@ impl MainApp {
             return;
         }
 
-        match self.storage.restore_from_file(&src) {
-            Ok(restored) => {
-                self.sessions = self.storage.list_sessions().unwrap_or_default();
-                self.quick_commands = self.storage.list_quick_commands().unwrap_or_default();
-                self.settings = self.storage.load_settings().unwrap_or_default();
+        match self.storage.restore_profile(&src) {
+            Ok((sessions, commands, settings)) => {
+                let restored = sessions.len();
+                self.update_check = None;
+                self.sessions = sessions;
+                self.quick_commands = commands;
+                self.settings = settings;
                 self.refresh_session_tree();
                 self.refresh_quick_cmd_groups();
                 self.refresh_recent_menu();
@@ -325,54 +314,72 @@ impl MainApp {
         self.update_status_bar();
     }
 
-    /// M16: Check intranet update manifest (`latest.json`), respecting skip-version & remind-later policy.
-    pub(in crate::app) fn check_for_updates_interactive(&mut self) {
-        let current_ver = env!("CARGO_PKG_VERSION");
-        let app_dir = std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    pub(in crate::app) fn start_update_check(&mut self, interactive: bool) {
+        if interactive {
+            self.toast_msg = "正在后台检查更新…".into();
+            self.update_status_bar();
+        }
+        if let Some(check) = &mut self.update_check {
+            check.interactive |= interactive;
+            return;
+        }
+        let feed = self.settings.update_feed_url.trim().to_string();
+        let (tx, result) = std::sync::mpsc::channel();
+        let wake = self.wake_callback();
+        let worker = std::thread::Builder::new().name("update-check".into()).spawn(move || {
+            let feed = if feed.is_empty() {
+                std::env::current_exe().ok()
+                    .and_then(|exe| exe.parent().and_then(read_feed_url_from_config_file))
+                    .unwrap_or_else(|| DEFAULT_INTRANET_FEED_URL.to_string())
+            } else {
+                feed
+            };
+            let response = check_manifest(&feed);
+            if tx.send((feed, response)).is_ok() {
+                wake();
+            }
+        });
+        match worker {
+            Ok(_) => self.update_check = Some(UpdateCheck { interactive, result }),
+            Err(e) if interactive => {
+                self.toast_msg = format!("无法启动更新检查: {e}");
+                self.update_status_bar();
+            }
+            Err(_) => {}
+        }
+    }
 
-        let feed_url = if !self.settings.update_feed_url.trim().is_empty() {
-            self.settings.update_feed_url.trim().to_string()
-        } else if let Some(cfg_url) = app_dir
-            .as_deref()
-            .and_then(read_feed_url_from_config_file)
-        {
-            cfg_url
-        } else {
-            DEFAULT_INTRANET_FEED_URL.to_string()
+    pub(in crate::app) fn poll_update_check(&mut self) {
+        let Some(check) = &self.update_check else { return };
+        let interactive = check.interactive;
+        let (feed_url, result) = match check.result.try_recv() {
+            Ok(result) => result,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(_) => {
+                self.update_check = None;
+                return;
+            }
         };
-
-        let mut manifest_opt = None;
-        let status_text = match resolve_manifest_url(&feed_url) {
-            None => format!("无效的更新源 URL（仅允许 HTTP/HTTPS）: {feed_url}"),
-            Some(manifest_url) => match fetch_intranet_manifest_bytes(&manifest_url) {
-                Err(e) => format!(
-                    "无法连接内网更新源 {manifest_url}：\n{e}\n\n提示：离线升级请直接运行脚本 scripts/apply-update.ps1 并核验 SHA-256。"
-                ),
-                Ok(bytes) => match parse_manifest_json(&bytes, &manifest_url, current_ver) {
-                    Err(e) => format!("更新清单解析失败 ({manifest_url})：{e}"),
-                    Ok(m) => match evaluate_update(
-                        current_ver,
-                        &self.settings.skipped_update_version,
-                        m,
-                    ) {
-                        UpdateCheckDecision::UpToDate => {
-                            format!("当前已是最新版本 v{current_ver}。")
-                        }
-                        UpdateCheckDecision::SkippedVersion(sm) => {
-                            let ver = sm.version.clone();
-                            manifest_opt = Some(sm);
-                            format!("发现版本 v{ver}（此前已标记跳过）。")
-                        }
-                        UpdateCheckDecision::UpdateAvailable(avail) => {
-                            let ver = avail.version.clone();
-                            manifest_opt = Some(avail);
-                            format!("发现新版本 v{ver}！")
-                        }
-                    },
-                },
-            },
+        self.update_check = None;
+        let current_ver = env!("CARGO_PKG_VERSION");
+        let decision = result.map(|m| evaluate_update(
+            current_ver, &self.settings.skipped_update_version, m,
+        ));
+        // Never steal focus from a terminal or TUI during a startup check.
+        if !interactive {
+            if let Ok(UpdateCheckDecision::UpdateAvailable(m)) = decision {
+                self.toast_msg = format!("发现新版本 v{}，可在帮助菜单查看更新", m.version);
+                self.update_status_bar();
+            }
+            return;
+        }
+        let (status_text, manifest_opt) = match decision {
+            Err(e) => (e, None),
+            Ok(UpdateCheckDecision::UpToDate) => (format!("当前已是最新版本 v{current_ver}。"), None),
+            Ok(UpdateCheckDecision::SkippedVersion(m)) =>
+                (format!("发现版本 v{}（此前已标记跳过）。", m.version), Some(m)),
+            Ok(UpdateCheckDecision::UpdateAvailable(m)) =>
+                (format!("发现新版本 v{}！", m.version), Some(m)),
         };
 
         let action = show_update_dialog(
@@ -391,7 +398,7 @@ impl MainApp {
                     self.settings.update_feed_url = new_feed;
                     let _ = self.storage.save_settings(&self.settings);
                 }
-                self.toast_msg = "已记录更新设置，下次可随时检查".to_string();
+                self.toast_msg = "已记录更新设置，可随时手动检查".to_string();
             }
             UpdateDialogAction::SkipVersion { feed_url, version } => {
                 if !feed_url.is_empty() {
@@ -423,15 +430,13 @@ impl MainApp {
 /// (zero extra TLS/HTTP crates in Cargo.lock).
 fn fetch_intranet_manifest_bytes(url: &str) -> Result<Vec<u8>, String> {
     let valid = crate::ext_launch::validate_web_url(url)?;
+    use std::os::windows::process::CommandExt;
     let out = std::process::Command::new("powershell.exe")
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .env("FOSTERM_MANIFEST_URL", valid)
         .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            &format!(
-                "$ProgressPreference='SilentlyContinue'; (Invoke-WebRequest -UseBasicParsing -TimeoutSec 4 -Uri '{}').Content",
-                valid.replace('\'', "''")
-            ),
+            "-NoProfile", "-NonInteractive", "-Command",
+            "$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; (Invoke-WebRequest -UseBasicParsing -TimeoutSec 4 -Uri $env:FOSTERM_MANIFEST_URL).Content",
         ])
         .output()
         .map_err(|e| format!("启动更新请求失败: {e}"))?;
@@ -674,6 +679,10 @@ mod tests {
         let snap = WorkspaceSnapshot {
             tabs: vec![RestorableTab {
                 root: RestorableSplitNode::Leaf(RestorablePane {
+                    serial: None,
+                    shell: None,
+                    working_dir: None,
+                    jump_session_id: None,
                     session_id: Some(app_sess.id.clone()),
                     protocol: Protocol::Ssh,
                     title: app_sess.name.clone(),

@@ -395,7 +395,7 @@ impl MainApp {
             }
             IDC_SFTP_CANCEL => {
                 if let Some(tab) = self.active_pane_mut() {
-                    tab.sftp.queue.cancel_all();
+                    tab.sftp.cancel_transfers();
                 }
                 self.toast_msg = "已取消 SFTP 传输队列".to_string();
                 self.refresh_sftp_list_ui();
@@ -449,7 +449,7 @@ impl MainApp {
             IDM_PLAYBOOK_CANCEL => self.cancel_running_playbook(),
             IDM_PROFILE_BACKUP => self.backup_profile_database(),
             IDM_PROFILE_RESTORE => self.restore_profile_database(),
-            IDM_CHECK_UPDATE => self.check_for_updates_interactive(),
+            IDM_CHECK_UPDATE => self.start_update_check(true),
             IDC_QCMD_OVERFLOW => {
                 let mut pt = POINT { x: 0, y: 0 };
                 unsafe {
@@ -481,15 +481,7 @@ impl MainApp {
                 if let Some(new_set) = show_settings_dialog(self.hinst, self.hwnd, &self.settings) {
                     self.settings = new_set;
                     let _ = self.storage.save_settings(&self.settings);
-                    self.dark_mode = !matches!(self.settings.theme, AppTheme::Light);
-                    apply_dark_titlebar(self.hwnd, self.dark_mode);
-                    let (bg_col, panel_col) = Self::palette_colors(self.dark_mode);
-                    unsafe {
-                        DeleteObject(self.bg_brush);
-                        DeleteObject(self.panel_brush);
-                        self.bg_brush = CreateSolidBrush(bg_col);
-                        self.panel_brush = CreateSolidBrush(panel_col);
-                    }
+                    self.apply_theme();
                     let pt = self.settings.font_size.round() as i32;
                     for pane in &mut self.panes {
                         if let Some(cs) = canvas_state_mut(pane.canvas_hwnd) {

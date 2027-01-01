@@ -195,17 +195,17 @@
 - **Rust 入口**：
   - `fosterm-rs/crates/fosterm-core/src/models.rs`（`RestorablePane`、`RestorableSplitNode`、`RestorableTab`、`WorkspaceSnapshot`，设计上不包含任何凭据/密文/历史命令）
   - `fosterm-rs/crates/fosterm-storage/src/lib.rs`（`load_workspace_snapshot`、`save_workspace_snapshot`）
-  - `fosterm-rs/crates/fosterm-app/src/app/workspace/tabs.rs`（`IDM_TAB_FLOAT` 浮动到新窗口、`float_pane_to_new_window`、`capture_workspace_snapshot`、`save_workspace_snapshot`、`restore_startup_workspace`、`resolve_restorable_pane_config`）
+  - `app/workspace/floating.rs` 负责浮动和停靠，`app/workspace/tabs.rs` 负责捕获、保存和恢复同一棵分屏树。
   - `fosterm-rs/crates/fosterm-app/src/split_layout.rs`（分屏、合并、拆出独立标签、关闭主窗格提升兄弟窗格并保活底层传输）
-  - `fosterm-rs/crates/fosterm-app/src/app.rs`（`WM_CLOSE` 保存工作区快照、启动时优先恢复 CLI 浮动目标或上次工作区）
+  - `app.rs` 在主窗口关闭时保存工作区。启动时优先处理命令行指定的目标。
 - **关键安全与行为保障**：
-  - 工作区快照仅保存稳定 `session_id` 与脱敏连接元数据，绝不写入密码/密文/命令缓冲；重启恢复不自动重放命令或敏感输入；已删除会话安全降级为只读元数据，连接失败的窗格保留标签供一键重连。
-  - 标签右键新增「浮动到新窗口」入口（`--open-session` / `--quick-connect` / `--open-local`）；原有分屏合并/拆出窗格在进程内直接移动 `PaneId`，不中断连接或输入目标。
+  - 快照保存会话 ID、连接元数据、跳板引用、串口参数、Shell 类型、WSL 发行版及工作目录。恢复时仅重建已知 Shell 的启动参数，不保存命令文本或凭据。
+  - 浮动时用 `SetParent` 将原终端画布挂到同进程窗口，关闭浮窗后停靠到原位置。窗格保留原连接、终端状态和输入目标。
 - **测试与构建验证**：
   - `cargo test --workspace --locked --offline`：**101 passed, 0 failed**（新增 `m13_workspace_snapshot_roundtrips_order_split_tree_active_tab_and_never_stores_secrets` + 已有 `split_merge_detach_and_sibling_promotion_preserve_all_panes`）
   - `cargo build --release --locked --offline -p fosterm-app`：成功，0 警告
 - **待实机项**：
-  - 真实桌面双窗口浮动操作及重启后带远端 SSH 会话的恢复重连体验待实机验证。
+  - 原生浮动、输入路由和停靠测试已通过。多显示器跨屏切换及重启后的远程重连仍待验证。
 - **提交记录**：`6c322ff`、`039bdc6`（已推送至 `wsterm/sensor-one/fosterm_rust`）
 
 ---
@@ -225,7 +225,7 @@
   - `fosterm-rs/crates/fosterm-app/src/dialogs.rs`（`show_tunnel_manager_dialog`、`show_playbook_manager_dialog`）
   - `fosterm-rs/crates/fosterm-app/src/app.rs` & `dispatch.rs`（工具菜单 `IDM_TUNNEL_MGR`、`IDM_PLAYBOOK_MGR`、`IDM_PLAYBOOK_CANCEL`、`IDM_PROFILE_BACKUP`、`IDM_PROFILE_RESTORE`）
 - **关键安全保障**：
-  - **资料恢复绝对隔离**：`restore_from_file` 必须先在只读隔离连接上完成 `PRAGMA quick_check(1)` 与 `sessions` 表校验，校验失败立即中止且绝不触碰当前活动库；替换前自动留存 `.pre-restore.bak` 并在异常时自动回滚。
+  - 先在隔离库执行迁移、完整性检查和业务读取。安全备份写入并校验成功后，使用 SQLite Backup API 在目标连接上事务性恢复。
   - **Playbook 中途取消与只读保护**：每步及每 20ms 延时片检查 `cancel`、`alive_token`、`write_token`，取消或切只读后后续步骤立即终止，零残留字节。
 - **测试与构建验证**：
   - `cargo test --workspace --locked --offline`：**104 passed, 0 failed**（新增 `m14_backup_and_isolated_restore_preserves_active_db_on_corrupt_file`、`m14_standalone_tunnel_lan_guard_and_cancellable_lifecycle`、`m14_playbook_runner_cancels_mid_run_and_respects_readonly_write_token`）
@@ -337,7 +337,7 @@
 | 23 | 界面与语言 / DPI | 部分实现 | 已验证一致 / 待实机 | `win_util.rs` `fit_modal_dpi`、`dialogs.rs` 焦点修复、`theme.rs`/`icons.rs`/`i18n.rs`、桌面启动实测 | 150% 物理显示器与双屏跨屏拖拽手测 |
 | 24 | XShell 目录导入 | 未找到 | **已验证一致（M8.2）** | `fosterm-import/src/xshell.rs`、`IDM_IMPORT_XSHELL`、`migration.rs` | — |
 | 25 | 独立会话管理页 | 未找到 | **已验证一致（M10.1）** | `dialogs.rs` `show_session_manager_dialog`、`IDM_SESSION_MANAGER`、批量移组/删/排序 | 桌面手测弹窗交互 |
-| 26 | 浮动独立窗口 | 未找到 | **已验证一致（M13）** | `tabs.rs` `IDM_TAB_FLOAT`、`float_pane_to_new_window`、`--open-session` CLI 恢复 | 桌面双窗口操作复核 |
+| 26 | 浮动独立窗口 | 未找到 | 已通过原生窗口测试 | `floating.rs` 保留原画布、输入目标和连接 | 跨屏 DPI 待实测 |
 | 27 | 重启恢复工作区 | 未找到 | **已验证一致（M13）** | `WorkspaceSnapshot` + `storage` + `WM_CLOSE` 保存与启动恢复（零密文、不重放命令） | 桌面重启实测 |
 | 28 | OSC 99 分段通知 | 未找到 | **已验证一致（M9.1）** | `fosterm-term/src/osc.rs`（64KB 限长、30s TTL、RIS 清理）+ `events.rs` 后台徽标 | — |
 | 29 | VNC | 未找到 | **明确差异（M15 外部启动）** | `Protocol::Vnc`、`ext_launch.rs` `launch_vnc_session`、`IDM_NEW_VNC`、`vnc://` 快速连接 | 外部调用本机 TigerVNC/RealVNC/TightVNC；非内嵌 `kxvnc` |
@@ -354,5 +354,5 @@
      - 150% DPI 物理显示器与双屏跨屏拖拽手测；
      - 真实 Windows RDP 服务器、本机安装 VNC 客户端后的实测及可达内网更新 HTTP 服务实测。
 2. **能否替换旧版 C++/Qt 结论**：
-   - **终端核心场景（SSH / SFTP / 本地 Shell & WSL / Herdr / 快捷命令 / 资料导入 / 分屏与工作区恢复 / 独立隧道 / Playbook / 资料备份 / 无 GPU 虚拟机轻量运行）**：已完成双端对标、107 项离线回归与 4 项实机端到端验证，**已达到可替换旧版标准**（待用户完成上述第 2/3/4 项硬件/多屏/RDP-VNC 现场确认即可全面切流）。
+   - 本轮已完成离线回归、独立资料库故障测试、Win32 浮动及 WSL Herdr 验证。真实跳板链、SFTP 传输中取消、物理串口和多屏仍需复测，暂缓全面替换旧版。
    - **强依赖标签内嵌 RDP/VNC/WebView2 的用户**：因 Rust 版刻意保持纯 Win32 零 GPU/零 DLL 轻量化架构（单文件 ~9 MB，内存 ~6.8 MB），目前采用原生 `mstsc.exe` / VNC 客户端 / Edge `--app=` 独立窗口启动，若团队强依赖主窗口内嵌浏览器或 ActiveX 桌面标签，需另行立项评估内嵌组件包体与内存开销。
