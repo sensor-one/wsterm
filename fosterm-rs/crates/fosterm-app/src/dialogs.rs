@@ -8,8 +8,8 @@
 
 use crate::app::transfer::queue::QueueItem;
 use crate::win_util::{
-    center_pos_in_hwnd, create_ui_font, get_window_text, scale_px, set_window_text, to_wide,
-    window_dpi,
+    center_pos_in_hwnd, create_ui_font, fit_modal_dpi, get_window_text, monitor_work_size,
+    scale_px, set_window_text, to_wide, window_dpi,
 };
 use fosterm_core::sftp_policy::{
     format_byte_size, ConflictAction, ConflictChoice, TransferDirection,
@@ -28,11 +28,12 @@ use std::ptr;
 use windows_sys::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{DeleteObject, GetSysColorBrush, HFONT, COLOR_BTNFACE};
 use windows_sys::Win32::UI::Controls::{BST_CHECKED, BST_UNCHECKED};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus, VK_ESCAPE};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus, VK_ESCAPE};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
-    GetWindowLongPtrW, IsDialogMessageW, LoadCursorW, RegisterClassW, SendMessageW,
-    SetWindowLongPtrW, ShowWindow, TranslateMessage, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX,
+    GetNextDlgTabItem, GetWindowLongPtrW, IsChild, IsDialogMessageW, LoadCursorW, RegisterClassW,
+    SendMessageW, SetWindowLongPtrW, ShowWindow, TranslateMessage, BM_GETCHECK, BM_SETCHECK,
+    BS_AUTOCHECKBOX,
     BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT,
     CB_SETCURSEL,
     ES_AUTOHSCROLL, ES_MULTILINE, ES_PASSWORD, ES_READONLY, ES_WANTRETURN, GWLP_USERDATA,
@@ -115,10 +116,11 @@ where
     FBuild: FnOnce(HWND, HFONT, u32),
     FCmd: FnMut(HWND, u16) -> Option<u16> + 'static,
 {
-    let dpi = window_dpi(if !anchor.is_null() { anchor } else { owner });
-    let w = scale_px(w_96, dpi);
-    let h = scale_px(h_96, dpi);
-    let (x, y) = center_pos_in_hwnd(if !anchor.is_null() { anchor } else { owner }, w, h);
+    let ref_hwnd = if !anchor.is_null() { anchor } else { owner };
+    let raw_dpi = window_dpi(ref_hwnd);
+    let (work_w, work_h) = monitor_work_size(ref_hwnd);
+    let (dpi, w, h) = fit_modal_dpi(w_96, h_96, raw_dpi, work_w, work_h);
+    let (x, y) = center_pos_in_hwnd(ref_hwnd, w, h);
 
     let cls = to_wide(MODAL_CLASS);
     let ttl = to_wide(title);
@@ -152,7 +154,16 @@ where
         SetWindowLongPtrW(dlg, GWLP_USERDATA, st_ptr as isize);
         build(dlg, font, dpi);
         ShowWindow(dlg, SW_SHOW);
-        SetFocus(dlg);
+        // Preserve focus set by `build` on a child control; otherwise focus the first tab-stop control.
+        let cur_focus = GetFocus();
+        if cur_focus.is_null() || IsChild(dlg, cur_focus) == 0 {
+            let first_tab = GetNextDlgTabItem(dlg, ptr::null_mut(), 0);
+            if !first_tab.is_null() {
+                SetFocus(first_tab);
+            } else {
+                SetFocus(dlg);
+            }
+        }
 
         let mut msg: MSG = std::mem::zeroed();
         while !(*st_ptr).done && GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {

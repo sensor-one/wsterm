@@ -146,4 +146,22 @@
   - `cargo build --release --locked --offline -p fosterm-app`：成功，0 警告
 - **待实机项**：
   - 手工操作会话管理器弹窗与编辑对话框验证 `$TERM` 继承/覆盖切换、多选批量操作与临时会话另存重开。
+- **提交记录**：`ecfce5f`（已推送至 `wsterm/sensor-one/fosterm_rust`）
+
+---
+
+## M11 · Windows 桌面交互与 DPI / 多分辨率验收 · P1
+
+- **状态**：已完成模态框高 DPI 溢出裁剪修复、焦点保留修复、多分辨率/多屏几何自动化验证与桌面启动实测；150% 物理显示器与跨屏拖拽留待实机复验。
+- **C++ 参照**：`woterm/qwomainwindow.cpp`（工具栏、菜单、会话树、对话框、状态栏、双语与主题）
+- **Rust 入口**：
+  - `fosterm-rs/crates/fosterm-app/src/win_util.rs`（`fit_modal_dpi`、`monitor_work_size`、`center_pos_in_hwnd` 及 1366×768 / 1920×1080 @ 100%/150% 与副屏负坐标测试）
+  - `fosterm-rs/crates/fosterm-app/src/dialogs.rs`（修复 `run_modal_window` 尾部 `SetFocus(dlg)` 抢占子控件焦点问题；接入 `fit_modal_dpi` 防止 1366×768@150% 裁剪底部保存/取消按钮；保留 `Esc` 关闭与 `IsDialogMessageW` Tab 导航）
+  - 保留工作区既有 `icons.rs` 与 `theme.rs` 现代化主题与图标改进。
+- **测试与构建验证**：
+  - `cargo test --workspace --locked --offline`：**99 passed, 0 failed**（新增 `m11_modal_dpi_fits_1366x768_and_1920x1080_at_100_and_150_percent`）
+  - `cargo build --release --locked --offline -p fosterm-app`：成功，0 警告
+  - 隔离 `FOSTERM_DATA_DIR` 实机启动与窗口缩放实测：`Priv_MB=6.79`，`GPU_DLLS=NONE`，`1366×768` 与最大桌面尺寸缩放存活无崩溃。
+- **待实机项**：
+  - 在 150% 物理 DPI 显示器及双屏跨屏拖拽场景手工验收 `WM_DPICHANGED`、所有弹窗 Tab/Esc 键盘流与隐藏窗格恢复。
 - **提交记录**：待填

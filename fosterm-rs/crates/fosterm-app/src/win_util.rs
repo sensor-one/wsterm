@@ -192,6 +192,46 @@ pub fn clipboard_get_text(owner: HWND) -> Option<String> {
     }
 }
 
+/// Compute effective modal DPI and physical `(w, h)` so tall dialogs (e.g. Session Editor
+/// at 1366×768 @ 150% DPI) never overflow the monitor work area and clip Save/Cancel buttons.
+pub fn fit_modal_dpi(w_96: i32, h_96: i32, dpi: u32, work_w: i32, work_h: i32) -> (u32, i32, i32) {
+    let raw_w = scale_px(w_96, dpi);
+    let raw_h = scale_px(h_96, dpi);
+    let max_w = (work_w - 24).max(320);
+    let max_h = (work_h - 24).max(240);
+    if raw_w <= max_w && raw_h <= max_h {
+        return (dpi, raw_w, raw_h);
+    }
+    let rx = max_w as f64 / raw_w.max(1) as f64;
+    let ry = max_h as f64 / raw_h.max(1) as f64;
+    let eff_dpi = ((dpi as f64 * rx.min(ry)).floor() as u32).clamp(80, dpi);
+    (
+        eff_dpi,
+        scale_px(w_96, eff_dpi).min(max_w),
+        scale_px(h_96, eff_dpi).min(max_h),
+    )
+}
+
+/// Return the monitor work area `(width, height)` for the monitor containing `hwnd`.
+pub fn monitor_work_size(hwnd: HWND) -> (i32, i32) {
+    unsafe {
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            rcMonitor: RECT { left: 0, top: 0, right: 1920, bottom: 1080 },
+            rcWork: RECT { left: 0, top: 0, right: 1920, bottom: 1040 },
+            dwFlags: 0,
+        };
+        let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if !hmon.is_null() {
+            GetMonitorInfoW(hmon, &mut mi);
+        }
+        (
+            (mi.rcWork.right - mi.rcWork.left).max(640),
+            (mi.rcWork.bottom - mi.rcWork.top).max(480),
+        )
+    }
+}
+
 /// Compute screen coordinates `(x, y)` to center a dialog of `(dlg_w, dlg_h)` strictly
 /// inside `anchor_hwnd` (e.g., the SFTP side panel), clamped to the monitor work area.
 pub fn center_pos_in_hwnd(anchor_hwnd: HWND, dlg_w: i32, dlg_h: i32) -> (i32, i32) {
@@ -237,5 +277,36 @@ pub fn center_pos_in_hwnd(anchor_hwnd: HWND, dlg_w: i32, dlg_h: i32) -> (i32, i3
         };
         let out = compute_centered_rect(anchor, dlg_w as f32, dlg_h as f32, work);
         (out.x.round() as i32, out.y.round() as i32)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn m11_modal_dpi_fits_1366x768_and_1920x1080_at_100_and_150_percent() {
+        // Session editor is 460x610 @ 96 DPI; Options dialog is 435x488 @ 96 DPI.
+        let cases = [
+            ("1366x768@100%", 1366, 728, 96u32),
+            ("1366x768@150%", 1366, 728, 144u32),
+            ("1920x1080@100%", 1920, 1040, 96u32),
+            ("1920x1080@150%", 1920, 1040, 144u32),
+        ];
+        for (label, work_w, work_h, dpi) in cases {
+            for (w96, h96) in [(460, 610), (435, 488), (640, 440)] {
+                let (eff_dpi, w, h) = fit_modal_dpi(w96, h96, dpi, work_w, work_h);
+                assert!(
+                    w <= work_w - 24 && h <= work_h - 24,
+                    "{label} modal {w96}x{h96} overflowed work area: {w}x{h} (eff_dpi={eff_dpi})"
+                );
+            }
+        }
+        // Negative-coordinate secondary monitor clamping check
+        let left_monitor = Rect2D { x: -1920.0, y: 0.0, w: 1920.0, h: 1040.0 };
+        let anchor = Rect2D { x: -1900.0, y: 100.0, w: 300.0, h: 500.0 };
+        let centered = compute_centered_rect(anchor, 420.0, 260.0, left_monitor);
+        assert!(centered.x >= -1920.0 && centered.x + centered.w <= 0.0);
+        assert!(centered.y >= 0.0 && centered.y + centered.h <= 1040.0);
     }
 }
