@@ -9,6 +9,7 @@
 
 use crate::logger::SessionLogger;
 use crate::tab_strip::TabStatus;
+use crate::transfer_queue::SftpTransferQueue;
 use fosterm_core::{
     resolve_effective_input_settings, InputSettings, Protocol, SessionConfig,
     SessionInputOverrides,
@@ -111,10 +112,10 @@ pub struct TabSftpState {
     pub client: Option<SftpClientHandle>,
     pub current_path: String,
     pub entries: Vec<RemoteDirEntry>,
+    pub show_hidden: bool,
     pub busy: bool,
     pub status_line: String,
-    pub active_transfer: Option<TransferProgressUpdate>,
-    pub cancel_flag: Option<Arc<AtomicBool>>,
+    pub queue: SftpTransferQueue,
     pub async_tx: mpsc::UnboundedSender<SftpAsyncMsg>,
     pub async_rx: mpsc::UnboundedReceiver<SftpAsyncMsg>,
 }
@@ -126,13 +127,20 @@ impl TabSftpState {
             client: None,
             current_path: "~".to_string(),
             entries: Vec::new(),
+            show_hidden: false,
             busy: false,
             status_line: "按需连接 SFTP (点击「连SFTP」)".to_string(),
-            active_transfer: None,
-            cancel_flag: None,
+            queue: SftpTransferQueue::new(),
             async_tx: tx,
             async_rx: rx,
         }
+    }
+
+    pub fn visible_entries(&self) -> Vec<&RemoteDirEntry> {
+        self.entries
+            .iter()
+            .filter(|e| self.show_hidden || !e.name.starts_with('.'))
+            .collect()
     }
 }
 
@@ -165,6 +173,7 @@ pub struct TerminalPane {
     pub transport: Option<TransportHandle>,
     pub event_rx: Option<mpsc::Receiver<TransportEvent>>,
     pub sftp: TabSftpState,
+    pub sftp_only_tab: bool,
     pub quick_cmd_group: Option<String>,
     pub last_pty_size: (u16, u16),
 }
@@ -255,9 +264,7 @@ impl TerminalPane {
         if let Some(tr) = self.transport.take() {
             tr.close();
         }
-        if let Some(flag) = self.sftp.cancel_flag.take() {
-            flag.store(true, Ordering::Release);
-        }
+        self.sftp.queue.cancel_all();
     }
 }
 
@@ -302,6 +309,7 @@ mod tests {
             transport: None,
             event_rx: None,
             sftp: TabSftpState::new(),
+            sftp_only_tab: false,
             quick_cmd_group: None,
             last_pty_size: (80, 24),
         }

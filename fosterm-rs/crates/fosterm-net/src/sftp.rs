@@ -16,16 +16,128 @@ use fosterm_core::sftp_policy::{
 use russh_sftp::client::error::Error as SftpError;
 use russh_sftp::client::SftpSession;
 use russh_sftp::protocol::{OpenFlags, StatusCode};
-use std::collections::HashMap;
-use std::path::Path;
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
 const TRANSFER_CHUNK_SIZE: usize = 64 * 1024;
+
+/// Shared pause & cancellation flags for an active SFTP transfer task or batch.
+#[derive(Clone, Default)]
+pub struct TransferControl {
+    pub cancel: Arc<AtomicBool>,
+    pub pause: Arc<AtomicBool>,
+}
+
+impl TransferControl {
+    pub fn new() -> Self {
+        Self {
+            cancel: Arc::new(AtomicBool::new(false)),
+            pause: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Acquire)
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.pause.load(Ordering::Acquire)
+    }
+
+    /// Cooperatively pauses while `pause == true`, exiting immediately if `cancel` is set.
+    pub async fn wait_if_paused_or_cancelled(&self, op_name: &str) -> Result<()> {
+        loop {
+            if self.is_cancelled() {
+                return Err(anyhow!("{op_name} cancelled"));
+            }
+            if !self.is_paused() {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(80)).await;
+        }
+    }
+}
+
+/// Build a task-owned local `.part` staging path next to `final_local` so downloads never
+/// corrupt or partially overwrite an existing destination file on cancel/disconnect.
+pub fn make_local_download_part_path(final_local: &Path, token: &str) -> PathBuf {
+    let fname = final_local
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "download".to_string());
+    let part_name = format!(".{fname}.fosterm-dl-{token}.part");
+    match final_local.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.join(part_name),
+        _ => PathBuf::from(part_name),
+    }
+}
+
+/// Atomically promote a completed `.part` local download file to `final_local`.
+/// When `allow_overwrite == false`, fails cleanly if `final_local` appeared during transfer.
+pub fn commit_local_staged_download(
+    part_path: &Path,
+    final_local: &Path,
+    allow_overwrite: bool,
+) -> Result<()> {
+    if !allow_overwrite {
+        if final_local.exists() {
+            let _ = std::fs::remove_file(part_path);
+            return Err(anyhow!(
+                "local destination '{}' appeared during download; preserving existing file",
+                final_local.display()
+            ));
+        }
+        // Try hard_link + remove_file first for atomic no-overwrite creation on Windows/NTFS,
+        // falling back to rename if hard links are unsupported on the target filesystem.
+        if std::fs::hard_link(part_path, final_local).is_ok() {
+            let _ = std::fs::remove_file(part_path);
+            return Ok(());
+        }
+        if final_local.exists() {
+            let _ = std::fs::remove_file(part_path);
+            return Err(anyhow!(
+                "local destination '{}' already exists; preserving existing file",
+                final_local.display()
+            ));
+        }
+        std::fs::rename(part_path, final_local).with_context(|| {
+            format!(
+                "failed to commit downloaded file to '{}'",
+                final_local.display()
+            )
+        })?;
+        return Ok(());
+    }
+
+    if final_local.is_dir() {
+        let _ = std::fs::remove_file(part_path);
+        return Err(anyhow!(
+            "local destination '{}' is a directory; refusing to overwrite",
+            final_local.display()
+        ));
+    }
+    if final_local.exists() {
+        std::fs::remove_file(final_local).with_context(|| {
+            format!(
+                "failed to replace existing local file '{}'",
+                final_local.display()
+            )
+        })?;
+    }
+    std::fs::rename(part_path, final_local).with_context(|| {
+        format!(
+            "failed to commit downloaded file to '{}'",
+            final_local.display()
+        )
+    })?;
+    Ok(())
+}
 
 #[derive(Clone)]
 pub struct SftpClientHandle {
@@ -136,6 +248,84 @@ impl SftpClientHandle {
         Ok(())
     }
 
+    /// Create a remote directory and all missing ancestor directories idempotently (`mkdir -p`).
+    pub async fn mkdir_p(&self, remote_path: &str) -> Result<()> {
+        let trimmed = remote_path.trim_end_matches('/');
+        if trimmed.is_empty() || trimmed == "/" {
+            return Ok(());
+        }
+        let leading_slash = trimmed.starts_with('/');
+        let mut current = if leading_slash {
+            String::new()
+        } else {
+            String::new()
+        };
+        for seg in trimmed.split('/').filter(|s| !s.is_empty()) {
+            if leading_slash || !current.is_empty() {
+                current.push('/');
+            }
+            current.push_str(seg);
+            match self.session.symlink_metadata(current.as_str()).await {
+                Ok(meta) => {
+                    if !meta.file_type().is_dir() {
+                        return Err(anyhow!(
+                            "remote path component '{current}' exists and is not a directory"
+                        ));
+                    }
+                }
+                Err(SftpError::Status(st)) if st.status_code == StatusCode::NoSuchFile => {
+                    if let Err(err) = self.session.create_dir(current.as_str()).await {
+                        // Re-check in case a sibling upload created it concurrently.
+                        match self.session.symlink_metadata(current.as_str()).await {
+                            Ok(m) if m.file_type().is_dir() => {}
+                            _ => {
+                                return Err(anyhow!(
+                                    "failed to create remote directory '{current}': {err}"
+                                ));
+                            }
+                        }
+                    }
+                }
+                Err(err) => {
+                    return Err(anyhow!(
+                        "failed to verify remote directory '{current}': {err}"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Recursively enumerate all regular files under `remote_dir` as `(relative_posix_path, size)`.
+    /// Skips directory symlinks to avoid infinite cycles.
+    pub async fn walk_remote_dir(&self, remote_dir: &str) -> Result<Vec<(String, u64)>> {
+        let base = remote_dir.trim_end_matches('/').to_string();
+        let mut out = Vec::new();
+        let mut queue: VecDeque<(String, String)> = VecDeque::new();
+        queue.push_back((base, String::new()));
+
+        while let Some((abs_dir, rel_prefix)) = queue.pop_front() {
+            let (_resolved, entries) = self.list_dir(&abs_dir).await?;
+            for entry in entries {
+                if entry.name == "." || entry.name == ".." {
+                    continue;
+                }
+                let child_abs = fosterm_core::sftp_policy::join_remote_path(&abs_dir, &entry.name);
+                let child_rel = if rel_prefix.is_empty() {
+                    entry.name.clone()
+                } else {
+                    format!("{rel_prefix}/{}", entry.name)
+                };
+                if entry.is_dir && !entry.is_symlink {
+                    queue.push_back((child_abs, child_rel));
+                } else if !entry.is_dir {
+                    out.push((child_rel, entry.size));
+                }
+            }
+        }
+        Ok(out)
+    }
+
     pub async fn rename(&self, old_path: &str, new_path: &str) -> Result<()> {
         self.session.rename(old_path, new_path).await?;
         Ok(())
@@ -151,17 +341,46 @@ impl SftpClientHandle {
         Ok(())
     }
 
+    /// Recursively remove a remote directory and all of its children.
+    pub async fn remove_dir_recursive(&self, remote_dir: &str) -> Result<()> {
+        let mut dirs_to_visit: Vec<String> = vec![remote_dir.to_string()];
+        let mut dirs_post_order: Vec<String> = Vec::new();
+
+        while let Some(cur) = dirs_to_visit.pop() {
+            let (_abs, entries) = self.list_dir(&cur).await?;
+            dirs_post_order.push(cur.clone());
+            for entry in entries {
+                if entry.name == "." || entry.name == ".." {
+                    continue;
+                }
+                let child = fosterm_core::sftp_policy::join_remote_path(&cur, &entry.name);
+                if entry.is_dir && !entry.is_symlink {
+                    dirs_to_visit.push(child);
+                } else {
+                    self.session.remove_file(child.as_str()).await?;
+                }
+            }
+        }
+        for dir in dirs_post_order.into_iter().rev() {
+            self.session.remove_dir(dir.as_str()).await?;
+        }
+        Ok(())
+    }
+
     /// Upload a local file safely using a temporary `.part` file and atomic promotion.
+    /// Supports cooperative pause/resume and multi-point cancellation safety.
     pub async fn upload_file(
         &self,
         task_id: String,
         local_path: &Path,
         remote_path: &str,
         allow_overwrite: bool,
-        cancel: Arc<AtomicBool>,
+        control: TransferControl,
         progress_tx: mpsc::UnboundedSender<TransferProgressUpdate>,
         on_wake: Arc<dyn Fn() + Send + Sync>,
     ) -> Result<()> {
+        control.wait_if_paused_or_cancelled("upload").await?;
+
         let file_name = local_path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -172,6 +391,13 @@ impl SftpClientHandle {
             .await
             .with_context(|| format!("failed to open local file '{}'", local_path.display()))?;
         let total_size = local_file.metadata().await?.len();
+
+        // Ensure remote parent directory exists for recursive folder uploads.
+        if let Some((parent_dir, _)) = remote_path.rsplit_once('/') {
+            if !parent_dir.is_empty() {
+                self.mkdir_p(parent_dir).await?;
+            }
+        }
 
         // 2. Check remote target existence & type.
         let remote_exists = match self.session.symlink_metadata(remote_path).await {
@@ -242,9 +468,7 @@ impl SftpClientHandle {
 
         let upload_res: Result<()> = async {
             loop {
-                if cancel.load(Ordering::Acquire) {
-                    return Err(anyhow!("upload cancelled"));
-                }
+                control.wait_if_paused_or_cancelled("upload").await?;
                 let n = local_file.read(&mut buf).await?;
                 if n == 0 {
                     break;
@@ -284,16 +508,22 @@ impl SftpClientHandle {
             return Err(err);
         }
 
-        if cancel.load(Ordering::Acquire) {
+        if control.is_cancelled() {
             let _ = self.session.remove_file(staged_path.as_str()).await;
             let err = anyhow!("upload cancelled");
             emit(last_pct, sent, None, None, true, Some(err.to_string()));
             return Err(err);
         }
 
-        // 4. Promote staged file safely.
+        // 4. Promote staged file safely with multi-point cancel & directory-swap protection.
         let promote_res = self
-            .promote_staged_file(&staged_path, remote_path, remote_exists, allow_overwrite)
+            .promote_staged_file(
+                &staged_path,
+                remote_path,
+                remote_exists,
+                allow_overwrite,
+                &control,
+            )
             .await;
         match promote_res {
             Ok(()) => {
@@ -314,7 +544,12 @@ impl SftpClientHandle {
         final_path: &str,
         remote_exists: bool,
         allow_overwrite: bool,
+        control: &TransferControl,
     ) -> Result<()> {
+        if control.is_cancelled() {
+            return Err(anyhow!("upload cancelled before commit"));
+        }
+
         // Re-verify destination is not a directory.
         match self.session.symlink_metadata(final_path).await {
             Ok(meta) => {
@@ -335,8 +570,16 @@ impl SftpClientHandle {
             }
         }
 
+        if control.is_cancelled() {
+            return Err(anyhow!("upload cancelled after stat check"));
+        }
+
         if allow_overwrite && self.session.posix_rename(staged_path, final_path).await.unwrap_or(false) {
             return Ok(());
+        }
+
+        if control.is_cancelled() {
+            return Err(anyhow!("upload cancelled before rename"));
         }
 
         if self.session.rename(staged_path, final_path).await.is_ok() {
@@ -347,6 +590,25 @@ impl SftpClientHandle {
             return Err(anyhow!("failed to rename staged file to '{final_path}'"));
         }
 
+        if control.is_cancelled() {
+            return Err(anyhow!("upload cancelled before backup swap"));
+        }
+
+        // Re-stat right before `.bak` swap in case another process turned `final_path` into a directory!
+        match self.session.symlink_metadata(final_path).await {
+            Ok(meta) if meta.file_type().is_dir() => {
+                return Err(anyhow!(
+                    "remote target '{final_path}' became a directory before swap; aborting"
+                ));
+            }
+            Ok(_) => {}
+            Err(err) => {
+                return Err(anyhow!(
+                    "failed to re-verify '{final_path}' before backup swap: {err}"
+                ));
+            }
+        }
+
         // Standard SFTP v3 fallback: swap via `.bak` with rollback safety; NEVER unlink original first.
         let backup_path = format!("{staged_path}.bak");
         self.session
@@ -355,6 +617,27 @@ impl SftpClientHandle {
             .with_context(|| {
                 format!("server refused atomic swap; original file '{final_path}' preserved")
             })?;
+
+        // Verify the moved backup is NOT a directory; roll back immediately if it is or if cancelled.
+        let backup_is_dir = self
+            .session
+            .symlink_metadata(backup_path.as_str())
+            .await
+            .map(|m| m.file_type().is_dir())
+            .unwrap_or(false);
+        if backup_is_dir || control.is_cancelled() {
+            let reason = if backup_is_dir {
+                "backup target was a directory"
+            } else {
+                "upload cancelled during commit"
+            };
+            if let Err(rb_err) = self.session.rename(backup_path.as_str(), final_path).await {
+                return Err(anyhow!(
+                    "{reason} and rollback failed ({rb_err}); backup preserved at '{backup_path}'"
+                ));
+            }
+            return Err(anyhow!("{reason}; original target '{final_path}' restored"));
+        }
 
         if let Err(err) = self.session.rename(staged_path, final_path).await {
             if let Err(rb_err) = self.session.rename(backup_path.as_str(), final_path).await {
@@ -371,17 +654,20 @@ impl SftpClientHandle {
         Ok(())
     }
 
-    /// Download a remote file with real-time EMA progress/ETA and verified flush+close+size check.
+    /// Download a remote file via a task-owned `.part` file with pause/resume, EMA progress/ETA,
+    /// flush+close+size verification, and safe atomic promotion to `local_path`.
     pub async fn download_file(
         &self,
         task_id: String,
         remote_path: &str,
         local_path: &Path,
         allow_overwrite: bool,
-        cancel: Arc<AtomicBool>,
+        control: TransferControl,
         progress_tx: mpsc::UnboundedSender<TransferProgressUpdate>,
         on_wake: Arc<dyn Fn() + Send + Sync>,
     ) -> Result<()> {
+        control.wait_if_paused_or_cancelled("download").await?;
+
         let file_name = remote_path
             .rsplit('/')
             .next()
@@ -399,6 +685,19 @@ impl SftpClientHandle {
         }
         let expected_size = meta.size;
 
+        if !allow_overwrite && local_path.exists() {
+            return Err(anyhow!(
+                "local file '{}' already exists; download aborted to prevent overwrite",
+                local_path.display()
+            ));
+        }
+        if local_path.is_dir() {
+            return Err(anyhow!(
+                "local path '{}' is a directory; refusing to overwrite",
+                local_path.display()
+            ));
+        }
+
         let mut remote_file = self
             .session
             .open(remote_path)
@@ -409,17 +708,15 @@ impl SftpClientHandle {
             tokio::fs::create_dir_all(parent).await?;
         }
 
-        let mut open_opts = tokio::fs::OpenOptions::new();
-        open_opts.write(true);
-        if allow_overwrite {
-            open_opts.create(true).truncate(true);
-        } else {
-            open_opts.create_new(true);
-        }
-        let mut local_file = open_opts
-            .open(local_path)
+        let token = &Uuid::new_v4().simple().to_string()[..8];
+        let part_path = make_local_download_part_path(local_path, token);
+
+        let mut local_file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&part_path)
             .await
-            .with_context(|| format!("failed to create local file '{}'", local_path.display()))?;
+            .with_context(|| format!("failed to create staging download '{}'", part_path.display()))?;
 
         let emit = |pct: u8,
                     transferred: u64,
@@ -455,9 +752,7 @@ impl SftpClientHandle {
 
         let res: Result<()> = async {
             loop {
-                if cancel.load(Ordering::Acquire) {
-                    return Err(anyhow!("download cancelled"));
-                }
+                control.wait_if_paused_or_cancelled("download").await?;
                 let n = remote_file.read(&mut buf).await?;
                 if n == 0 {
                     break;
@@ -487,6 +782,9 @@ impl SftpClientHandle {
             }
             local_file.flush().await?;
             drop(local_file);
+            if control.is_cancelled() {
+                return Err(anyhow!("download cancelled"));
+            }
             if !download_size_matches(received, expected_size) {
                 return Err(anyhow!(
                     "download size mismatch: expected {:?} bytes, received {} bytes",
@@ -494,6 +792,7 @@ impl SftpClientHandle {
                     received
                 ));
             }
+            commit_local_staged_download(&part_path, local_path, allow_overwrite)?;
             Ok(())
         }
         .await;
@@ -504,9 +803,55 @@ impl SftpClientHandle {
                 Ok(())
             }
             Err(err) => {
+                let _ = tokio::fs::remove_file(&part_path).await;
                 emit(last_pct, received, estimator.speed_bps(), None, true, Some(err.to_string()));
                 Err(err)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn staged_local_download_preserves_existing_file_when_overwrite_disallowed() {
+        let dir = std::env::temp_dir().join(format!("fosterm_dl_test_{}", Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("config.txt");
+        let part = make_local_download_part_path(&target, "abcd1234");
+        std::fs::write(&target, b"ORIGINAL").unwrap();
+        std::fs::write(&part, b"NEW_DATA").unwrap();
+
+        // When overwrite is false, commit MUST fail and preserve ORIGINAL while cleaning up .part!
+        let err = commit_local_staged_download(&part, &target, false).unwrap_err();
+        assert!(err.to_string().contains("preserving existing file"));
+        assert_eq!(std::fs::read(&target).unwrap(), b"ORIGINAL");
+        assert!(!part.exists());
+
+        // When overwrite is true, commit replaces atomically and removes .part!
+        std::fs::write(&part, b"UPDATED").unwrap();
+        commit_local_staged_download(&part, &target, true).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"UPDATED");
+        assert!(!part.exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn transfer_control_pauses_resumes_and_cancels_cleanly() {
+        let ctrl = TransferControl::new();
+        ctrl.pause.store(true, Ordering::Release);
+        let ctrl_bg = ctrl.clone();
+        let unpause = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            ctrl_bg.pause.store(false, Ordering::Release);
+        });
+        assert!(ctrl.wait_if_paused_or_cancelled("upload").await.is_ok());
+        unpause.await.unwrap();
+
+        ctrl.cancel.store(true, Ordering::Release);
+        assert!(ctrl.wait_if_paused_or_cancelled("upload").await.is_err());
     }
 }

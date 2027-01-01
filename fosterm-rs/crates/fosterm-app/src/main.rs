@@ -16,6 +16,7 @@ mod shells;
 mod split_layout;
 mod tab_strip;
 mod term_canvas;
+mod transfer_queue;
 mod win_util;
 
 use std::ptr;

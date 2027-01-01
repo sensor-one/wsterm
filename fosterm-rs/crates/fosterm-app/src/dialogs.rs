@@ -6,6 +6,7 @@
 
 #![allow(unsafe_code)]
 
+use crate::transfer_queue::QueueItem;
 use crate::win_util::{
     center_pos_in_hwnd, create_ui_font, get_window_text, scale_px, set_window_text, to_wide,
     window_dpi,
@@ -1544,5 +1545,108 @@ pub fn show_multiline_paste_dialog(
         out_slot.borrow_mut().take()
     } else {
         None
+    }
+}
+
+/// Action returned by the SFTP batch transfer queue details dialog (Task 4.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransferQueueAction {
+    None,
+    TogglePause,
+    RetryFailed,
+    CancelAll,
+    ClearFinished,
+}
+
+/// Modal dialog showing detailed status of every queued, active, failed, and completed SFTP task.
+pub fn show_transfer_queue_dialog(
+    hinst: HINSTANCE,
+    owner: HWND,
+    anchor: HWND,
+    items: &[QueueItem],
+    paused: bool,
+) -> TransferQueueAction {
+    const ID_PAUSE: u16 = 611;
+    const ID_RETRY: u16 = 612;
+    const ID_CANCEL_ALL: u16 = 613;
+    const ID_CLEAR: u16 = 614;
+    const ID_CLOSE: u16 = 615;
+
+    let lines: Vec<String> = if items.is_empty() {
+        vec!["当前标签没有传输队列记录。".to_string()]
+    } else {
+        items
+            .iter()
+            .map(|it| {
+                let dir = match it.direction {
+                    TransferDirection::Upload => "↑上传",
+                    TransferDirection::Download => "↓下载",
+                };
+                format!(
+                    "[{dir}] {} ({}%) — {}",
+                    it.file_name,
+                    it.percent,
+                    it.status.label()
+                )
+            })
+            .collect()
+    };
+
+    let cmd = run_modal_window(
+        hinst,
+        owner,
+        anchor,
+        "SFTP 批量传输队列详情",
+        540,
+        340,
+        |dlg, font, dpi| {
+            let s = |v| scale_px(v, dpi);
+            let lb = mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "LISTBOX",
+                "",
+                WS_BORDER | WS_VSCROLL | LBS_NOINTEGRALHEIGHT as u32 | WS_TABSTOP,
+                s(14),
+                s(14),
+                s(498),
+                s(236),
+                610,
+            );
+            for line in &lines {
+                let w = to_wide(line);
+                unsafe { SendMessageW(lb, LB_ADDSTRING, 0, w.as_ptr() as isize) };
+            }
+            mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "BUTTON",
+                if paused { "继续队列" } else { "暂停队列" },
+                BS_PUSHBUTTON as u32 | WS_TABSTOP,
+                s(14),
+                s(262),
+                s(88),
+                s(28),
+                ID_PAUSE,
+            );
+            mk_ctrl(hinst, dlg, font, "BUTTON", "重试失败项", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(110), s(262), s(92), s(28), ID_RETRY);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "全部取消", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(210), s(262), s(84), s(28), ID_CANCEL_ALL);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "清理已完成", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(302), s(262), s(92), s(28), ID_CLEAR);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "关闭", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(432), s(262), s(80), s(28), ID_CLOSE);
+        },
+        move |_dlg, cmd| match cmd {
+            ID_PAUSE | ID_RETRY | ID_CANCEL_ALL | ID_CLEAR | ID_CLOSE => Some(cmd),
+            _ => None,
+        },
+    );
+
+    match cmd {
+        ID_PAUSE => TransferQueueAction::TogglePause,
+        ID_RETRY => TransferQueueAction::RetryFailed,
+        ID_CANCEL_ALL => TransferQueueAction::CancelAll,
+        ID_CLEAR => TransferQueueAction::ClearFinished,
+        _ => TransferQueueAction::None,
     }
 }

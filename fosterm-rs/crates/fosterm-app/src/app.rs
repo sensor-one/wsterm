@@ -16,7 +16,8 @@ use crate::dialogs::{
     show_auth_prompt_dialog, show_host_key_dialog, show_import_preview_dialog,
     show_multiline_paste_dialog, show_quick_cmd_dialog, show_quick_cmd_manager_dialog,
     show_session_editor_dialog, show_settings_dialog, show_sftp_conflict_dialog,
-    show_storage_error_dialog, show_text_input_dialog, StorageFailureAction,
+    show_storage_error_dialog, show_text_input_dialog, show_transfer_queue_dialog,
+    StorageFailureAction, TransferQueueAction,
 };
 use crate::logger::SessionLogger;
 use crate::pane::{
@@ -33,13 +34,14 @@ use crate::term_canvas::{
     canvas_state_mut, create_canvas_window, invalidate_canvas, CanvasEvent, CanvasState,
     WM_CANVAS_EVENT,
 };
+use crate::transfer_queue::{expand_local_upload_entry, QueueItem};
 use crate::win_util::{
     apply_dark_titlebar, clipboard_get_text, clipboard_set_text, create_ui_font, get_window_text,
     rgb, scale_px, set_window_text, to_wide, window_dpi,
 };
 use fosterm_core::sftp_policy::{
-    format_byte_size, format_transfer_progress, join_remote_path, resolve_transfer_batch,
-    ExistingEntry, TransferCandidate, TransferDirection,
+    format_byte_size, join_remote_path, resolve_transfer_batch, ExistingEntry, TransferCandidate,
+    TransferDirection,
 };
 use fosterm_core::{
     normalize_term_type, parse_quick_command_steps, parse_quick_connect_checked, AppSettings,
@@ -81,7 +83,7 @@ use windows_sys::Win32::UI::Controls::{
     BST_CHECKED, LVCF_SUBITEM, LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVIF_TEXT, LVITEMW,
     LVM_DELETEALLITEMS, LVM_GETNEXTITEM, LVM_INSERTCOLUMNW, LVM_INSERTITEMW,
     LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMTEXTW, LVNI_SELECTED, LVS_EX_FULLROWSELECT,
-    LVS_REPORT, LVS_SHOWSELALWAYS, LVS_SINGLESEL, NMHDR, NM_DBLCLK, NM_RCLICK, PBM_SETPOS,
+    LVS_REPORT, LVS_SHOWSELALWAYS, NMHDR, NM_DBLCLK, NM_RCLICK, PBM_SETPOS,
     PBM_SETRANGE, SB_SETTEXTW, TVE_EXPAND, TVGN_CARET, TVHITTESTINFO, TVIF_TEXT, TVINSERTSTRUCTW,
     TVITEMW, TVI_LAST, TVI_ROOT, TVM_DELETEITEM, TVM_EXPAND, TVM_GETNEXTITEM, TVM_HITTEST,
     TVM_INSERTITEMW, TVM_SELECTITEM, TVS_HASBUTTONS, TVS_HASLINES, TVS_LINESATROOT,
@@ -168,6 +170,7 @@ const IDM_CONNECT_SFTP: u16 = 1201;
 const IDM_LOCATE_SFTP_CWD: u16 = 1202;
 const IDM_SETTINGS: u16 = 1203;
 const IDM_QCMD_MANAGE: u16 = 1204;
+const IDM_OPEN_STANDALONE_SFTP: u16 = 1205;
 const IDM_ABOUT: u16 = 1301;
 
 // Context menu IDs
@@ -175,6 +178,7 @@ const IDM_CTX_SESS_CONNECT: u16 = 1501;
 const IDM_CTX_SESS_EDIT: u16 = 1502;
 const IDM_CTX_SESS_RENAME: u16 = 1504;
 const IDM_CTX_SESS_DUPLICATE: u16 = 1505;
+const IDM_CTX_SESS_OPEN_SFTP: u16 = 1506;
 const IDM_CTX_SESS_DELETE: u16 = 1503;
 
 const IDM_CTX_SFTP_DOWNLOAD: u16 = 1601;
@@ -218,6 +222,11 @@ const IDC_SFTP_LIST: u16 = 2212;
 const IDC_SFTP_PROG_LABEL: u16 = 2213;
 const IDC_SFTP_PROG_BAR: u16 = 2214;
 const IDC_SFTP_CANCEL: u16 = 2215;
+const IDC_SFTP_UPLOAD_DIR: u16 = 2216;
+const IDC_SFTP_HIDDEN: u16 = 2217;
+const IDC_SFTP_PAUSE: u16 = 2218;
+const IDC_SFTP_RETRY: u16 = 2219;
+const IDC_SFTP_QUEUE_DLG: u16 = 2220;
 
 const IDC_QCMD_GROUP: u16 = 2301;
 const IDC_QCMD_ADD: u16 = 2302;
@@ -322,9 +331,12 @@ struct MainApp {
     sftp_btn_up: HWND,
     sftp_btn_refresh: HWND,
     sftp_btn_locate: HWND,
+    sftp_btn_hidden: HWND,
     sftp_btn_upload: HWND,
+    sftp_btn_upload_dir: HWND,
     sftp_btn_download: HWND,
     sftp_btn_mkdir: HWND,
+    sftp_btn_queue: HWND,
     sftp_btn_connect: HWND,
     sftp_btn_swap: HWND,
     sftp_path_edit: HWND,
@@ -332,6 +344,8 @@ struct MainApp {
     sftp_list: HWND,
     sftp_prog_lbl: HWND,
     sftp_prog_bar: HWND,
+    sftp_btn_pause: HWND,
+    sftp_btn_retry: HWND,
     sftp_btn_cancel: HWND,
 
     // Center terminal workspace + M2 Find Bar + M3 Multi-Pane Splits + Autocomplete Popup
@@ -494,9 +508,12 @@ impl MainApp {
             sftp_btn_up: ptr::null_mut(),
             sftp_btn_refresh: ptr::null_mut(),
             sftp_btn_locate: ptr::null_mut(),
+            sftp_btn_hidden: ptr::null_mut(),
             sftp_btn_upload: ptr::null_mut(),
+            sftp_btn_upload_dir: ptr::null_mut(),
             sftp_btn_download: ptr::null_mut(),
             sftp_btn_mkdir: ptr::null_mut(),
+            sftp_btn_queue: ptr::null_mut(),
             sftp_btn_connect: ptr::null_mut(),
             sftp_btn_swap: ptr::null_mut(),
             sftp_path_edit: ptr::null_mut(),
@@ -504,6 +521,8 @@ impl MainApp {
             sftp_list: ptr::null_mut(),
             sftp_prog_lbl: ptr::null_mut(),
             sftp_prog_bar: ptr::null_mut(),
+            sftp_btn_pause: ptr::null_mut(),
+            sftp_btn_retry: ptr::null_mut(),
             sftp_btn_cancel: ptr::null_mut(),
             tab_strip: ptr::null_mut(),
             find_bar_visible: false,
@@ -634,6 +653,7 @@ impl MainApp {
             let tools_menu = CreatePopupMenu();
             append_menu_item(tools_menu, IDM_CONNECT_SFTP, "连接当前会话 SFTP");
             append_menu_item(tools_menu, IDM_LOCATE_SFTP_CWD, "定位 SFTP 到 SSH 当前目录");
+            append_menu_item(tools_menu, IDM_OPEN_STANDALONE_SFTP, "打开当前主机独立 SFTP 标签页");
             AppendMenuW(tools_menu, MF_SEPARATOR, 0, ptr::null());
             append_menu_item(tools_menu, IDM_QCMD_MANAGE, "管理快捷命令...");
             AppendMenuW(tools_menu, MF_SEPARATOR, 0, ptr::null());
@@ -719,6 +739,10 @@ impl MainApp {
             };
             set_menu(IDM_CONNECT_SFTP, is_ssh_connected && !has_sftp);
             set_menu(IDM_LOCATE_SFTP_CWD, has_sftp);
+            set_menu(
+                IDM_OPEN_STANDALONE_SFTP,
+                pane.map(|p| p.protocol == Protocol::Ssh).unwrap_or(false),
+            );
             set_menu(IDM_TAB_DISCONNECT, is_connected);
             set_menu(IDM_TAB_RECONNECT, has_tab);
             set_menu(IDM_TAB_RECONNECT_ALL, has_tab);
@@ -751,10 +775,15 @@ impl MainApp {
             set_btn(self.sftp_btn_up, has_sftp);
             set_btn(self.sftp_btn_refresh, has_sftp);
             set_btn(self.sftp_btn_locate, has_sftp);
+            set_btn(self.sftp_btn_hidden, has_sftp);
             set_btn(self.sftp_btn_upload, has_sftp);
+            set_btn(self.sftp_btn_upload_dir, has_sftp);
             set_btn(self.sftp_btn_download, has_sftp);
             set_btn(self.sftp_btn_mkdir, has_sftp);
+            set_btn(self.sftp_btn_queue, has_tab);
             set_btn(self.sftp_btn_go, has_sftp);
+            let failed_n = pane.map(|p| p.sftp.queue.failed_count()).unwrap_or(0);
+            set_btn(self.sftp_btn_retry, failed_n > 0);
         }
     }
 
@@ -843,9 +872,12 @@ impl MainApp {
         self.sftp_btn_up = mk_child(self.hinst, self.sftp_host, self.ui_font, "BUTTON", "..", BS_PUSHBUTTON as u32, IDC_SFTP_UP);
         self.sftp_btn_refresh = mk_child(self.hinst, self.sftp_host, self.ui_font, "BUTTON", "刷新", BS_PUSHBUTTON as u32, IDC_SFTP_REFRESH);
         self.sftp_btn_locate = mk_child(self.hinst, self.sftp_host, self.ui_font, "BUTTON", "定位", BS_PUSHBUTTON as u32, IDC_SFTP_LOCATE);
+        self.sftp_btn_hidden = mk_child(self.hinst, self.sftp_host, self.ui_font, "BUTTON", ".*", BS_PUSHBUTTON as u32, IDC_SFTP_HIDDEN);
         self.sftp_btn_upload = mk_child(self.hinst, self.sftp_host, self.ui_font, "BUTTON", "上传", BS_PUSHBUTTON as u32, IDC_SFTP_UPLOAD);
+        self.sftp_btn_upload_dir = mk_child(self.hinst, self.sftp_host, self.ui_font, "BUTTON", "传目录", BS_PUSHBUTTON as u32, IDC_SFTP_UPLOAD_DIR);
         self.sftp_btn_download = mk_child(self.hinst, self.sftp_host, self.ui_font, "BUTTON", "下载", BS_PUSHBUTTON as u32, IDC_SFTP_DOWNLOAD);
         self.sftp_btn_mkdir = mk_child(self.hinst, self.sftp_host, self.ui_font, "BUTTON", "+目录", BS_PUSHBUTTON as u32, IDC_SFTP_MKDIR);
+        self.sftp_btn_queue = mk_child(self.hinst, self.sftp_host, self.ui_font, "BUTTON", "队列", BS_PUSHBUTTON as u32, IDC_SFTP_QUEUE_DLG);
         self.sftp_btn_connect = mk_child(self.hinst, self.sftp_host, self.ui_font, "BUTTON", "连SFTP", BS_PUSHBUTTON as u32, IDC_SFTP_CONNECT);
         self.sftp_btn_swap = mk_child(self.hinst, self.sftp_host, self.ui_font, "BUTTON", "⇄", BS_PUSHBUTTON as u32, IDC_SFTP_SWAP);
         self.sftp_path_edit = mk_child(self.hinst, self.sftp_host, self.ui_font, "EDIT", "~", WS_BORDER | ES_AUTOHSCROLL as u32, IDC_SFTP_PATH);
@@ -856,7 +888,7 @@ impl MainApp {
             self.ui_font,
             "SysListView32",
             "",
-            WS_BORDER | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_VSCROLL,
+            WS_BORDER | LVS_REPORT | LVS_SHOWSELALWAYS | WS_VSCROLL,
             IDC_SFTP_LIST,
         );
         unsafe {
@@ -865,11 +897,13 @@ impl MainApp {
             add_lv_column(self.sftp_list, 1, "大小", 68);
             add_lv_column(self.sftp_list, 2, "类型", 52);
         }
-        self.sftp_prog_lbl = mk_child(self.hinst, self.sftp_host, self.ui_font, "STATIC", "按需连接 SFTP（拖拽文件至此可上传）", 0, IDC_SFTP_PROG_LABEL);
+        self.sftp_prog_lbl = mk_child(self.hinst, self.sftp_host, self.ui_font, "STATIC", "按需连接 SFTP（支持拖拽文件/目录）", 0, IDC_SFTP_PROG_LABEL);
         self.sftp_prog_bar = mk_child(self.hinst, self.sftp_host, self.ui_font, "msctls_progress32", "", 0, IDC_SFTP_PROG_BAR);
         unsafe {
             SendMessageW(self.sftp_prog_bar, PBM_SETRANGE, 0, (100isize) << 16);
         }
+        self.sftp_btn_pause = mk_child(self.hinst, self.sftp_host, self.ui_font, "BUTTON", "暂停", BS_PUSHBUTTON as u32, IDC_SFTP_PAUSE);
+        self.sftp_btn_retry = mk_child(self.hinst, self.sftp_host, self.ui_font, "BUTTON", "重试", BS_PUSHBUTTON as u32, IDC_SFTP_RETRY);
         self.sftp_btn_cancel = mk_child(self.hinst, self.sftp_host, self.ui_font, "BUTTON", "取消", BS_PUSHBUTTON as u32, IDC_SFTP_CANCEL);
 
         self.tab_strip = create_tab_strip(
@@ -2188,12 +2222,13 @@ impl MainApp {
             let mut x = pad;
             let y1 = pad;
             for &(btn, bw) in &[
-                (self.sftp_btn_home, s(24)),
-                (self.sftp_btn_up, s(24)),
-                (self.sftp_btn_refresh, s(40)),
-                (self.sftp_btn_locate, s(40)),
-                (self.sftp_btn_connect, s(54)),
-                (self.sftp_btn_swap, s(26)),
+                (self.sftp_btn_home, s(22)),
+                (self.sftp_btn_up, s(22)),
+                (self.sftp_btn_refresh, s(38)),
+                (self.sftp_btn_locate, s(38)),
+                (self.sftp_btn_hidden, s(24)),
+                (self.sftp_btn_connect, s(50)),
+                (self.sftp_btn_swap, s(24)),
             ] {
                 MoveWindow(btn, x, y1, bw, bh, 1);
                 x += bw + s(3);
@@ -2202,9 +2237,11 @@ impl MainApp {
             let y2 = y1 + bh + s(3);
             let mut x2 = pad;
             for &(btn, bw) in &[
-                (self.sftp_btn_upload, s(46)),
-                (self.sftp_btn_download, s(46)),
-                (self.sftp_btn_mkdir, s(48)),
+                (self.sftp_btn_upload, s(42)),
+                (self.sftp_btn_upload_dir, s(52)),
+                (self.sftp_btn_download, s(42)),
+                (self.sftp_btn_mkdir, s(46)),
+                (self.sftp_btn_queue, s(42)),
             ] {
                 MoveWindow(btn, x2, y2, bw, bh, 1);
                 x2 += bw + s(3);
@@ -2215,25 +2252,40 @@ impl MainApp {
             MoveWindow(self.sftp_path_edit, pad, y3, (w - pad * 3 - go_w).max(40), bh, 1);
             MoveWindow(self.sftp_btn_go, w - pad - go_w, y3, go_w, bh, 1);
 
-            let has_transfer = self
+            let show_queue_bar = self
                 .active_pane_ref()
-                .and_then(|t| t.sftp.active_transfer.as_ref())
-                .is_some();
-            let footer_h = if has_transfer { s(48) } else { s(22) };
+                .map(|t| t.sftp.queue.has_active_work() || t.sftp.queue.failed_count() > 0)
+                .unwrap_or(false);
+            let footer_h = if show_queue_bar { s(48) } else { s(22) };
             let list_top = y3 + bh + s(4);
             let list_h = (h - list_top - footer_h - pad).max(40);
             MoveWindow(self.sftp_list, pad, list_top, (w - pad * 2).max(40), list_h, 1);
 
             let fy = list_top + list_h + s(4);
             MoveWindow(self.sftp_prog_lbl, pad, fy, (w - pad * 2).max(40), s(18), 1);
-            if has_transfer {
+            if show_queue_bar {
                 ShowWindow(self.sftp_prog_bar, SW_SHOW);
+                ShowWindow(self.sftp_btn_pause, SW_SHOW);
+                ShowWindow(self.sftp_btn_retry, SW_SHOW);
                 ShowWindow(self.sftp_btn_cancel, SW_SHOW);
-                let cancel_w = s(44);
-                MoveWindow(self.sftp_prog_bar, pad, fy + s(20), (w - pad * 3 - cancel_w).max(40), s(18), 1);
-                MoveWindow(self.sftp_btn_cancel, w - pad - cancel_w, fy + s(19), cancel_w, s(20), 1);
+                let btn_w = s(40);
+                let right_btns = btn_w * 3 + s(6);
+                MoveWindow(
+                    self.sftp_prog_bar,
+                    pad,
+                    fy + s(20),
+                    (w - pad * 3 - right_btns).max(36),
+                    s(18),
+                    1,
+                );
+                let bx = w - pad - right_btns;
+                MoveWindow(self.sftp_btn_pause, bx, fy + s(19), btn_w, s(20), 1);
+                MoveWindow(self.sftp_btn_retry, bx + btn_w + s(3), fy + s(19), btn_w, s(20), 1);
+                MoveWindow(self.sftp_btn_cancel, bx + (btn_w + s(3)) * 2, fy + s(19), btn_w, s(20), 1);
             } else {
                 ShowWindow(self.sftp_prog_bar, SW_HIDE);
+                ShowWindow(self.sftp_btn_pause, SW_HIDE);
+                ShowWindow(self.sftp_btn_retry, SW_HIDE);
                 ShowWindow(self.sftp_btn_cancel, SW_HIDE);
             }
         }
@@ -2506,6 +2558,7 @@ impl MainApp {
         override_password: Option<String>,
         cols: u16,
         rows: u16,
+        force_auto_sftp: bool,
     ) -> (
         Option<fosterm_net::TransportHandle>,
         Option<mpsc::Receiver<TransportEvent>>,
@@ -2578,7 +2631,7 @@ impl MainApp {
                     keepalive_secs: self.settings.ssh_keepalive_secs,
                     cols,
                     rows,
-                    auto_open_sftp: self.settings.auto_connect_sftp,
+                    auto_open_sftp: force_auto_sftp || self.settings.auto_connect_sftp,
                 };
                 let (h, rx) = spawn_ssh(self.rt.handle(), params, wake);
                 (
@@ -2596,6 +2649,7 @@ impl MainApp {
         session: &SessionConfig,
         override_password: Option<String>,
         initial_rect: RECT,
+        sftp_only_tab: bool,
     ) -> PaneId {
         let pane_id = PaneId(self.next_pane_id);
         self.next_pane_id += 1;
@@ -2632,10 +2686,23 @@ impl MainApp {
 
         let mut engine = TerminalEngine::new(cols, rows, self.settings.scrollback_lines);
         engine.set_cell_metrics(cell_w, cell_h);
+        if sftp_only_tab {
+            let banner = format!(
+                "\x1b[36m[独立 SFTP 会话] {} ({}@{}:{})\x1b[0m\r\n\
+                 SFTP 子系统正在自动连接，文件浏览/上传/下载/批量队列请直接在侧边 SFTP 面板操作。\r\n\r\n",
+                session.name, session.username, session.host, session.port
+            );
+            let _ = engine.feed(banner.as_bytes());
+        }
 
         let term_type = normalize_term_type(&session.term_type);
-        let (transport, event_rx, status, status_text) =
-            self.spawn_transport_for_session(session, override_password, cols as u16, rows as u16);
+        let (transport, event_rx, status, status_text) = self.spawn_transport_for_session(
+            session,
+            override_password,
+            cols as u16,
+            rows as u16,
+            sftp_only_tab,
+        );
 
         let saved_session_id = if self.sessions.iter().any(|s| s.id == session.id) {
             let _ = self.storage.mark_session_connected(&session.id);
@@ -2644,6 +2711,11 @@ impl MainApp {
         } else {
             None
         };
+        let title = if sftp_only_tab {
+            format!("[SFTP] {}", session.name)
+        } else {
+            session.name.clone()
+        };
         let pane = TerminalPane {
             pane_id,
             epoch,
@@ -2651,7 +2723,7 @@ impl MainApp {
             alive_token: Arc::new(AtomicBool::new(true)),
             session_id: saved_session_id,
             launch_config: session.clone(),
-            title: session.name.clone(),
+            title,
             protocol: session.protocol,
             term_type,
             status,
@@ -2669,6 +2741,7 @@ impl MainApp {
             transport,
             event_rx,
             sftp: TabSftpState::new(),
+            sftp_only_tab,
             quick_cmd_group: session.quick_cmd_group.clone(),
             last_pty_size: (cols as u16, rows as u16),
         };
@@ -2687,9 +2760,34 @@ impl MainApp {
         insert_idx: usize,
     ) {
         let rc = self.center_canvas_rc;
-        let pane_id = self.create_pane(session, override_password, rc);
+        let pane_id = self.create_pane(session, override_password, rc, false);
         let pos = insert_idx.min(self.workspaces.len());
         self.workspaces.insert(pos, TabWorkspace::new(pane_id));
+        self.activate_tab(pos);
+    }
+
+    /// Open a dedicated standalone SFTP tab for an SSH session (Task 4.1).
+    fn open_standalone_sftp_tab(&mut self, session: &SessionConfig) {
+        if session.protocol != Protocol::Ssh {
+            self.toast_msg = "独立 SFTP 标签仅支持 SSH 会话".to_string();
+            self.update_status_bar();
+            return;
+        }
+        // Make sure the SFTP panel is visible & comfortably wide.
+        if self.right_panel == SidePanelKind::Sftp {
+            self.show_right = true;
+            self.right_w = self.right_w.max(360);
+        } else {
+            self.show_left = true;
+            self.left_w = self.left_w.max(360);
+        }
+        self.sync_menu_checks();
+        self.relayout();
+        let rc = self.center_canvas_rc;
+        let pane_id = self.create_pane(session, None, rc, true);
+        let pos = self.workspaces.len();
+        self.workspaces.insert(pos, TabWorkspace::new(pane_id));
+        self.toast_msg = format!("已打开独立 SFTP 标签「{}」", session.name);
         self.activate_tab(pos);
     }
 
@@ -2712,7 +2810,7 @@ impl MainApp {
                 old.send_bytes(bytes);
             }
         }
-        let new_pid = self.create_pane(&cfg, None, self.center_canvas_rc);
+        let new_pid = self.create_pane(&cfg, None, self.center_canvas_rc, false);
         if let Some(ws) = self.workspaces.get_mut(self.active_tab) {
             ws.split_focused(new_pid, orientation);
         }
@@ -2778,11 +2876,10 @@ impl MainApp {
             return self.close_tab(idx);
         }
         let pid = ws.focused_pane;
-        if let Some(tr) = self.pane_by_id(pid).and_then(|p| p.sftp.active_transfer.as_ref()) {
+        if self.pane_by_id(pid).map(|p| p.sftp.queue.has_active_work()).unwrap_or(false) {
             let title = self.pane_by_id(pid).map(|p| p.title.clone()).unwrap_or_default();
             let msg = to_wide(&format!(
-                "分屏窗格「{title}」正在进行 SFTP 文件传输（{}，{}%），确定中止并关闭该窗格吗？",
-                tr.file_name, tr.percent
+                "分屏窗格「{title}」仍有 SFTP 传输队列未完成，确定中止传输并关闭该窗格吗？"
             ));
             let ttl = to_wide("文件传输进行中");
             let ans = unsafe {
@@ -2822,11 +2919,12 @@ impl MainApp {
 
     /// Reconnect a specific pane IN PLACE (increments `ConnectionEpoch`, Task 1.4).
     fn reconnect_pane(&mut self, pane_id: PaneId) {
-        let Some((cfg, cols, rows)) = self.pane_by_id(pane_id).map(|p| {
+        let Some((cfg, cols, rows, sftp_only)) = self.pane_by_id(pane_id).map(|p| {
             (
                 p.launch_config.clone(),
                 p.engine.cols() as u16,
                 p.engine.rows() as u16,
+                p.sftp_only_tab,
             )
         }) else {
             return;
@@ -2835,7 +2933,7 @@ impl MainApp {
             p.shutdown();
         }
         let (transport, event_rx, status, status_text) =
-            self.spawn_transport_for_session(&cfg, None, cols, rows);
+            self.spawn_transport_for_session(&cfg, None, cols, rows, sftp_only);
 
         let new_epoch = ConnectionEpoch(self.next_epoch);
         self.next_epoch += 1;
@@ -3087,11 +3185,10 @@ impl MainApp {
         };
         let pane_ids = ws.pane_ids();
         for &pid in &pane_ids {
-            if let Some(tr) = self.pane_by_id(pid).and_then(|p| p.sftp.active_transfer.as_ref()) {
+            if self.pane_by_id(pid).map(|p| p.sftp.queue.has_active_work()).unwrap_or(false) {
                 let title = self.pane_by_id(pid).map(|p| p.title.clone()).unwrap_or_default();
                 let msg = to_wide(&format!(
-                    "标签「{title}」正在进行 SFTP 文件传输（{}，{}%），确定中止传输并关闭该标签吗？",
-                    tr.file_name, tr.percent
+                    "标签「{title}」仍有 SFTP 传输队列未完成，确定中止传输并关闭该标签吗？"
                 ));
                 let ttl = to_wide("文件传输进行中");
                 let ans = unsafe {
@@ -3235,6 +3332,7 @@ impl MainApp {
         self.wake_pending.store(false, Ordering::Release);
 
         let mut dirty_visible_panes: Vec<PaneId> = Vec::new();
+        let mut panes_to_kick_queue: Vec<PaneId> = Vec::new();
         let mut active_status_dirty = false;
         let mut tabs_changed = false;
         let mut sftp_changed = false;
@@ -3398,14 +3496,19 @@ impl MainApp {
                         }
                     }
                     SftpAsyncMsg::Progress(prog) => {
-                        if prog.finished {
-                            self.panes[idx].sftp.active_transfer = None;
-                            self.panes[idx].sftp.cancel_flag = None;
-                            self.panes[idx].sftp.status_line = match prog.error {
-                                Some(err) => format!("传输失败: {err}"),
-                                None => format!("已完成: {}", prog.file_name),
-                            };
-                            if matches!(prog.direction, TransferDirection::Upload) {
+                        let finished = prog.finished;
+                        let was_upload_ok = finished
+                            && matches!(prog.direction, TransferDirection::Upload)
+                            && prog.error.is_none();
+                        self.panes[idx].sftp.queue.apply_progress(&prog);
+                        if let Some(summary) = self.panes[idx].sftp.queue.summary_line() {
+                            self.panes[idx].sftp.status_line = summary;
+                        }
+                        if finished {
+                            if !panes_to_kick_queue.contains(&pid) {
+                                panes_to_kick_queue.push(pid);
+                            }
+                            if was_upload_ok {
                                 if let Some(client) = self.panes[idx].sftp.client.clone() {
                                     let tx = self.panes[idx].sftp.async_tx.clone();
                                     let dir = self.panes[idx].sftp.current_path.clone();
@@ -3418,8 +3521,6 @@ impl MainApp {
                                     });
                                 }
                             }
-                        } else {
-                            self.panes[idx].sftp.active_transfer = Some(prog);
                         }
                         if is_focused {
                             sftp_changed = true;
@@ -3427,6 +3528,10 @@ impl MainApp {
                     }
                 }
             }
+        }
+
+        for pid in panes_to_kick_queue {
+            self.kick_sftp_queue(pid);
         }
 
         self.update_sync_flush_timer();
@@ -3455,7 +3560,28 @@ impl MainApp {
         }
     }
 
-    // ==================== SFTP Panel Actions & Panel-Scoped Conflict Modal ====================
+    // ==================== SFTP Panel Actions, Batch Transfer Queue & Conflict Modal ====================
+
+    fn selected_sftp_indices(&self) -> Vec<usize> {
+        let mut out = Vec::new();
+        let mut cur: isize = -1;
+        loop {
+            let next = unsafe {
+                SendMessageW(
+                    self.sftp_list,
+                    LVM_GETNEXTITEM,
+                    cur as usize,
+                    LVNI_SELECTED as isize,
+                )
+            };
+            if next < 0 {
+                break;
+            }
+            out.push(next as usize);
+            cur = next;
+        }
+        out
+    }
 
     fn refresh_sftp_list_ui(&self) {
         unsafe {
@@ -3468,7 +3594,8 @@ impl MainApp {
         };
         set_window_text(self.sftp_path_edit, &tab.sftp.current_path);
 
-        for (i, entry) in tab.sftp.entries.iter().enumerate() {
+        let visible = tab.sftp.visible_entries();
+        for (i, entry) in visible.iter().enumerate() {
             let icon_name = if entry.is_dir {
                 format!("[DIR] {}", entry.name)
             } else if entry.is_symlink {
@@ -3487,28 +3614,138 @@ impl MainApp {
             lv_insert_row(self.sftp_list, i as i32, &icon_name, &size_str, kind_str);
         }
 
-        if let Some(prog) = tab.sftp.active_transfer.as_ref() {
-            let dir_lbl = match prog.direction {
-                TransferDirection::Upload => "上传",
-                TransferDirection::Download => "下载",
-            };
-            let txt = format!(
-                "{dir_lbl} {}  {}",
-                prog.file_name,
-                format_transfer_progress(
-                    prog.percent,
-                    prog.transferred,
-                    prog.total,
-                    prog.speed_bps,
-                    prog.eta_secs,
-                    true,
-                )
-            );
-            set_window_text(self.sftp_prog_lbl, &txt);
-            unsafe { SendMessageW(self.sftp_prog_bar, PBM_SETPOS, prog.percent as usize, 0) };
+        set_window_text(
+            self.sftp_btn_pause,
+            if tab.sftp.queue.paused { "继续" } else { "暂停" },
+        );
+        if let Some(summary) = tab.sftp.queue.summary_line() {
+            set_window_text(self.sftp_prog_lbl, &summary);
+            let pct = tab.sftp.queue.active_item().map(|i| i.percent).unwrap_or(100);
+            unsafe { SendMessageW(self.sftp_prog_bar, PBM_SETPOS, pct as usize, 0) };
         } else {
             set_window_text(self.sftp_prog_lbl, &tab.sftp.status_line);
+            unsafe { SendMessageW(self.sftp_prog_bar, PBM_SETPOS, 0, 0) };
         }
+    }
+
+    /// Start the next queued SFTP task for `pane_id` if no worker is currently active.
+    fn kick_sftp_queue(&mut self, pane_id: PaneId) {
+        let wake = self.wake_callback();
+        let job = {
+            let Some(pane) = self.pane_by_id_mut(pane_id) else {
+                return;
+            };
+            if pane.sftp.queue.worker_running || pane.sftp.queue.paused {
+                return;
+            }
+            let Some(client) = pane.sftp.client.clone() else {
+                return;
+            };
+            let Some(item) = pane.sftp.queue.take_next_pending() else {
+                return;
+            };
+            let control = pane.sftp.queue.control.clone();
+            let tx = pane.sftp.async_tx.clone();
+            (client, item, control, tx)
+        };
+
+        let (client, item, control, tx) = job;
+        self.rt.spawn(async move {
+            let (ptx, mut prx) = mpsc::unbounded_channel();
+            let fwd_tx = tx.clone();
+            let fwd_wake = wake.clone();
+            let fwd = tokio::spawn(async move {
+                while let Some(u) = prx.recv().await {
+                    let _ = fwd_tx.send(SftpAsyncMsg::Progress(u));
+                    fwd_wake();
+                }
+            });
+            match item.direction {
+                TransferDirection::Upload => {
+                    let _ = client
+                        .upload_file(
+                            item.id,
+                            &item.local_path,
+                            &item.remote_path,
+                            item.allow_overwrite,
+                            control,
+                            ptx,
+                            wake.clone(),
+                        )
+                        .await;
+                }
+                TransferDirection::Download => {
+                    let _ = client
+                        .download_file(
+                            item.id,
+                            &item.remote_path,
+                            &item.local_path,
+                            item.allow_overwrite,
+                            control,
+                            ptx,
+                            wake.clone(),
+                        )
+                        .await;
+                }
+            }
+            let _ = fwd.await;
+            wake();
+        });
+    }
+
+    fn open_sftp_queue_dialog(&mut self) {
+        let Some(pid) = self.active_pane_id() else {
+            return;
+        };
+        let (items, paused) = match self.pane_by_id(pid) {
+            Some(p) => (p.sftp.queue.items.clone(), p.sftp.queue.paused),
+            None => return,
+        };
+        let action = show_transfer_queue_dialog(
+            self.hinst,
+            self.hwnd,
+            self.sftp_host,
+            &items,
+            paused,
+        );
+        match action {
+            TransferQueueAction::TogglePause => {
+                let resumed = if let Some(p) = self.pane_by_id_mut(pid) {
+                    !p.sftp.queue.toggle_pause()
+                } else {
+                    false
+                };
+                if resumed {
+                    self.kick_sftp_queue(pid);
+                }
+            }
+            TransferQueueAction::RetryFailed => {
+                let n = self
+                    .pane_by_id_mut(pid)
+                    .map(|p| p.sftp.queue.retry_failed())
+                    .unwrap_or(0);
+                if n > 0 {
+                    self.kick_sftp_queue(pid);
+                    self.toast_msg = format!("已重新入队 {n} 个失败传输项");
+                }
+            }
+            TransferQueueAction::CancelAll => {
+                if let Some(p) = self.pane_by_id_mut(pid) {
+                    p.sftp.queue.cancel_all();
+                }
+                self.toast_msg = "已取消所有待传和进行中的 SFTP 任务".to_string();
+            }
+            TransferQueueAction::ClearFinished => {
+                if let Some(p) = self.pane_by_id_mut(pid) {
+                    p.sftp.queue.clear_finished();
+                }
+            }
+            TransferQueueAction::None => return,
+        }
+        self.refresh_sftp_list_ui();
+        self.sync_action_states();
+        self.relayout();
+        self.update_status_bar();
     }
 
     fn sftp_connect_current(&mut self) {
@@ -3558,40 +3795,45 @@ impl MainApp {
     fn sftp_locate_cwd(&mut self) {
         let cwd = self
             .active_pane_ref()
-            .and_then(|t| t.engine.current_cwd().map(|s| s.to_string()));
+            .and_then(|t| t.engine.current_cwd().map(|s| s.trim().to_string()))
+            .filter(|s| !s.is_empty());
         if let Some(p) = cwd {
             self.sftp_navigate(p);
         } else {
-            self.toast_msg = "未能探测到 SSH 当前工作目录".to_string();
+            // Preserve the user's current manual SFTP directory on failure (Task 4.1)!
+            self.toast_msg = "未能探测到 SSH 当前工作目录，已保留当前 SFTP 目录".to_string();
             self.update_status_bar();
         }
     }
 
-    fn sftp_upload_paths(&mut self, files: Vec<PathBuf>) {
-        if files.is_empty() {
+    fn sftp_upload_paths(&mut self, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
             return;
         }
-        let Some(tab) = self.active_pane_ref() else {
+        let Some(pid) = self.active_pane_id() else {
             return;
         };
-        let Some(client) = tab.sftp.client.clone() else {
+        let Some((client, remote_dir)) = self
+            .pane_by_id(pid)
+            .and_then(|t| t.sftp.client.clone().map(|c| (c, t.sftp.current_path.clone())))
+        else {
             self.toast_msg = "请先连接 SFTP 后再上传".to_string();
             self.update_status_bar();
             return;
         };
-        let remote_dir = tab.sftp.current_path.clone();
+
         let mut candidates = Vec::new();
         let mut names = Vec::new();
-        for p in files {
+        for p in paths {
             if let Ok(meta) = std::fs::metadata(&p) {
-                if meta.is_file() {
+                if meta.is_file() || meta.is_dir() {
                     if let Some(name) = p.file_name().map(|n| n.to_string_lossy().into_owned()) {
                         names.push(name.clone());
                         candidates.push(TransferCandidate {
                             source_path: p.display().to_string(),
                             file_name: name,
-                            is_dir: false,
-                            size: meta.len(),
+                            is_dir: meta.is_dir(),
+                            size: if meta.is_dir() { 0 } else { meta.len() },
                             modified: None,
                         });
                     }
@@ -3605,7 +3847,7 @@ impl MainApp {
         let existing = match self.rt.block_on(client.stat_existing_in_dir(&remote_dir, &names)) {
             Ok(map) => map,
             Err(e) => {
-                self.toast_msg = format!("检查远端同名文件失败，已中止上传: {e}");
+                self.toast_msg = format!("检查远端同名项失败，已中止上传: {e}");
                 self.update_status_bar();
                 return;
             }
@@ -3637,95 +3879,106 @@ impl MainApp {
             return;
         }
 
-        let wake = self.wake_callback();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let Some(tab_mut) = self.active_pane_mut() else {
-            return;
-        };
-        tab_mut.sftp.cancel_flag = Some(cancel.clone());
-        let tx = tab_mut.sftp.async_tx.clone();
-        let tasks = batch.tasks;
-
-        self.rt.spawn(async move {
-            for task in tasks {
-                if cancel.load(Ordering::Acquire) {
-                    break;
-                }
-                let (ptx, mut prx) = mpsc::unbounded_channel();
-                let fwd_tx = tx.clone();
-                let fwd_wake = wake.clone();
-                let fwd = tokio::spawn(async move {
-                    while let Some(u) = prx.recv().await {
-                        let _ = fwd_tx.send(SftpAsyncMsg::Progress(u));
-                        fwd_wake();
+        // Expand files AND recursive directories into flat ordered queue items!
+        let mut queue_items = Vec::new();
+        for task in batch.tasks {
+            let local_root = PathBuf::from(&task.local_path);
+            match expand_local_upload_entry(&local_root, &task.remote_path) {
+                Ok(expanded) => {
+                    for (local_file, remote_file, size) in expanded {
+                        let fname = local_file
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| remote_file.clone());
+                        queue_items.push(QueueItem::new(
+                            TransferDirection::Upload,
+                            fname,
+                            local_file,
+                            remote_file,
+                            task.allow_overwrite || task.is_dir,
+                            Some(size),
+                        ));
                     }
-                });
-                let _ = client
-                    .upload_file(
-                        Uuid::new_v4().to_string(),
-                        std::path::Path::new(&task.local_path),
-                        &task.remote_path,
-                        task.allow_overwrite,
-                        cancel.clone(),
-                        ptx,
-                        wake.clone(),
-                    )
-                    .await;
-                let _ = fwd.await;
+                }
+                Err(e) => {
+                    self.toast_msg = format!("扫描本地路径失败 ({}): {e}", task.local_path);
+                }
             }
-            wake();
-        });
+        }
+        if queue_items.is_empty() {
+            self.toast_msg = "所选目录中没有可上传的文件".to_string();
+            self.update_status_bar();
+            return;
+        }
+
+        let enqueued = queue_items.len();
+        if let Some(p) = self.pane_by_id_mut(pid) {
+            p.sftp.queue.enqueue(queue_items);
+        }
+        self.kick_sftp_queue(pid);
+        self.toast_msg = format!("已加入 SFTP 上传队列（共 {enqueued} 个文件）");
+        self.refresh_sftp_list_ui();
+        self.sync_action_states();
+        self.relayout();
+        self.update_status_bar();
     }
 
     fn sftp_download_selected(&mut self) {
-        let sel_idx = unsafe {
-            SendMessageW(self.sftp_list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize)
-        };
-        if sel_idx < 0 {
-            self.toast_msg = "请先在 SFTP 列表中选择一个文件".to_string();
+        let sel_indices = self.selected_sftp_indices();
+        if sel_indices.is_empty() {
+            self.toast_msg = "请先在 SFTP 列表中选择一个或多个文件/目录".to_string();
             self.update_status_bar();
             return;
         }
-        let Some(tab) = self.active_pane_ref() else {
+        let Some(pid) = self.active_pane_id() else {
             return;
         };
-        let Some(entry) = tab.sftp.entries.get(sel_idx as usize).cloned() else {
-            return;
+        let (client, remote_dir, selected_entries) = {
+            let Some(tab) = self.pane_by_id(pid) else {
+                return;
+            };
+            let Some(client) = tab.sftp.client.clone() else {
+                return;
+            };
+            let vis = tab.sftp.visible_entries();
+            let chosen: Vec<_> = sel_indices
+                .into_iter()
+                .filter_map(|i| vis.get(i).map(|e| (*e).clone()))
+                .collect();
+            (client, tab.sftp.current_path.clone(), chosen)
         };
-        if entry.is_dir {
-            self.toast_msg = "当前支持单文件直接下载，请选择文件".to_string();
-            self.update_status_bar();
+        if selected_entries.is_empty() {
             return;
         }
-        let Some(client) = tab.sftp.client.clone() else {
-            return;
-        };
-        let remote_path = join_remote_path(&tab.sftp.current_path, &entry.name);
 
         let Some(dest_dir) = rfd::FileDialog::new().pick_folder() else {
             return;
         };
-        let local_target = dest_dir.join(&entry.name);
+
         let mut existing = HashMap::new();
-        if let Ok(meta) = std::fs::metadata(&local_target) {
-            existing.insert(
-                entry.name.clone(),
-                ExistingEntry {
-                    is_dir: meta.is_dir(),
-                    is_symlink: false,
-                    size: meta.len(),
-                    modified: None,
-                },
-            );
+        let mut candidates = Vec::new();
+        for entry in &selected_entries {
+            let local_target = dest_dir.join(&entry.name);
+            if let Ok(meta) = std::fs::metadata(&local_target) {
+                existing.insert(
+                    entry.name.clone(),
+                    ExistingEntry {
+                        is_dir: meta.is_dir(),
+                        is_symlink: false,
+                        size: if meta.is_dir() { 0 } else { meta.len() },
+                        modified: None,
+                    },
+                );
+            }
+            candidates.push(TransferCandidate {
+                source_path: join_remote_path(&remote_dir, &entry.name),
+                file_name: entry.name.clone(),
+                is_dir: entry.is_dir,
+                size: entry.size,
+                modified: entry.modified,
+            });
         }
 
-        let candidates = vec![TransferCandidate {
-            source_path: remote_path.clone(),
-            file_name: entry.name.clone(),
-            is_dir: false,
-            size: entry.size,
-            modified: entry.modified,
-        }];
         let hinst = self.hinst;
         let owner = self.hwnd;
         let sftp_anchor = self.sftp_host;
@@ -3751,66 +4004,120 @@ impl MainApp {
         if batch.cancelled || batch.tasks.is_empty() {
             return;
         }
-        let allow_overwrite = batch.tasks[0].allow_overwrite;
 
-        let wake = self.wake_callback();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let Some(tab_mut) = self.active_pane_mut() else {
-            return;
-        };
-        tab_mut.sftp.cancel_flag = Some(cancel.clone());
-        let tx = tab_mut.sftp.async_tx.clone();
-
-        self.rt.spawn(async move {
-            let (ptx, mut prx) = mpsc::unbounded_channel();
-            let fwd_tx = tx.clone();
-            let fwd_wake = wake.clone();
-            let fwd = tokio::spawn(async move {
-                while let Some(u) = prx.recv().await {
-                    let _ = fwd_tx.send(SftpAsyncMsg::Progress(u));
-                    fwd_wake();
+        let mut queue_items = Vec::new();
+        for task in batch.tasks {
+            if !task.is_dir {
+                let local_p = PathBuf::from(&task.local_path);
+                let fname = local_p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| task.remote_path.clone());
+                let size = selected_entries
+                    .iter()
+                    .find(|e| e.name == fname)
+                    .map(|e| e.size);
+                queue_items.push(QueueItem::new(
+                    TransferDirection::Download,
+                    fname,
+                    local_p,
+                    task.remote_path,
+                    task.allow_overwrite,
+                    size,
+                ));
+            } else {
+                // Recursive remote directory download expansion!
+                match self.rt.block_on(client.walk_remote_dir(&task.remote_path)) {
+                    Ok(files) => {
+                        let base_local = PathBuf::from(&task.local_path);
+                        for (rel_posix, size) in files {
+                            let remote_file = join_remote_path(&task.remote_path, &rel_posix);
+                            let mut local_file = base_local.clone();
+                            for part in rel_posix.split('/').filter(|s| !s.is_empty()) {
+                                local_file.push(part);
+                            }
+                            let fname = local_file
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or(rel_posix);
+                            queue_items.push(QueueItem::new(
+                                TransferDirection::Download,
+                                fname,
+                                local_file,
+                                remote_file,
+                                task.allow_overwrite,
+                                Some(size),
+                            ));
+                        }
+                    }
+                    Err(e) => {
+                        self.toast_msg = format!("遍历远端目录失败 ({}): {e}", task.remote_path);
+                    }
                 }
-            });
-            let _ = client
-                .download_file(
-                    Uuid::new_v4().to_string(),
-                    &remote_path,
-                    &local_target,
-                    allow_overwrite,
-                    cancel,
-                    ptx,
-                    wake.clone(),
-                )
-                .await;
-            let _ = fwd.await;
-            wake();
-        });
+            }
+        }
+
+        if queue_items.is_empty() {
+            self.toast_msg = "所选远端目录中没有可下载的文件".to_string();
+            self.update_status_bar();
+            return;
+        }
+
+        let enqueued = queue_items.len();
+        if let Some(p) = self.pane_by_id_mut(pid) {
+            p.sftp.queue.enqueue(queue_items);
+        }
+        self.kick_sftp_queue(pid);
+        self.toast_msg = format!("已加入 SFTP 下载队列（共 {enqueued} 个文件）");
+        self.refresh_sftp_list_ui();
+        self.sync_action_states();
+        self.relayout();
+        self.update_status_bar();
     }
 
     fn sftp_delete_selected(&mut self) {
-        let sel_idx = unsafe {
-            SendMessageW(self.sftp_list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize)
-        };
-        if sel_idx < 0 {
+        let sel_indices = self.selected_sftp_indices();
+        if sel_indices.is_empty() {
             return;
         }
         let Some(tab) = self.active_pane_ref() else {
             return;
         };
-        let Some(entry) = tab.sftp.entries.get(sel_idx as usize).cloned() else {
-            return;
-        };
         let Some(client) = tab.sftp.client.clone() else {
             return;
         };
-        let remote_path = join_remote_path(&tab.sftp.current_path, &entry.name);
+        let vis = tab.sftp.visible_entries();
+        let entries: Vec<_> = sel_indices
+            .into_iter()
+            .filter_map(|i| vis.get(i).map(|e| (*e).clone()))
+            .collect();
+        if entries.is_empty() {
+            return;
+        }
         let dir = tab.sftp.current_path.clone();
-        let prompt = to_wide(&format!(
-            "确定删除远端{} \"{}\" 吗？",
-            if entry.is_dir { "目录" } else { "文件" },
-            entry.name
-        ));
-        let title = to_wide("确认删除");
+        let prompt_str = if entries.len() == 1 {
+            let e = &entries[0];
+            format!(
+                "确定删除远端{} \"{}\" 吗？（目录将递归删除其全部子项）",
+                if e.is_dir { "目录" } else { "文件" },
+                e.name
+            )
+        } else {
+            let preview: String = entries
+                .iter()
+                .take(4)
+                .map(|e| e.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(
+                "确定删除选中的 {} 个远端项吗？\n（{}{}；目录将递归删除）",
+                entries.len(),
+                preview,
+                if entries.len() > 4 { " 等" } else { "" }
+            )
+        };
+        let prompt = to_wide(&prompt_str);
+        let title = to_wide("确认删除远端项");
         let answer = unsafe { MessageBoxW(self.hwnd, prompt.as_ptr(), title.as_ptr(), MB_YESNO | MB_ICONWARNING) };
         if answer != IDYES {
             return;
@@ -3818,20 +4125,23 @@ impl MainApp {
         let wake = self.wake_callback();
         let tx = tab.sftp.async_tx.clone();
         self.rt.spawn(async move {
-            let res = if entry.is_dir {
-                client.remove_dir(&remote_path).await
-            } else {
-                client.remove_file(&remote_path).await
-            };
-            match res {
-                Ok(()) => {
-                    if let Ok((abs, entries)) = client.list_dir(&dir).await {
-                        let _ = tx.send(SftpAsyncMsg::DirListed { path: abs, entries });
-                    }
+            let mut last_err = None;
+            for entry in entries {
+                let remote_path = join_remote_path(&dir, &entry.name);
+                let res = if entry.is_dir && !entry.is_symlink {
+                    client.remove_dir_recursive(&remote_path).await
+                } else {
+                    client.remove_file(&remote_path).await
+                };
+                if let Err(e) = res {
+                    last_err = Some(e.to_string());
                 }
-                Err(e) => {
-                    let _ = tx.send(SftpAsyncMsg::OpError(e.to_string()));
-                }
+            }
+            if let Some(err) = last_err {
+                let _ = tx.send(SftpAsyncMsg::OpError(format!("删除部分失败: {err}")));
+            }
+            if let Ok((abs, entries)) = client.list_dir(&dir).await {
+                let _ = tx.send(SftpAsyncMsg::DirListed { path: abs, entries });
             }
             wake();
         });
@@ -3888,16 +4198,15 @@ impl MainApp {
     }
 
     fn sftp_rename_selected(&mut self) {
-        let sel_idx = unsafe {
-            SendMessageW(self.sftp_list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize)
-        };
-        if sel_idx < 0 {
+        let sel_indices = self.selected_sftp_indices();
+        let Some(&sel_idx) = sel_indices.first() else {
             return;
-        }
+        };
         let Some(tab) = self.active_pane_ref() else {
             return;
         };
-        let Some(entry) = tab.sftp.entries.get(sel_idx as usize).cloned() else {
+        let vis = tab.sftp.visible_entries();
+        let Some(entry) = vis.get(sel_idx).map(|e| (*e).clone()) else {
             return;
         };
         let Some(client) = tab.sftp.client.clone() else {
@@ -4320,6 +4629,23 @@ impl MainApp {
             IDM_FULLSCREEN => self.toggle_fullscreen(),
             IDM_CONNECT_SFTP | IDC_SFTP_CONNECT => self.sftp_connect_current(),
             IDM_LOCATE_SFTP_CWD | IDC_SFTP_LOCATE => self.sftp_locate_cwd(),
+            IDM_OPEN_STANDALONE_SFTP => {
+                if let Some(cfg) = self.active_pane_ref().map(|p| p.launch_config.clone()) {
+                    self.open_standalone_sftp_tab(&cfg);
+                }
+            }
+            IDC_SFTP_HIDDEN => {
+                if let Some(tab) = self.active_pane_mut() {
+                    tab.sftp.show_hidden = !tab.sftp.show_hidden;
+                    self.toast_msg = if tab.sftp.show_hidden {
+                        "SFTP：显示隐藏文件 (.*)".to_string()
+                    } else {
+                        "SFTP：已隐藏点开头文件".to_string()
+                    };
+                }
+                self.refresh_sftp_list_ui();
+                self.update_status_bar();
+            }
             IDC_SFTP_HOME => self.sftp_navigate("~".to_string()),
             IDC_SFTP_UP => {
                 let parent = self
@@ -4352,7 +4678,47 @@ impl MainApp {
                     self.sftp_upload_paths(files);
                 }
             }
+            IDC_SFTP_UPLOAD_DIR => {
+                if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                    self.sftp_upload_paths(vec![dir]);
+                }
+            }
             IDC_SFTP_DOWNLOAD => self.sftp_download_selected(),
+            IDC_SFTP_QUEUE_DLG => self.open_sftp_queue_dialog(),
+            IDC_SFTP_PAUSE => {
+                if let Some(pid) = self.active_pane_id() {
+                    let paused = self
+                        .pane_by_id_mut(pid)
+                        .map(|p| p.sftp.queue.toggle_pause())
+                        .unwrap_or(false);
+                    if !paused {
+                        self.kick_sftp_queue(pid);
+                    }
+                    self.toast_msg = if paused {
+                        "已暂停当前标签 SFTP 传输队列".to_string()
+                    } else {
+                        "已恢复当前标签 SFTP 传输队列".to_string()
+                    };
+                    self.refresh_sftp_list_ui();
+                    self.update_status_bar();
+                }
+            }
+            IDC_SFTP_RETRY => {
+                if let Some(pid) = self.active_pane_id() {
+                    let n = self
+                        .pane_by_id_mut(pid)
+                        .map(|p| p.sftp.queue.retry_failed())
+                        .unwrap_or(0);
+                    if n > 0 {
+                        self.kick_sftp_queue(pid);
+                        self.toast_msg = format!("已重试 {n} 个失败的 SFTP 任务");
+                    }
+                    self.refresh_sftp_list_ui();
+                    self.sync_action_states();
+                    self.relayout();
+                    self.update_status_bar();
+                }
+            }
             IDC_SFTP_MKDIR => {
                 if let Some(tab) = self.active_pane_ref() {
                     if let Some(client) = tab.sftp.client.clone() {
@@ -4389,10 +4755,13 @@ impl MainApp {
             }
             IDC_SFTP_CANCEL => {
                 if let Some(tab) = self.active_pane_mut() {
-                    if let Some(flag) = tab.sftp.cancel_flag.as_ref() {
-                        flag.store(true, Ordering::Release);
-                    }
+                    tab.sftp.queue.cancel_all();
                 }
+                self.toast_msg = "已取消 SFTP 传输队列".to_string();
+                self.refresh_sftp_list_ui();
+                self.sync_action_states();
+                self.relayout();
+                self.update_status_bar();
             }
             IDC_QCMD_ADD => {
                 if let Some(qc) = show_quick_cmd_dialog(self.hinst, self.hwnd, &self.active_qcmd_group, None) {
@@ -4531,8 +4900,17 @@ impl MainApp {
                 }
                 if let Some(sid) = self.selected_session_id() {
                     unsafe {
+                        let is_ssh_sess = self
+                            .sessions
+                            .iter()
+                            .find(|s| s.id == sid)
+                            .map(|s| s.protocol == Protocol::Ssh)
+                            .unwrap_or(false);
                         let pop = CreatePopupMenu();
                         append_menu_item(pop, IDM_CTX_SESS_CONNECT, "连接会话");
+                        if is_ssh_sess {
+                            append_menu_item(pop, IDM_CTX_SESS_OPEN_SFTP, "以独立 SFTP 标签打开");
+                        }
                         append_menu_item(pop, IDM_CTX_SESS_EDIT, "编辑会话...");
                         append_menu_item(pop, IDM_CTX_SESS_RENAME, "重命名会话...");
                         append_menu_item(pop, IDM_CTX_SESS_DUPLICATE, "复制会话");
@@ -4552,6 +4930,11 @@ impl MainApp {
                             IDM_CTX_SESS_CONNECT => {
                                 if let Some(s) = self.sessions.iter().find(|s| s.id == sid).cloned() {
                                     self.open_session(&s, None);
+                                }
+                            }
+                            IDM_CTX_SESS_OPEN_SFTP => {
+                                if let Some(s) = self.sessions.iter().find(|s| s.id == sid).cloned() {
+                                    self.open_standalone_sftp_tab(&s);
                                 }
                             }
                             IDM_CTX_SESS_EDIT => {
@@ -4657,13 +5040,11 @@ impl MainApp {
             }
         } else if id == IDC_SFTP_LIST {
             if nm.code == NM_DBLCLK {
-                let sel_idx = unsafe {
-                    SendMessageW(self.sftp_list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize)
-                };
-                if sel_idx >= 0 {
+                let sel_indices = self.selected_sftp_indices();
+                if let Some(&sel_idx) = sel_indices.first() {
                     if let Some(entry) = self
                         .active_pane_ref()
-                        .and_then(|t| t.sftp.entries.get(sel_idx as usize).cloned())
+                        .and_then(|t| t.sftp.visible_entries().get(sel_idx).map(|e| (*e).clone()))
                     {
                         if entry.is_dir {
                             let cur = self

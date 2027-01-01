@@ -247,6 +247,7 @@ mod tests {
             transport: if connected { Some(TransportHandle { cmd_tx: tx }) } else { None },
             event_rx: None,
             sftp: TabSftpState::new(),
+            sftp_only_tab: false,
             quick_cmd_group: None,
             last_pty_size: (80, 24),
         }
