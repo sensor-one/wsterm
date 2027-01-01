@@ -93,6 +93,8 @@ impl MainApp {
                         }
                     }
                     TransportEvent::Disconnected(reason) => {
+                        self.panes[idx].sftp.interrupt();
+                        sftp_changed |= is_focused;
                         self.panes[idx].status = TabStatus::Disconnected;
                         self.panes[idx].status_text = reason.clone();
                         self.panes[idx].alive_token.store(false, Ordering::Release);
@@ -111,6 +113,7 @@ impl MainApp {
                         }
                     }
                     TransportEvent::SftpReady(client) => {
+                        panes_to_kick_queue.push(pid);
                         let tx = self.panes[idx].sftp.async_tx.clone();
                         let path = self.panes[idx].sftp.current_path.clone();
                         self.panes[idx].sftp.client = Some(client.clone());

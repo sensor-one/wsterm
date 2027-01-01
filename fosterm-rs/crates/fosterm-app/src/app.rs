@@ -1704,6 +1704,13 @@ unsafe extern "system" fn main_wnd_proc(
             0
         }
         WM_CLOSE => {
+            if app.panes.iter().any(|p| p.sftp.queue.has_active_work() || p.sftp.queue.failed_count() > 0) {
+                let msg = to_wide("仍有未完成的文件传输。退出将放弃本次续传记录，确定退出吗？");
+                let title = to_wide("确认退出");
+                if MessageBoxW(hwnd, msg.as_ptr(), title.as_ptr(), MB_YESNO | MB_ICONWARNING) != IDYES {
+                    return 0;
+                }
+            }
             DestroyWindow(hwnd);
             0
         }

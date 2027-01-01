@@ -258,7 +258,7 @@ impl MainApp {
         };
         let pane_ids = ws.pane_ids();
         for &pid in &pane_ids {
-            if self.pane_by_id(pid).map(|p| p.sftp.queue.has_active_work()).unwrap_or(false) {
+            if self.pane_by_id(pid).map(|p| p.sftp.queue.has_active_work() || p.sftp.queue.failed_count() > 0).unwrap_or(false) {
                 let title = self.pane_by_id(pid).map(|p| p.title.clone()).unwrap_or_default();
                 let msg = to_wide(&format!(
                     "标签「{title}」仍有 SFTP 传输队列未完成，确定中止传输并关闭该标签吗？"

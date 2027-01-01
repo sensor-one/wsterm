@@ -25,6 +25,11 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+mod resume;
+#[cfg(test)]
+mod resume_tests;
+pub use resume::TransferResume;
+
 const TRANSFER_CHUNK_SIZE: usize = 64 * 1024;
 
 /// Shared pause & cancellation flags for an active SFTP transfer task or batch.
@@ -32,6 +37,7 @@ const TRANSFER_CHUNK_SIZE: usize = 64 * 1024;
 pub struct TransferControl {
     pub cancel: Arc<AtomicBool>,
     pub pause: Arc<AtomicBool>,
+    pub interrupted: Arc<AtomicBool>,
 }
 
 impl TransferControl {
@@ -39,11 +45,12 @@ impl TransferControl {
         Self {
             cancel: Arc::new(AtomicBool::new(false)),
             pause: Arc::new(AtomicBool::new(false)),
+            interrupted: Arc::new(AtomicBool::new(false)),
         }
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.cancel.load(Ordering::Acquire)
+        self.cancel.load(Ordering::Acquire) || self.interrupted.load(Ordering::Acquire)
     }
 
     pub fn is_paused(&self) -> bool {
@@ -367,6 +374,7 @@ impl SftpClientHandle {
     pub async fn upload_file(
         &self,
         task_id: String,
+        checkpoint: &mut TransferResume,
         local_path: &Path,
         remote_path: &str,
         allow_overwrite: bool,
@@ -374,6 +382,7 @@ impl SftpClientHandle {
         progress_tx: mpsc::UnboundedSender<TransferProgressUpdate>,
         on_wake: Arc<dyn Fn() + Send + Sync>,
     ) -> Result<()> {
+        if checkpoint.published { return Ok(()); }
         control.wait_if_paused_or_cancelled("upload").await?;
 
         let file_name = local_path
@@ -385,7 +394,9 @@ impl SftpClientHandle {
         let mut local_file = tokio::fs::File::open(local_path)
             .await
             .with_context(|| format!("failed to open local file '{}'", local_path.display()))?;
-        let total_size = local_file.metadata().await?.len();
+        let local_meta = local_file.metadata().await?;
+        let total_size = local_meta.len();
+        let source = (total_size, local_meta.modified().ok());
 
         // Ensure remote parent directory exists for recursive folder uploads.
         if let Some((parent_dir, _)) = remote_path.rsplit_once('/') {
@@ -415,10 +426,6 @@ impl SftpClientHandle {
             }
         };
 
-        let token = &Uuid::new_v4().simple().to_string()[..8];
-        let staged_path = make_staged_remote_path(remote_path, token)
-            .ok_or_else(|| anyhow!("invalid remote upload path '{remote_path}'"))?;
-
         let emit = |pct: u8,
                     transferred: u64,
                     speed: Option<f64>,
@@ -442,24 +449,40 @@ impl SftpClientHandle {
             on_wake();
         };
 
-        emit(0, 0, None, None, false, None);
-
-        // 3. Create staged `.part` file exclusively on server.
-        let mut remote_file = self
-            .session
-            .open_with_flags(
-                staged_path.as_str(),
-                OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE,
-            )
-            .await
-            .with_context(|| format!("failed to create staging file '{staged_path}'"))?;
+        let mut sent = 0;
+        if let Some(part) = &checkpoint.remote {
+            if part.source != source {
+                return Err(anyhow!("local source changed; start a new upload"));
+            }
+            match self.session.symlink_metadata(part.path.as_str()).await {
+                Ok(meta) if meta.file_type().is_file() => {
+                    sent = meta.size.context("missing remote staging size")?;
+                }
+                Err(SftpError::Status(st)) if st.status_code == StatusCode::NoSuchFile => {
+                    checkpoint.remote = None;
+                }
+                _ => return Err(anyhow!("cannot verify remote staging file")),
+            }
+        }
+        let (staged_path, mut remote_file) = if let Some(part) = &checkpoint.remote {
+            let mut file = self.session.open_with_flags(part.path.as_str(), OpenFlags::READ | OpenFlags::WRITE).await?;
+            resume::align(&mut local_file, &mut file, sent, Some(total_size)).await?;
+            (part.path.clone(), file)
+        } else {
+            let path = make_staged_remote_path(remote_path, &Uuid::new_v4().simple().to_string())
+                .context("invalid upload path")?;
+            let file = self.session.open_with_flags(path.as_str(),
+                OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE).await?;
+            checkpoint.remote = Some(resume::RemotePart { path: path.clone(), source });
+            (path, file)
+        };
+        emit(download_progress_percent(sent, Some(total_size)), sent, None, None, false, None);
 
         let mut buf = vec![0u8; TRANSFER_CHUNK_SIZE];
-        let mut sent: u64 = 0;
         let mut delta_bytes: u64 = 0;
         let mut last_tick = Instant::now();
         let mut estimator = EmaSpeedEstimator::default();
-        let mut last_pct: u8 = 0;
+        let mut last_pct = download_progress_percent(sent, Some(total_size));
 
         let upload_res: Result<()> = async {
             loop {
@@ -491,22 +514,25 @@ impl SftpClientHandle {
                     );
                 }
             }
+            let after = local_file.metadata().await?;
+            if sent != total_size || source != (after.len(), after.modified().ok()) {
+                return Err(anyhow!("source changed during upload"));
+            }
             remote_file.flush().await?;
             remote_file.shutdown().await?;
             Ok(())
         }
         .await;
 
-        if let Err(err) = upload_res {
-            let _ = self.session.remove_file(staged_path.as_str()).await;
+        drop(remote_file);
+        if let Err(err) = upload_res.and_then(|_| {
+            if control.is_cancelled() { Err(anyhow!("upload cancelled")) } else { Ok(()) }
+        }) {
+            if control.cancel.load(Ordering::Acquire) {
+                let _ = self.session.remove_file(staged_path.as_str()).await;
+                checkpoint.remote = None;
+            }
             emit(last_pct, sent, estimator.speed_bps(), None, true, Some(err.to_string()));
-            return Err(err);
-        }
-
-        if control.is_cancelled() {
-            let _ = self.session.remove_file(staged_path.as_str()).await;
-            let err = anyhow!("upload cancelled");
-            emit(last_pct, sent, None, None, true, Some(err.to_string()));
             return Err(err);
         }
 
@@ -520,8 +546,10 @@ impl SftpClientHandle {
                 &control,
             )
             .await;
+        checkpoint.remote = None;
         match promote_res {
             Ok(()) => {
+                checkpoint.published = true;
                 emit(100, total_size, estimator.speed_bps(), Some(0), true, None);
                 Ok(())
             }
@@ -654,6 +682,7 @@ impl SftpClientHandle {
     pub async fn download_file(
         &self,
         task_id: String,
+        checkpoint: &mut TransferResume,
         remote_path: &str,
         local_path: &Path,
         allow_overwrite: bool,
@@ -661,6 +690,7 @@ impl SftpClientHandle {
         progress_tx: mpsc::UnboundedSender<TransferProgressUpdate>,
         on_wake: Arc<dyn Fn() + Send + Sync>,
     ) -> Result<()> {
+        if checkpoint.published { return Ok(()); }
         control.wait_if_paused_or_cancelled("download").await?;
 
         let file_name = remote_path
@@ -703,15 +733,24 @@ impl SftpClientHandle {
             tokio::fs::create_dir_all(parent).await?;
         }
 
-        let token = &Uuid::new_v4().simple().to_string()[..8];
-        let part_path = make_local_download_part_path(local_path, token);
-
-        let mut local_file = tokio::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&part_path)
-            .await
-            .with_context(|| format!("failed to create staging download '{}'", part_path.display()))?;
+        let source = (expected_size, meta.mtime);
+        let (part_path, mut local_file, mut received) = if let Some(part) = &checkpoint.local {
+            if part.source != source {
+                return Err(anyhow!("remote source changed; start a new download"));
+            }
+            let attrs = tokio::fs::symlink_metadata(&part.path).await?;
+            if !part.matches(&attrs) {
+                return Err(anyhow!("download staging file changed"));
+            }
+            let mut file = tokio::fs::OpenOptions::new().read(true).write(true).open(&part.path).await?;
+            resume::align(&mut remote_file, &mut file, part.written, expected_size).await?;
+            (part.path.clone(), file, part.written)
+        } else {
+            let path = make_local_download_part_path(local_path, &Uuid::new_v4().simple().to_string());
+            let file = tokio::fs::OpenOptions::new().write(true).create_new(true).open(&path).await?;
+            checkpoint.local = Some(resume::LocalPart { path: path.clone(), source, written: 0, modified: None });
+            (path, file, 0)
+        };
 
         let emit = |pct: u8,
                     transferred: u64,
@@ -736,14 +775,13 @@ impl SftpClientHandle {
             on_wake();
         };
 
-        emit(0, 0, None, None, false, None);
+        emit(download_progress_percent(received, expected_size), received, None, None, false, None);
 
         let mut buf = vec![0u8; TRANSFER_CHUNK_SIZE];
-        let mut received: u64 = 0;
         let mut delta_bytes: u64 = 0;
         let mut last_tick = Instant::now();
         let mut estimator = EmaSpeedEstimator::default();
-        let mut last_pct: u8 = 0;
+        let mut last_pct = download_progress_percent(received, expected_size);
 
         let res: Result<()> = async {
             loop {
@@ -776,7 +814,6 @@ impl SftpClientHandle {
                 }
             }
             local_file.flush().await?;
-            drop(local_file);
             if control.is_cancelled() {
                 return Err(anyhow!("download cancelled"));
             }
@@ -787,18 +824,37 @@ impl SftpClientHandle {
                     received
                 ));
             }
-            commit_local_staged_download(&part_path, local_path, allow_overwrite)?;
+            let after = self.session.metadata(remote_path).await?;
+            if (after.size, after.mtime) != source {
+                return Err(anyhow!("remote source changed during download"));
+            }
             Ok(())
         }
         .await;
 
+        let flushed = local_file.flush().await;
+        drop(local_file);
+        if let Some(part) = &mut checkpoint.local {
+            part.written = received;
+            part.modified = tokio::fs::symlink_metadata(&part_path).await.ok().and_then(|m| m.modified().ok());
+        }
+        let res = res.and_then(|_| {
+            flushed?;
+            if control.is_cancelled() { return Err(anyhow!("download cancelled")); }
+            let result = commit_local_staged_download(&part_path, local_path, allow_overwrite);
+            checkpoint.local = None;
+            result
+        });
         match res {
             Ok(()) => {
+                checkpoint.published = true;
                 emit(100, received, estimator.speed_bps(), Some(0), true, None);
                 Ok(())
             }
             Err(err) => {
-                let _ = tokio::fs::remove_file(&part_path).await;
+                if control.cancel.load(Ordering::Acquire) || received == 0 {
+                    checkpoint.local = None;
+                }
                 emit(last_pct, received, estimator.speed_bps(), None, true, Some(err.to_string()));
                 Err(err)
             }

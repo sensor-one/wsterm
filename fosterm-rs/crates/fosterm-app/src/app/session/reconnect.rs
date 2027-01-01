@@ -3,21 +3,22 @@ use crate::app::*;
 impl MainApp {
     /// Reconnect a specific pane IN PLACE (increments `ConnectionEpoch`, Task 1.4).
     pub(in crate::app) fn reconnect_pane(&mut self, pane_id: PaneId) {
-        let Some((cfg, cols, rows, sftp_only)) = self.pane_by_id(pane_id).map(|p| {
+        let Some((cfg, cols, rows, reopen_sftp)) = self.pane_by_id(pane_id).map(|p| {
             (
                 p.launch_config.clone(),
                 p.engine.cols() as u16,
                 p.engine.rows() as u16,
-                p.sftp_only_tab,
+                p.sftp_only_tab || p.sftp.queue.has_active_work() || p.sftp.queue.failed_count() > 0,
             )
         }) else {
             return;
         };
         if let Some(p) = self.pane_by_id_mut(pane_id) {
+            p.sftp.interrupt();
             p.shutdown();
         }
         let (transport, event_rx, status, status_text) =
-            self.spawn_transport_for_session(&cfg, None, cols, rows, sftp_only);
+            self.spawn_transport_for_session(&cfg, None, cols, rows, reopen_sftp);
 
         let new_epoch = ConnectionEpoch(self.next_epoch);
         self.next_epoch += 1;
@@ -35,7 +36,6 @@ impl MainApp {
             pane.event_rx = event_rx;
             pane.status = status;
             pane.status_text = status_text;
-            pane.sftp = TabSftpState::new();
             let _ = pane
                 .engine
                 .feed(b"\r\n\x1b[36m[FOSTerm: \xe6\xad\xa3\xe5\x9c\xa8\xe9\x87\x8d\xe6\x96\xb0\xe8\xbf\x9e\xe6\x8e\xa5...]\x1b[0m\r\n");
@@ -55,6 +55,7 @@ impl MainApp {
 
     pub(in crate::app) fn disconnect_pane(&mut self, pane_id: PaneId) {
         if let Some(pane) = self.pane_by_id_mut(pane_id) {
+            pane.sftp.interrupt();
             pane.shutdown();
             pane.status = TabStatus::Disconnected;
             pane.status_text = "已手动断开".to_string();

@@ -90,6 +90,8 @@ impl MainApp {
 
         let (client, item, control, tx) = job;
         self.rt.spawn(async move {
+            // Old worker may still be leaving an interrupted connection.
+            let mut checkpoint = item.checkpoint.lock().await;
             let (ptx, mut prx) = mpsc::unbounded_channel::<fosterm_net::TransferProgressUpdate>();
             let fwd_tx = tx.clone();
             let fwd_wake = wake.clone();
@@ -107,6 +109,7 @@ impl MainApp {
                     client
                         .upload_file(
                             item.id.clone(),
+                            &mut checkpoint,
                             &item.local_path,
                             &item.remote_path,
                             item.allow_overwrite,
@@ -120,6 +123,7 @@ impl MainApp {
                     client
                         .download_file(
                             item.id.clone(),
+                            &mut checkpoint,
                             &item.remote_path,
                             &item.local_path,
                             item.allow_overwrite,
@@ -131,9 +135,13 @@ impl MainApp {
                 }
             };
             if !fwd.await.unwrap_or(false) {
-                let message = result.err().map(|e| format!("{e:#}"))
-                    .unwrap_or_else(|| "transfer ended without completion".into());
-                let _ = tx.send(SftpAsyncMsg::Progress(item.failure(message)));
+                let mut event = item.failure(String::new());
+                event.error = result.err().map(|e| format!("{e:#}"));
+                if event.error.is_none() {
+                    event.percent = 100;
+                    event.transferred = item.total.unwrap_or_default();
+                }
+                let _ = tx.send(SftpAsyncMsg::Progress(event));
             }
             wake();
         });

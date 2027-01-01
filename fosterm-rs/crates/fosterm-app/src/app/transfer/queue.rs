@@ -36,6 +36,7 @@ impl QueueItemStatus {
 #[derive(Debug, Clone)]
 pub struct QueueItem {
     pub id: String,
+    pub checkpoint: std::sync::Arc<tokio::sync::Mutex<fosterm_net::sftp::TransferResume>>,
     pub direction: TransferDirection,
     pub file_name: String,
     pub local_path: PathBuf,
@@ -87,6 +88,7 @@ impl QueueItem {
     ) -> Self {
         Self {
             id: Uuid::new_v4().to_string(),
+            checkpoint: Default::default(),
             direction,
             file_name,
             local_path,
@@ -125,7 +127,7 @@ impl SftpTransferQueue {
 
     /// Take the next `Pending` item and mark it `Running`, returning a clone for the async worker.
     pub fn take_next_pending(&mut self) -> Option<QueueItem> {
-        if self.paused {
+        if self.worker_running || self.paused {
             return None;
         }
         let item = self
@@ -182,6 +184,18 @@ impl SftpTransferQueue {
             }
         }
         self.paused
+    }
+
+    pub fn interrupt(&mut self) {
+        self.control.interrupted.store(true, Ordering::Release);
+        self.control = TransferControl::new();
+        self.paused = false;
+        self.worker_running = false;
+        for item in &mut self.items {
+            if matches!(item.status, QueueItemStatus::Running | QueueItemStatus::Pending | QueueItemStatus::Paused) {
+                item.status = QueueItemStatus::Failed("连接中断，重连后可重试".into());
+            }
+        }
     }
 
     pub fn cancel_all(&mut self) {
@@ -339,6 +353,26 @@ pub fn expand_local_upload_entry(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retry_after_disconnect_preserves_task_and_revokes_old_control() {
+        let mut queue = SftpTransferQueue::new();
+        queue.enqueue(vec![QueueItem::new(TransferDirection::Download, "a".into(),
+            "a".into(), "/a".into(), false, Some(100))]);
+        let active = queue.take_next_pending().unwrap();
+        let old = queue.control.clone();
+        queue.toggle_pause();
+        queue.interrupt();
+        assert!(old.is_cancelled());
+        assert!(!old.cancel.load(Ordering::Acquire));
+        assert!(!queue.worker_running);
+        assert_eq!(queue.retry_failed(), 1);
+        let retry = queue.take_next_pending().unwrap();
+        assert!(std::sync::Arc::ptr_eq(&active.checkpoint, &retry.checkpoint));
+        assert_eq!(active.id, retry.id);
+        assert!(!retry.allow_overwrite);
+        assert!(!queue.control.is_cancelled());
+    }
 
     #[test]
     fn queue_lifecycle_pause_fail_retry_and_clear() {

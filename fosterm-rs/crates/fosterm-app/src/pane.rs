@@ -136,6 +136,18 @@ impl TabSftpState {
         }
     }
 
+    /// Retire stale directory responses and isolate old progress events from the next connection.
+    pub fn interrupt(&mut self) {
+        let mut old = std::mem::replace(self, Self::new());
+        old.queue.interrupt();
+        self.queue = old.queue;
+        self.current_path = old.current_path;
+        self.show_hidden = old.show_hidden;
+        if self.queue.failed_count() > 0 {
+            self.status_line = "传输中断，重连后选择重试以继续".into();
+        }
+    }
+
     pub fn visible_entries(&self) -> Vec<&RemoteDirEntry> {
         self.entries
             .iter()
