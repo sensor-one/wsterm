@@ -6,7 +6,7 @@
 
 #![allow(unsafe_code)]
 
-use crate::transfer_queue::QueueItem;
+use crate::app::transfer::queue::QueueItem;
 use crate::win_util::{
     center_pos_in_hwnd, create_ui_font, get_window_text, scale_px, set_window_text, to_wide,
     window_dpi,

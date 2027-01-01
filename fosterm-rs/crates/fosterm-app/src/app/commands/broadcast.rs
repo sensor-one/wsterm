@@ -299,3 +299,211 @@ mod tests {
         assert_eq!(gbk, vec![0xD6, 0xD0, 0xCE, 0xC4, 0x0D]);
     }
 }
+
+use crate::app::*;
+
+impl MainApp {
+    pub(in crate::app) fn layout_broadcast_bar(&self, w: i32, top: i32, bar_h: i32, dpi: u32) {
+        let show = self.show_broadcast_bar && bar_h > 0;
+        let sw = if show { SW_SHOW } else { SW_HIDE };
+        for &h in &[
+            self.bc_scope_combo,
+            self.bc_count_lbl,
+            self.bc_delay_lbl,
+            self.bc_delay_edit,
+            self.bc_hex_chk,
+            self.bc_esc_chk,
+            self.bc_send_btn,
+            self.bc_stop_btn,
+            self.bc_input_edit,
+        ] {
+            unsafe { ShowWindow(h, sw) };
+        }
+        if !show {
+            return;
+        }
+        let s = |v| scale_px(v, dpi);
+        let pad = s(6);
+        let y1 = top + s(4);
+        let bh = s(22);
+        unsafe {
+            let mut x = pad;
+            let scope_w = s(172);
+            MoveWindow(self.bc_scope_combo, x, y1, scope_w, s(160), 1);
+            x += scope_w + s(6);
+            let cnt_w = s(156);
+            MoveWindow(self.bc_count_lbl, x, y1 + s(3), cnt_w, bh, 1);
+            x += cnt_w + s(6);
+            MoveWindow(self.bc_delay_lbl, x, y1 + s(3), s(68), bh, 1);
+            x += s(70);
+            MoveWindow(self.bc_delay_edit, x, y1, s(46), bh, 1);
+            x += s(52);
+            MoveWindow(self.bc_hex_chk, x, y1, s(46), bh, 1);
+            x += s(50);
+            MoveWindow(self.bc_esc_chk, x, y1, s(50), bh, 1);
+
+            let stop_w = s(48);
+            let send_w = s(74);
+            MoveWindow(self.bc_stop_btn, w - pad - stop_w, y1, stop_w, bh, 1);
+            MoveWindow(self.bc_send_btn, w - pad - stop_w - s(4) - send_w, y1, send_w, bh, 1);
+
+            let y2 = y1 + bh + s(4);
+            let input_h = (bar_h - bh - s(12)).max(s(40));
+            MoveWindow(self.bc_input_edit, pad, y2, (w - pad * 2).max(120), input_h, 1);
+        }
+    }
+
+    pub(in crate::app) fn toggle_broadcast_bar(&mut self, show: bool) {
+        self.show_broadcast_bar = show;
+        self.sync_menu_checks();
+        self.sync_action_states();
+        self.update_broadcast_target_label();
+        self.relayout();
+        if show {
+            unsafe { SetFocus(self.bc_input_edit) };
+        } else {
+            self.focus_active_canvas();
+        }
+    }
+
+    fn current_broadcast_scope(&self) -> BroadcastScope {
+        let idx = unsafe { SendMessageW(self.bc_scope_combo, CB_GETCURSEL, 0, 0) };
+        BroadcastScope::from_index(idx.max(0) as usize)
+    }
+
+    pub(in crate::app) fn update_broadcast_target_label(&self) {
+        if self.bc_count_lbl.is_null() {
+            return;
+        }
+        let scope = self.current_broadcast_scope();
+        let tab_panes = self
+            .workspaces
+            .get(self.active_tab)
+            .map(|w| w.pane_ids())
+            .unwrap_or_default();
+        let summary = select_broadcast_targets(scope, self.active_pane_id(), &tab_panes, &self.panes);
+        let mut lbl = format!("有效目标: {} 个", summary.targets.len());
+        let mut notes = Vec::new();
+        if summary.skipped_tui > 0 {
+            notes.push(format!("TUI:{}", summary.skipped_tui));
+        }
+        if summary.skipped_readonly > 0 {
+            notes.push(format!("只读:{}", summary.skipped_readonly));
+        }
+        if summary.skipped_disconnected > 0 {
+            notes.push(format!("断开:{}", summary.skipped_disconnected));
+        }
+        if !notes.is_empty() {
+            lbl.push_str(&format!(" (跳过 {})", notes.join(" ")));
+        }
+        set_window_text(self.bc_count_lbl, &lbl);
+    }
+
+    pub(in crate::app) fn stop_broadcast(&mut self) {
+        if let Some(cancel) = self.broadcast_cancel.take() {
+            cancel.store(true, Ordering::Release);
+            self.toast_msg = "已停止正在进行的广播发送".to_string();
+            self.update_status_bar();
+        }
+    }
+
+    pub(in crate::app) fn send_broadcast_command(&mut self) {
+        let raw = get_window_text(self.bc_input_edit);
+        let scope = self.current_broadcast_scope();
+        let tab_panes = self
+            .workspaces
+            .get(self.active_tab)
+            .map(|w| w.pane_ids())
+            .unwrap_or_default();
+        let summary = select_broadcast_targets(scope, self.active_pane_id(), &tab_panes, &self.panes);
+        self.update_broadcast_target_label();
+
+        if summary.targets.is_empty() {
+            // Preserve input text & do NOT record history when there are zero valid receivers!
+            self.toast_msg = format!(
+                "广播未发送：无有效目标（跳过 断开:{} 只读:{} TUI:{}）",
+                summary.skipped_disconnected, summary.skipped_readonly, summary.skipped_tui
+            );
+            self.update_status_bar();
+            return;
+        }
+
+        let hex_mode =
+            unsafe { SendMessageW(self.bc_hex_chk, BM_GETCHECK, 0, 0) == BST_CHECKED as isize };
+        let parse_esc =
+            unsafe { SendMessageW(self.bc_esc_chk, BM_GETCHECK, 0, 0) == BST_CHECKED as isize };
+        let delay_ms = get_window_text(self.bc_delay_edit)
+            .trim()
+            .parse::<u64>()
+            .unwrap_or(0)
+            .min(10_000);
+
+        let steps = match build_broadcast_steps(&raw, hex_mode, parse_esc, delay_ms) {
+            Ok(s) => s,
+            Err(e) => {
+                self.toast_msg = format!("命令格式错误: {e}");
+                self.update_status_bar();
+                return;
+            }
+        };
+
+        // Record each original line into command history only after target lock & validation succeed.
+        if !hex_mode && self.settings.autocomplete_enabled {
+            let norm = raw.replace("\r\n", "\n").replace('\r', "\n");
+            for line in norm.split('\n') {
+                let t = line.trim();
+                if !t.is_empty() {
+                    let _ = self.storage.record_command_history(t);
+                }
+            }
+        }
+
+        self.stop_broadcast();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.broadcast_cancel = Some(cancel.clone());
+        let target_count = summary.targets.len();
+        let target_names: String = summary
+            .targets
+            .iter()
+            .take(3)
+            .map(|t| t.title.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let suffix = if target_count > 3 { " 等" } else { "" };
+        let targets = summary.targets;
+
+        set_window_text(self.bc_input_edit, "");
+        self.toast_msg = format!(
+            "已向 {target_count} 个目标 [{target_names}{suffix}] 提交 {} 步命令（跳过 断开:{} 只读:{} TUI:{}）",
+            steps.len(),
+            summary.skipped_disconnected,
+            summary.skipped_readonly,
+            summary.skipped_tui
+        );
+        self.update_status_bar();
+
+        self.rt.spawn(async move {
+            for step in steps {
+                if cancel.load(Ordering::Acquire) {
+                    break;
+                }
+                if step.delay_ms > 0 {
+                    tokio::time::sleep(std::time::Duration::from_millis(step.delay_ms)).await;
+                }
+                if cancel.load(Ordering::Acquire) {
+                    break;
+                }
+                for target in &targets {
+                    // Connection-epoch guard: if target closed or reconnected mid-sequence, stop sending to it!
+                    if !target.write_token.load(Ordering::Acquire) {
+                        continue;
+                    }
+                    let encoded = step.payload.encode_for(target.encoding);
+                    if !encoded.is_empty() {
+                        let _ = target.transport.send_guarded(encoded, &target.write_token).await;
+                    }
+                }
+            }
+        });
+    }
+}

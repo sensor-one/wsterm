@@ -1,0 +1,258 @@
+use crate::app::*;
+
+impl MainApp {
+    pub(in crate::app) fn apply_feed_side_effects(&self, pane_idx: usize, res: fosterm_term::TerminalFeedResult) {
+        let Some(pane) = self.panes.get(pane_idx) else {
+            return;
+        };
+        for reply in res.pty_writes {
+            pane.send_bytes(reply);
+        }
+        if !res.clipboard_writes.is_empty() {
+            let eff = pane.effective_input_settings(&self.settings.input);
+            // Allow OSC 52 writes only when permitted and within size limit for the focused pane.
+            if eff.allow_osc52_write && self.active_pane_id() == Some(pane.pane_id) {
+                for text in res.clipboard_writes {
+                    if text.len() <= eff.osc52_max_bytes {
+                        clipboard_set_text(self.hwnd, &text);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(in crate::app) fn poll_all_events(&mut self) {
+        // Clear coalescing flag BEFORE draining so concurrent producer wakeups are never missed!
+        self.wake_pending.store(false, Ordering::Release);
+
+        let mut dirty_visible_panes: Vec<PaneId> = Vec::new();
+        let mut panes_to_kick_queue: Vec<PaneId> = Vec::new();
+        let mut active_status_dirty = false;
+        let mut tabs_changed = false;
+        let mut sftp_changed = false;
+
+        let wake = self.wake_callback();
+        // Per-pane fair budget per UI turn prevents a noisy background log from starving input.
+        const MAX_EVENTS_PER_PANE: usize = 64;
+        let mut hit_budget = false;
+        let focused_id = self.active_pane_id();
+
+        for idx in 0..self.panes.len() {
+            let pid = self.panes[idx].pane_id;
+            let visible = self.is_pane_visible(pid);
+            let is_focused = focused_id == Some(pid);
+
+            let mut drained = Vec::new();
+            if let Some(rx) = self.panes[idx].event_rx.as_mut() {
+                for _ in 0..MAX_EVENTS_PER_PANE {
+                    match rx.try_recv() {
+                        Ok(ev) => drained.push(ev),
+                        Err(_) => break,
+                    }
+                }
+                if drained.len() == MAX_EVENTS_PER_PANE {
+                    hit_budget = true;
+                }
+            }
+
+            for ev in drained {
+                match ev {
+                    TransportEvent::Connected => {
+                        self.panes[idx].status = TabStatus::Connected;
+                        self.panes[idx].status_text = "已连接".to_string();
+                        tabs_changed = true;
+                    }
+                    TransportEvent::Output(bytes) => {
+                        let decoded = self.panes[idx].decoder.decode_chunk(&bytes);
+                        if let Some(logger) = self.panes[idx].logger.as_mut() {
+                            logger.write_output(&decoded);
+                        }
+                        let res = self.panes[idx].engine.feed_with_events(&decoded);
+                        self.apply_feed_side_effects(idx, res);
+                        if visible {
+                            if !dirty_visible_panes.contains(&pid) {
+                                dirty_visible_panes.push(pid);
+                            }
+                            if is_focused {
+                                active_status_dirty = true;
+                            }
+                        } else if !decoded.is_empty() {
+                            // Task 3.2: mark background tab unread activity badge!
+                            if let Some(ws_idx) = self.workspace_index_of_pane(pid) {
+                                if !self.workspaces[ws_idx].has_unread {
+                                    self.workspaces[ws_idx].has_unread = true;
+                                    tabs_changed = true;
+                                }
+                            }
+                        }
+                    }
+                    TransportEvent::Status(msg) => {
+                        self.panes[idx].status_text = msg;
+                        if is_focused {
+                            active_status_dirty = true;
+                        }
+                    }
+                    TransportEvent::Disconnected(reason) => {
+                        self.panes[idx].status = TabStatus::Disconnected;
+                        self.panes[idx].status_text = reason.clone();
+                        self.panes[idx].alive_token.store(false, Ordering::Release);
+                        self.panes[idx].write_token.store(false, Ordering::Release);
+                        self.panes[idx].cancel_paced_paste();
+                        let banner = format!("\r\n\x1b[33m[连接已断开: {reason}]\x1b[0m\r\n");
+                        let _ = self.panes[idx].engine.feed(banner.as_bytes());
+                        tabs_changed = true;
+                        if visible {
+                            if !dirty_visible_panes.contains(&pid) {
+                                dirty_visible_panes.push(pid);
+                            }
+                            if is_focused {
+                                active_status_dirty = true;
+                            }
+                        }
+                    }
+                    TransportEvent::SftpReady(client) => {
+                        let tx = self.panes[idx].sftp.async_tx.clone();
+                        let path = self.panes[idx].sftp.current_path.clone();
+                        self.panes[idx].sftp.client = Some(client.clone());
+                        self.panes[idx].sftp.busy = true;
+                        self.panes[idx].sftp.status_line = "SFTP 已连接，正在加载目录...".to_string();
+                        let w_cb = wake.clone();
+                        self.rt.spawn(async move {
+                            match client.list_dir(&path).await {
+                                Ok((abs, entries)) => {
+                                    let _ = tx.send(SftpAsyncMsg::DirListed { path: abs, entries });
+                                }
+                                Err(e) => {
+                                    let _ = tx.send(SftpAsyncMsg::OpError(e.to_string()));
+                                }
+                            }
+                            w_cb();
+                        });
+                        if is_focused {
+                            sftp_changed = true;
+                        }
+                    }
+                    TransportEvent::HostKeyVerify(ch) => {
+                        let decision = show_host_key_dialog(
+                            self.hinst,
+                            self.hwnd,
+                            &ch.host,
+                            ch.port,
+                            &ch.key_type,
+                            &ch.fingerprint,
+                            ch.previous_fingerprint.as_deref(),
+                        );
+                        if decision == HostKeyDecision::TrustAndSave && !self.storage.is_temporary() {
+                            let _ = self.storage.upsert_known_host(
+                                &ch.host,
+                                ch.port,
+                                &ch.key_type,
+                                &ch.fingerprint,
+                                &ch.public_key_openssh,
+                            );
+                        }
+                        let _ = ch.respond.send(decision);
+                    }
+                    TransportEvent::AuthPrompt(ch) => {
+                        let answers = show_auth_prompt_dialog(
+                            self.hinst,
+                            self.hwnd,
+                            &ch.title,
+                            &ch.instruction,
+                            &ch.questions,
+                        );
+                        let _ = ch.respond.send(answers);
+                    }
+                }
+            }
+
+            let mut sftp_msgs = Vec::new();
+            while let Ok(msg) = self.panes[idx].sftp.async_rx.try_recv() {
+                sftp_msgs.push(msg);
+            }
+            for msg in sftp_msgs {
+                match msg {
+                    SftpAsyncMsg::DirListed { path, entries } => {
+                        self.panes[idx].sftp.current_path = path;
+                        self.panes[idx].sftp.entries = entries;
+                        self.panes[idx].sftp.busy = false;
+                        self.panes[idx].sftp.status_line = format!(
+                            "共 {} 项（拖拽本地文件可上传）",
+                            self.panes[idx].sftp.entries.len()
+                        );
+                        if is_focused {
+                            sftp_changed = true;
+                        }
+                    }
+                    SftpAsyncMsg::OpError(err) => {
+                        self.panes[idx].sftp.busy = false;
+                        self.panes[idx].sftp.status_line = format!("错误: {err}");
+                        if is_focused {
+                            sftp_changed = true;
+                        }
+                    }
+                    SftpAsyncMsg::Progress(prog) => {
+                        let finished = prog.finished;
+                        let was_upload_ok = finished
+                            && matches!(prog.direction, TransferDirection::Upload)
+                            && prog.error.is_none();
+                        self.panes[idx].sftp.queue.apply_progress(&prog);
+                        if let Some(summary) = self.panes[idx].sftp.queue.summary_line() {
+                            self.panes[idx].sftp.status_line = summary;
+                        }
+                        if finished {
+                            if !panes_to_kick_queue.contains(&pid) {
+                                panes_to_kick_queue.push(pid);
+                            }
+                            if was_upload_ok {
+                                if let Some(client) = self.panes[idx].sftp.client.clone() {
+                                    let tx = self.panes[idx].sftp.async_tx.clone();
+                                    let dir = self.panes[idx].sftp.current_path.clone();
+                                    let w_cb = wake.clone();
+                                    self.rt.spawn(async move {
+                                        if let Ok((abs, entries)) = client.list_dir(&dir).await {
+                                            let _ = tx.send(SftpAsyncMsg::DirListed { path: abs, entries });
+                                            w_cb();
+                                        }
+                                    });
+                                }
+                            }
+                        }
+                        if is_focused {
+                            sftp_changed = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        for pid in panes_to_kick_queue {
+            self.kick_sftp_queue(pid);
+        }
+
+        self.update_sync_flush_timer();
+
+        if tabs_changed {
+            self.sync_tab_strip();
+            self.sync_action_states();
+            self.update_broadcast_target_label();
+        }
+        for pid in dirty_visible_panes {
+            self.sync_pane_snapshot(pid);
+        }
+        if active_status_dirty {
+            self.update_status_bar();
+            if self.show_broadcast_bar {
+                self.update_broadcast_target_label();
+            }
+        }
+        if sftp_changed {
+            self.refresh_sftp_list_ui();
+            self.sync_action_states();
+            self.relayout();
+        }
+        if hit_budget {
+            wake();
+        }
+    }
+}

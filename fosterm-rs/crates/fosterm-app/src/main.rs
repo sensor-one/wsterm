@@ -8,7 +8,6 @@
 
 mod app;
 mod autocomplete;
-mod broadcast;
 mod dialogs;
 mod ext_launch;
 mod i18n;
@@ -18,7 +17,6 @@ mod shells;
 mod split_layout;
 mod tab_strip;
 mod term_canvas;
-mod transfer_queue;
 mod win_util;
 
 use std::ptr;
@@ -63,7 +61,7 @@ fn main() {
         }
         ShowWindow(hwnd, SW_SHOW);
 
-        let mut keys = app::shortcuts::KeyFilter::default();
+        let mut keys = app::input::shortcuts::KeyFilter::default();
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
             if keys.consume(hwnd, &msg) {

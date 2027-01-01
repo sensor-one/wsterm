@@ -1,5 +1,5 @@
 //! Main-loop accelerators. Only the focused shell or main window owns these keys.
-use super::*;
+use crate::app::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, VK_CONTROL, VK_F1, VK_MENU, VK_OEM_MINUS, VK_OEM_PLUS, VK_SHIFT, VK_TAB,
 };
@@ -46,7 +46,7 @@ fn parse(key: &str) -> Option<Chord> {
     Some(Chord(vk, ctrl, shift))
 }
 
-pub(super) struct Bindings(Vec<(Option<Chord>, String)>);
+pub(in crate::app) struct Bindings(Vec<(Option<Chord>, String)>);
 
 impl Bindings {
     fn from_config(text: &str) -> Result<Self, String> {
@@ -78,7 +78,7 @@ impl Bindings {
         Ok(Self(entries))
     }
 
-    pub(super) fn load(toast: &mut String) -> Self {
+    pub(in crate::app) fn load(toast: &mut String) -> Self {
         let path = Storage::default_data_dir().join("shortcuts.conf");
         let config = match std::fs::read_to_string(path) {
             Ok(s) => Ok(s),
@@ -93,7 +93,7 @@ impl Bindings {
             })
     }
 
-    pub(super) fn label(&self, code: usize, label: &str) -> String {
+    pub(in crate::app) fn label(&self, code: usize, label: &str) -> String {
         let key = &self.0[code - 1].1;
         if key.is_empty() {
             label.into()
@@ -187,5 +187,50 @@ mod tests {
             bindings.action(parse("Ctrl+Shift+Q").unwrap(), Some(term.mode_snapshot())),
             None
         );
+    }
+}
+
+impl MainApp {
+    pub(in crate::app) fn handle_shortcut(&mut self, code: usize) {
+        match code {
+            1 => {
+                // Ctrl+Tab -> next tab
+                if self.workspaces.len() > 1 {
+                    let next = (self.active_tab + 1) % self.workspaces.len();
+                    self.activate_tab(next);
+                }
+            }
+            2 => {
+                // Ctrl+Shift+Tab -> previous tab
+                if self.workspaces.len() > 1 {
+                    let prev = (self.active_tab + self.workspaces.len() - 1) % self.workspaces.len();
+                    self.activate_tab(prev);
+                }
+            }
+            3 => {
+                // Ctrl+Shift+T -> new local terminal
+                let s = SessionConfig::new_local("PowerShell");
+                self.open_session(&s, None);
+            }
+            4 => {
+                // Ctrl+Shift+W -> close focused split pane or active tab
+                let _ = self.close_focused_pane();
+            }
+            5 => {
+                // Ctrl+Shift+F -> toggle Find bar
+                let show = !self.find_bar_visible;
+                self.toggle_find_bar(show);
+            }
+            6 => self.toggle_fullscreen(),
+            7 => self.adjust_font_zoom(1),
+            8 => self.adjust_font_zoom(-1),
+            9 => self.adjust_font_zoom(0),
+            10 => {
+                // Ctrl+Shift+B -> toggle Command Input & Broadcast panel
+                let show = !self.show_broadcast_bar;
+                self.toggle_broadcast_bar(show);
+            }
+            _ => {}
+        }
     }
 }
