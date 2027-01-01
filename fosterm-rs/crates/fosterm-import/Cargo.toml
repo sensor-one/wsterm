@@ -1,0 +1,11 @@
+[package]
+name = "fosterm-import"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fosterm-core = { path = "../fosterm-core" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

@@ -1,0 +1,10 @@
+[package]
+name = "fosterm-term"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+alacritty_terminal = "0.26"
+fosterm-core = { path = "../fosterm-core" }
+regex.workspace = true

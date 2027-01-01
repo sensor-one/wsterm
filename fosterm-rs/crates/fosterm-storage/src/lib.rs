@@ -1,0 +1,478 @@
+//! Bundled SQLite storage layer for FOSTerm.
+//!
+//! Stores sessions, hierarchical groups, quick commands, per-session quick-command
+//! group memory, sanitized command history, and global settings in `%LOCALAPPDATA%\FOSTerm\fosterm.db`.
+
+use chrono::{DateTime, Utc};
+use fosterm_core::{AppSettings, AuthMethod, Protocol, QuickCommand, SessionConfig};
+use rusqlite::{params, Connection, OptionalExtension};
+use std::path::{Path, PathBuf};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum StorageError {
+    #[error("sqlite error: {0}")]
+    Sql(#[from] rusqlite::Error),
+    #[error("json error: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("session name '{0}' already exists")]
+    DuplicateSessionName(String),
+    #[error("session not found: {0}")]
+    NotFound(String),
+}
+
+pub struct Storage {
+    conn: Connection,
+}
+
+impl Storage {
+    /// Default per-user data directory (`%LOCALAPPDATA%\FOSTerm` on Windows).
+    pub fn default_data_dir() -> PathBuf {
+        dirs::data_local_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("FOSTerm")
+    }
+
+    pub fn open_default() -> Result<Self, StorageError> {
+        let dir = Self::default_data_dir();
+        std::fs::create_dir_all(&dir)?;
+        Self::open(dir.join("fosterm.db"))
+    }
+
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, StorageError> {
+        let conn = Connection::open(path)?;
+        let storage = Self { conn };
+        storage.init_schema()?;
+        Ok(storage)
+    }
+
+    pub fn open_in_memory() -> Result<Self, StorageError> {
+        let conn = Connection::open_in_memory()?;
+        let storage = Self { conn };
+        storage.init_schema()?;
+        Ok(storage)
+    }
+
+    fn init_schema(&self) -> Result<(), StorageError> {
+        self.conn.execute_batch(
+            r#"
+            PRAGMA journal_mode = WAL;
+            PRAGMA foreign_keys = ON;
+
+            CREATE TABLE IF NOT EXISTS sessions (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE,
+                group_path TEXT NOT NULL DEFAULT 'Default',
+                protocol TEXT NOT NULL,
+                host TEXT NOT NULL DEFAULT '',
+                port INTEGER NOT NULL DEFAULT 22,
+                username TEXT NOT NULL DEFAULT '',
+                auth_method TEXT NOT NULL DEFAULT 'password',
+                encrypted_password TEXT,
+                private_key_path TEXT,
+                encrypted_passphrase TEXT,
+                term_type TEXT NOT NULL DEFAULT 'xterm-256color',
+                encoding TEXT NOT NULL DEFAULT 'UTF-8',
+                serial_json TEXT NOT NULL DEFAULT '{}',
+                local_shell_json TEXT NOT NULL DEFAULT '{}',
+                quick_cmd_group TEXT,
+                description TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS quick_commands (
+                id TEXT PRIMARY KEY,
+                group_name TEXT NOT NULL DEFAULT 'Default',
+                label TEXT NOT NULL,
+                command TEXT NOT NULL,
+                auto_enter INTEGER NOT NULL DEFAULT 1,
+                parse_escapes INTEGER NOT NULL DEFAULT 0,
+                securecrt_mode INTEGER NOT NULL DEFAULT 0,
+                description TEXT NOT NULL DEFAULT '',
+                sort_order INTEGER NOT NULL DEFAULT 0
+            );
+
+            CREATE TABLE IF NOT EXISTS kv_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS command_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                command TEXT NOT NULL UNIQUE,
+                use_count INTEGER NOT NULL DEFAULT 1,
+                last_used_at TEXT NOT NULL
+            );
+            "#,
+        )?;
+        Ok(())
+    }
+
+    // ==================== Sessions ====================
+
+    pub fn list_sessions(&self) -> Result<Vec<SessionConfig>, StorageError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, group_path, protocol, host, port, username, auth_method,
+                    encrypted_password, private_key_path, encrypted_passphrase, term_type,
+                    encoding, serial_json, local_shell_json, quick_cmd_group, description, updated_at
+             FROM sessions
+             ORDER BY group_path COLLATE NOCASE ASC, name COLLATE NOCASE ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let protocol_str: String = row.get(3)?;
+            let auth_str: String = row.get(7)?;
+            let serial_json: String = row.get(13)?;
+            let local_json: String = row.get(14)?;
+            let updated_str: String = row.get(17)?;
+            Ok(SessionConfig {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                group: row.get(2)?,
+                protocol: serde_json::from_str(&format!("\"{}\"", protocol_str))
+                    .unwrap_or(Protocol::Ssh),
+                host: row.get(4)?,
+                port: row.get::<_, i64>(5)? as u16,
+                username: row.get(6)?,
+                auth_method: serde_json::from_str(&format!("\"{}\"", auth_str))
+                    .unwrap_or(AuthMethod::Password),
+                encrypted_password: row.get(8)?,
+                private_key_path: row.get(9)?,
+                encrypted_passphrase: row.get(10)?,
+                term_type: row.get(11)?,
+                encoding: row.get(12)?,
+                serial: serde_json::from_str(&serial_json).unwrap_or_default(),
+                local_shell: serde_json::from_str(&local_json).unwrap_or_default(),
+                quick_cmd_group: row.get(15)?,
+                description: row.get(16)?,
+                updated_at: DateTime::parse_from_rfc3339(&updated_str)
+                    .map(|dt| dt.with_timezone(&Utc))
+                    .unwrap_or_else(|_| Utc::now()),
+            })
+        })?;
+
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    /// Insert a new session or update an existing session by `id`.
+    /// Rejects duplicate names cleanly at the database constraint layer.
+    pub fn upsert_session(&self, session: &SessionConfig) -> Result<(), StorageError> {
+        let protocol_str = serde_json::to_string(&session.protocol)?;
+        let protocol_str = protocol_str.trim_matches('"');
+        let auth_str = serde_json::to_string(&session.auth_method)?;
+        let auth_str = auth_str.trim_matches('"');
+        let serial_json = serde_json::to_string(&session.serial)?;
+        let local_json = serde_json::to_string(&session.local_shell)?;
+        let updated_at = Utc::now().to_rfc3339();
+
+        let existing_by_name: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT id FROM sessions WHERE name = ?1",
+                params![session.name],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(other_id) = existing_by_name {
+            if other_id != session.id {
+                return Err(StorageError::DuplicateSessionName(session.name.clone()));
+            }
+        }
+
+        self.conn.execute(
+            "INSERT INTO sessions (
+                id, name, group_path, protocol, host, port, username, auth_method,
+                encrypted_password, private_key_path, encrypted_passphrase, term_type,
+                encoding, serial_json, local_shell_json, quick_cmd_group, description, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+             ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name,
+                group_path = excluded.group_path,
+                protocol = excluded.protocol,
+                host = excluded.host,
+                port = excluded.port,
+                username = excluded.username,
+                auth_method = excluded.auth_method,
+                encrypted_password = excluded.encrypted_password,
+                private_key_path = excluded.private_key_path,
+                encrypted_passphrase = excluded.encrypted_passphrase,
+                term_type = excluded.term_type,
+                encoding = excluded.encoding,
+                serial_json = excluded.serial_json,
+                local_shell_json = excluded.local_shell_json,
+                quick_cmd_group = excluded.quick_cmd_group,
+                description = excluded.description,
+                updated_at = excluded.updated_at",
+            params![
+                session.id,
+                session.name,
+                if session.group.trim().is_empty() { "Default" } else { session.group.trim() },
+                protocol_str,
+                session.host,
+                session.port as i64,
+                session.username,
+                auth_str,
+                session.encrypted_password,
+                session.private_key_path,
+                session.encrypted_passphrase,
+                session.term_type,
+                session.encoding,
+                serial_json,
+                local_json,
+                session.quick_cmd_group,
+                session.description,
+                updated_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Atomically rename a session by ID; database UNIQUE constraint guarantees zero silent overwrite.
+    pub fn rename_session(&self, id: &str, new_name: &str) -> Result<(), StorageError> {
+        let affected = self
+            .conn
+            .execute(
+                "UPDATE sessions SET name = ?1, updated_at = ?2 WHERE id = ?3",
+                params![new_name, Utc::now().to_rfc3339(), id],
+            )
+            .map_err(|e| match e {
+                rusqlite::Error::SqliteFailure(err, _)
+                    if err.code == rusqlite::ErrorCode::ConstraintViolation =>
+                {
+                    StorageError::DuplicateSessionName(new_name.to_string())
+                }
+                other => StorageError::Sql(other),
+            })?;
+        if affected != 1 {
+            return Err(StorageError::NotFound(id.to_string()));
+        }
+        Ok(())
+    }
+
+    pub fn delete_session(&self, id: &str) -> Result<(), StorageError> {
+        self.conn.execute("DELETE FROM sessions WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    /// Persist per-session quick-command group memory without affecting other sessions.
+    pub fn set_session_quick_cmd_group(
+        &self,
+        session_id: &str,
+        group: Option<&str>,
+    ) -> Result<(), StorageError> {
+        self.conn.execute(
+            "UPDATE sessions SET quick_cmd_group = ?1 WHERE id = ?2",
+            params![group, session_id],
+        )?;
+        Ok(())
+    }
+
+    // ==================== Quick Commands ====================
+
+    pub fn list_quick_commands(&self) -> Result<Vec<QuickCommand>, StorageError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, group_name, label, command, auto_enter, parse_escapes,
+                    securecrt_mode, description, sort_order
+             FROM quick_commands
+             ORDER BY group_name COLLATE NOCASE ASC, sort_order ASC, label COLLATE NOCASE ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(QuickCommand {
+                id: row.get(0)?,
+                group: row.get(1)?,
+                label: row.get(2)?,
+                command: row.get(3)?,
+                auto_enter: row.get::<_, i64>(4)? != 0,
+                parse_escapes: row.get::<_, i64>(5)? != 0,
+                securecrt_mode: row.get::<_, i64>(6)? != 0,
+                description: row.get(7)?,
+                sort_order: row.get::<_, i64>(8)? as i32,
+            })
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    pub fn upsert_quick_command(&self, cmd: &QuickCommand) -> Result<(), StorageError> {
+        self.conn.execute(
+            "INSERT INTO quick_commands (
+                id, group_name, label, command, auto_enter, parse_escapes,
+                securecrt_mode, description, sort_order
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(id) DO UPDATE SET
+                group_name = excluded.group_name,
+                label = excluded.label,
+                command = excluded.command,
+                auto_enter = excluded.auto_enter,
+                parse_escapes = excluded.parse_escapes,
+                securecrt_mode = excluded.securecrt_mode,
+                description = excluded.description,
+                sort_order = excluded.sort_order",
+            params![
+                cmd.id,
+                if cmd.group.trim().is_empty() { "Default" } else { cmd.group.trim() },
+                cmd.label,
+                cmd.command,
+                cmd.auto_enter as i64,
+                cmd.parse_escapes as i64,
+                cmd.securecrt_mode as i64,
+                cmd.description,
+                cmd.sort_order as i64,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_quick_command(&self, id: &str) -> Result<(), StorageError> {
+        self.conn
+            .execute("DELETE FROM quick_commands WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    // ==================== Command History ====================
+
+    pub fn record_command_history(&self, cmd: &str) -> Result<(), StorageError> {
+        let trimmed = cmd.trim();
+        if trimmed.len() < 2 || is_sensitive_command(trimmed) {
+            return Ok(());
+        }
+        self.conn.execute(
+            "INSERT INTO command_history (command, use_count, last_used_at)
+             VALUES (?1, 1, ?2)
+             ON CONFLICT(command) DO UPDATE SET
+                use_count = command_history.use_count + 1,
+                last_used_at = excluded.last_used_at",
+            params![trimmed, Utc::now().to_rfc3339()],
+        )?;
+        // Cap stored history at 1500 entries.
+        self.conn.execute(
+            "DELETE FROM command_history WHERE id NOT IN (
+                SELECT id FROM command_history ORDER BY last_used_at DESC LIMIT 1500
+             )",
+            [],
+        )?;
+        Ok(())
+    }
+
+    pub fn search_command_history(
+        &self,
+        prefix: &str,
+        limit: usize,
+    ) -> Result<Vec<String>, StorageError> {
+        let trimmed = prefix.trim();
+        if trimmed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let pattern = format!("{}%", trimmed);
+        let mut stmt = self.conn.prepare(
+            "SELECT command FROM command_history
+             WHERE command LIKE ?1 AND command != ?2
+             ORDER BY use_count DESC, last_used_at DESC
+             LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![pattern, trimmed, limit as i64], |r| r.get(0))?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    // ==================== Settings ====================
+
+    pub fn load_settings(&self) -> Result<AppSettings, StorageError> {
+        let raw: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM kv_settings WHERE key = 'app_settings'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match raw {
+            Some(json) => Ok(serde_json::from_str(&json).unwrap_or_default()),
+            None => Ok(AppSettings::default()),
+        }
+    }
+
+    pub fn save_settings(&self, settings: &AppSettings) -> Result<(), StorageError> {
+        let json = serde_json::to_string(settings)?;
+        self.conn.execute(
+            "INSERT INTO kv_settings (key, value) VALUES ('app_settings', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![json],
+        )?;
+        Ok(())
+    }
+}
+
+/// Filter out commands likely containing passwords, API tokens, or secrets.
+pub fn is_sensitive_command(cmd: &str) -> bool {
+    let lower = cmd.to_ascii_lowercase();
+    for marker in [
+        "password=",
+        "passwd",
+        "token=",
+        "secret=",
+        "api_key=",
+        "apikey=",
+        "authorization:",
+        "bearer ",
+        "sshpass ",
+    ] {
+        if lower.contains(marker) {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_crud_and_rename_collision_protection() {
+        let db = Storage::open_in_memory().unwrap();
+        let s1 = SessionConfig::new_ssh("prod-1", "10.0.0.1", 22, "root");
+        let s2 = SessionConfig::new_ssh("prod-2", "10.0.0.2", 22, "root");
+        db.upsert_session(&s1).unwrap();
+        db.upsert_session(&s2).unwrap();
+
+        // Duplicate rename must fail without overwriting s2.
+        assert!(matches!(
+            db.rename_session(&s1.id, "prod-2"),
+            Err(StorageError::DuplicateSessionName(_))
+        ));
+        let all = db.list_sessions().unwrap();
+        assert_eq!(all.len(), 2);
+
+        // Per-session quick command group memory stays isolated.
+        db.set_session_quick_cmd_group(&s1.id, Some("Cisco")).unwrap();
+        let all = db.list_sessions().unwrap();
+        let r1 = all.iter().find(|s| s.id == s1.id).unwrap();
+        let r2 = all.iter().find(|s| s.id == s2.id).unwrap();
+        assert_eq!(r1.quick_cmd_group.as_deref(), Some("Cisco"));
+        assert_eq!(r2.quick_cmd_group, None);
+    }
+
+    #[test]
+    fn sensitive_commands_are_not_recorded_in_history() {
+        let db = Storage::open_in_memory().unwrap();
+        db.record_command_history("export TOKEN=abc123").unwrap();
+        db.record_command_history("kubectl get pods -A").unwrap();
+        assert!(db.search_command_history("export", 5).unwrap().is_empty());
+        assert_eq!(
+            db.search_command_history("kube", 5).unwrap(),
+            vec!["kubectl get pods -A".to_string()]
+        );
+    }
+}

@@ -1,0 +1,32 @@
+[package]
+name = "fosterm-net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+fosterm-core = { path = "../fosterm-core" }
+portable-pty = "0.9"
+russh = { version = "0.67", default-features = false, features = [
+    "flate2",
+    "ring",
+    "cipher-aes-cbc",
+    "cipher-aes-ctr",
+    "cipher-aes-gcm",
+    "kex-dh",
+    "kex-ecdh",
+    "kex-mlkem",
+    "kex-mlkem-nistp",
+    "key-ecdsa",
+    "key-mldsa",
+    "key-rsa",
+    "key-encryption",
+    "hash-sha1",
+] }
+russh-sftp = "4.0"
+serialport = "4"
+thiserror.workspace = true
+tokio.workspace = true
+uuid.workspace = true
