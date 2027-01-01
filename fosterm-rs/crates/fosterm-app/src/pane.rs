@@ -9,7 +9,8 @@
 
 use crate::logger::SessionLogger;
 use crate::tab_strip::TabStatus;
-use crate::app::transfer::queue::SftpTransferQueue;
+use crate::app::transfer::queue::{QueueItem, SftpTransferQueue};
+use fosterm_core::sftp_policy::{ExistingEntry, TransferCandidate};
 use fosterm_core::{
     resolve_effective_input_settings, InputSettings, Protocol, SessionConfig,
     SessionInputOverrides,
@@ -20,6 +21,8 @@ use fosterm_term::{
     GridCell, PaneInputState, SearchMatch, StreamDecoder,
     TerminalEngine, TerminalSnapshot,
 };
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::mpsc;
@@ -104,6 +107,15 @@ pub enum SftpAsyncMsg {
         path: String,
         entries: Vec<RemoteDirEntry>,
     },
+    UploadStatReady {
+        remote_dir: String,
+        candidates: Vec<TransferCandidate>,
+        existing: HashMap<String, ExistingEntry>,
+    },
+    DownloadWalkReady {
+        items: Vec<QueueItem>,
+        errors: Vec<String>,
+    },
     OpError(String),
     Progress(TransferProgressUpdate),
 }
@@ -111,6 +123,7 @@ pub enum SftpAsyncMsg {
 pub struct TabSftpState {
     pub client: Option<SftpClientHandle>,
     pub current_path: String,
+    pub local_dir: PathBuf,
     pub entries: Vec<RemoteDirEntry>,
     pub show_hidden: bool,
     pub busy: bool,
@@ -123,9 +136,14 @@ pub struct TabSftpState {
 impl TabSftpState {
     pub fn new() -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
+        let default_local = std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
         Self {
             client: None,
             current_path: "~".to_string(),
+            local_dir: default_local,
             entries: Vec::new(),
             show_hidden: false,
             busy: false,
@@ -142,6 +160,7 @@ impl TabSftpState {
         old.queue.interrupt();
         self.queue = old.queue;
         self.current_path = old.current_path;
+        self.local_dir = old.local_dir;
         self.show_hidden = old.show_hidden;
         if self.queue.failed_count() > 0 {
             self.status_line = "传输中断，重连后选择重试以继续".into();
@@ -471,5 +490,22 @@ mod tests {
             "old write token stays permanently revoked even after unlocking read-only"
         );
         assert!(shell.write_token.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn m12_sftp_interrupt_discards_stale_off_ui_stat_and_walk_messages() {
+        let mut sftp = TabSftpState::new();
+        let old_tx = sftp.async_tx.clone();
+        sftp.local_dir = PathBuf::from("C:\\Downloads");
+        // Disconnect/interrupt replaces channel so slow in-flight stat/walk from old link is dropped!
+        sftp.interrupt();
+        assert_eq!(sftp.local_dir, PathBuf::from("C:\\Downloads"));
+        assert!(old_tx
+            .send(SftpAsyncMsg::DownloadWalkReady {
+                items: Vec::new(),
+                errors: Vec::new(),
+            })
+            .is_err());
+        assert!(sftp.async_rx.try_recv().is_err());
     }
 }

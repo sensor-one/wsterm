@@ -44,6 +44,12 @@ impl MainApp {
 
         let mut dirty_visible_panes: Vec<PaneId> = Vec::new();
         let mut panes_to_kick_queue: Vec<PaneId> = Vec::new();
+        let mut deferred_upload_stats: Vec<(
+            PaneId,
+            String,
+            Vec<TransferCandidate>,
+            HashMap<String, ExistingEntry>,
+        )> = Vec::new();
         let mut active_status_dirty = false;
         let mut tabs_changed = false;
         let mut sftp_changed = false;
@@ -204,6 +210,33 @@ impl MainApp {
                             sftp_changed = true;
                         }
                     }
+                    SftpAsyncMsg::UploadStatReady {
+                        remote_dir,
+                        candidates,
+                        existing,
+                    } => {
+                        deferred_upload_stats.push((pid, remote_dir, candidates, existing));
+                    }
+                    SftpAsyncMsg::DownloadWalkReady { items, errors } => {
+                        self.panes[idx].sftp.busy = false;
+                        if !errors.is_empty() {
+                            self.toast_msg = errors.join("; ");
+                        }
+                        if !items.is_empty() {
+                            let n = items.len();
+                            self.panes[idx].sftp.queue.enqueue(items);
+                            if !panes_to_kick_queue.contains(&pid) {
+                                panes_to_kick_queue.push(pid);
+                            }
+                            self.toast_msg = format!("远端目录扫描完成，已加入 {n} 个下载文件");
+                        } else if errors.is_empty() {
+                            self.toast_msg = "所选远端目录为空，无文件需要下载".to_string();
+                        }
+                        if is_focused {
+                            sftp_changed = true;
+                            active_status_dirty = true;
+                        }
+                    }
                     SftpAsyncMsg::OpError(err) => {
                         self.panes[idx].sftp.busy = false;
                         self.panes[idx].sftp.status_line = format!("错误: {err}");
@@ -244,6 +277,10 @@ impl MainApp {
                     }
                 }
             }
+        }
+
+        for (pid, remote_dir, candidates, existing) in deferred_upload_stats {
+            self.finish_sftp_upload_after_stat(pid, remote_dir, candidates, existing);
         }
 
         for pid in panes_to_kick_queue {

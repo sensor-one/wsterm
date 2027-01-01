@@ -164,4 +164,24 @@
   - 隔离 `FOSTERM_DATA_DIR` 实机启动与窗口缩放实测：`Priv_MB=6.79`，`GPU_DLLS=NONE`，`1366×768` 与最大桌面尺寸缩放存活无崩溃。
 - **待实机项**：
   - 在 150% 物理 DPI 显示器及双屏跨屏拖拽场景手工验收 `WM_DPICHANGED`、所有弹窗 Tab/Esc 键盘流与隐藏窗格恢复。
+- **提交记录**：`9fad4fa`（已推送至 `wsterm/sensor-one/fosterm_rust`）
+
+---
+
+## M12 · SFTP 异步文件传输工作流 · P1
+
+- **状态**：已消除 UI 线程全部 `block_on` 阻塞（远端同名检查与远端目录递归遍历全移入后台 Tokio 任务），完成每窗格本地目录记忆与断线响应隔离；慢链路真实 SSH 服务器与内嵌本地双栏列表待实机/后续增强。
+- **C++ 参照**：`woterm/qwosftpwidget.cpp`、`tests/test_sftp_upload.cpp`、`tests/test_ssh_path.cpp`
+- **Rust 入口**：
+  - `fosterm-rs/crates/fosterm-app/src/pane.rs`（`SftpAsyncMsg::UploadStatReady`、`SftpAsyncMsg::DownloadWalkReady`、`TabSftpState.local_dir` 与 `interrupt()` 通道替换丢弃过期回调）
+  - `fosterm-rs/crates/fosterm-app/src/app/transfer/controller.rs`（`sftp_upload_paths` 异步 `stat_existing_in_dir` + `finish_sftp_upload_after_stat`、`sftp_download_selected` 异步 `walk_remote_dir`，UI 线程 `block_on` 归零）
+  - `fosterm-rs/crates/fosterm-app/src/app/session/events.rs`（消费异步 `UploadStatReady`/`DownloadWalkReady` 并派发冲突确认或入队）
+  - `fosterm-rs/crates/fosterm-net/src/sftp.rs` & `sftp/resume_tests.rs`（已验证迟到文件/拒绝覆盖保原文件、双向断线重连续传、源文件变更校验）
+- **测试与构建验证**：
+  - `fosterm-app/src` 全目录检索 `block_on`：**0 处**
+  - `cargo test --workspace --locked --offline`：**100 passed, 0 failed**（新增 `m12_sftp_interrupt_discards_stale_off_ui_stat_and_walk_messages`）
+  - `cargo build --release --locked --offline -p fosterm-app`：成功，0 警告
+- **待实机项 / 明确差异**：
+  - 高延迟 SSH 链路下的大目录递归下载与断点续传待实机联调。
+  - 当前本地侧采用原生目录选择器 + 每窗格记忆本地目录 + 拖拽上传，尚未在右侧 SFTP 面板内再切分独立本地文件 ListView（保留为后续 UI 增强）。
 - **提交记录**：待填

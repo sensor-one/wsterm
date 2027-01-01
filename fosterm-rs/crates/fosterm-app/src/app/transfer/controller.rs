@@ -270,10 +270,12 @@ impl MainApp {
         let Some(pid) = self.active_pane_id() else {
             return;
         };
-        let Some((client, remote_dir)) = self
-            .pane_by_id(pid)
-            .and_then(|t| t.sftp.client.clone().map(|c| (c, t.sftp.current_path.clone())))
-        else {
+        let Some((client, remote_dir, tx)) = self.pane_by_id_mut(pid).and_then(|t| {
+            let client = t.sftp.client.clone()?;
+            t.sftp.busy = true;
+            t.sftp.status_line = "正在后台检查远端同名项...".to_string();
+            Some((client, t.sftp.current_path.clone(), t.sftp.async_tx.clone()))
+        }) else {
             self.toast_msg = "请先连接 SFTP 后再上传".to_string();
             self.update_status_bar();
             return;
@@ -298,20 +300,50 @@ impl MainApp {
             }
         }
         if candidates.is_empty() {
+            if let Some(t) = self.pane_by_id_mut(pid) {
+                t.sftp.busy = false;
+            }
             return;
         }
 
-        let existing = match self.rt.block_on(client.stat_existing_in_dir(&remote_dir, &names)) {
-            Ok(map) => map,
-            Err(e) => {
-                self.toast_msg = format!("检查远端同名项失败，已中止上传: {e}");
-                self.update_status_bar();
-                return;
+        // M12: Move remote conflict stat off the Win32 UI thread so slow links never freeze terminals!
+        let wake = self.wake_callback();
+        self.refresh_sftp_list_ui();
+        self.rt.spawn(async move {
+            match client.stat_existing_in_dir(&remote_dir, &names).await {
+                Ok(existing) => {
+                    let _ = tx.send(SftpAsyncMsg::UploadStatReady {
+                        remote_dir,
+                        candidates,
+                        existing,
+                    });
+                }
+                Err(e) => {
+                    let _ = tx.send(SftpAsyncMsg::OpError(format!(
+                        "检查远端同名项失败，已中止上传: {e}"
+                    )));
+                }
             }
-        };
+            wake();
+        });
+    }
 
-        let batch = self.resolve_conflicts(TransferDirection::Upload, &remote_dir, &candidates, &existing);
+    pub(in crate::app) fn finish_sftp_upload_after_stat(
+        &mut self,
+        pid: PaneId,
+        remote_dir: String,
+        candidates: Vec<TransferCandidate>,
+        existing: HashMap<String, ExistingEntry>,
+    ) {
+        if let Some(p) = self.pane_by_id_mut(pid) {
+            p.sftp.busy = false;
+        }
+        let batch =
+            self.resolve_conflicts(TransferDirection::Upload, &remote_dir, &candidates, &existing);
         if batch.cancelled || batch.tasks.is_empty() {
+            self.toast_msg = "已取消 SFTP 上传".to_string();
+            self.refresh_sftp_list_ui();
+            self.update_status_bar();
             return;
         }
 
@@ -327,6 +359,7 @@ impl MainApp {
         }
         if queue_items.is_empty() {
             self.toast_msg = "所选目录中没有可上传的文件".to_string();
+            self.refresh_sftp_list_ui();
             self.update_status_bar();
             return;
         }
@@ -353,7 +386,7 @@ impl MainApp {
         let Some(pid) = self.active_pane_id() else {
             return;
         };
-        let (client, remote_dir, selected_entries) = {
+        let (client, remote_dir, local_dir_init, tx, selected_entries) = {
             let Some(tab) = self.pane_by_id(pid) else {
                 return;
             };
@@ -365,15 +398,27 @@ impl MainApp {
                 .into_iter()
                 .filter_map(|i| vis.get(i).map(|e| (*e).clone()))
                 .collect();
-            (client, tab.sftp.current_path.clone(), chosen)
+            (
+                client,
+                tab.sftp.current_path.clone(),
+                tab.sftp.local_dir.clone(),
+                tab.sftp.async_tx.clone(),
+                chosen,
+            )
         };
         if selected_entries.is_empty() {
             return;
         }
 
-        let Some(dest_dir) = rfd::FileDialog::new().pick_folder() else {
+        let Some(dest_dir) = rfd::FileDialog::new()
+            .set_directory(&local_dir_init)
+            .pick_folder()
+        else {
             return;
         };
+        if let Some(p) = self.pane_by_id_mut(pid) {
+            p.sftp.local_dir = dest_dir.clone();
+        }
 
         let mut existing = HashMap::new();
         let mut candidates = Vec::new();
@@ -399,12 +444,18 @@ impl MainApp {
             });
         }
 
-        let batch = self.resolve_conflicts(TransferDirection::Download, &dest_dir.display().to_string(), &candidates, &existing);
+        let batch = self.resolve_conflicts(
+            TransferDirection::Download,
+            &dest_dir.display().to_string(),
+            &candidates,
+            &existing,
+        );
         if batch.cancelled || batch.tasks.is_empty() {
             return;
         }
 
         let mut queue_items = Vec::new();
+        let mut dir_tasks = Vec::new();
         for task in batch.tasks {
             if !task.is_dir {
                 let local_p = PathBuf::from(&task.local_path);
@@ -425,49 +476,74 @@ impl MainApp {
                     size,
                 ));
             } else {
-                // Recursive remote directory download expansion!
-                match self.rt.block_on(client.walk_remote_dir(&task.remote_path)) {
-                    Ok(files) => {
-                        let base_local = PathBuf::from(&task.local_path);
-                        for (rel_posix, size) in files {
-                            let remote_file = join_remote_path(&task.remote_path, &rel_posix);
-                            let mut local_file = base_local.clone();
-                            for part in rel_posix.split('/').filter(|s| !s.is_empty()) {
-                                local_file.push(part);
-                            }
-                            let fname = local_file
-                                .file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or(rel_posix);
-                            queue_items.push(QueueItem::new(
-                                TransferDirection::Download,
-                                fname,
-                                local_file,
-                                remote_file,
-                                task.allow_overwrite,
-                                Some(size),
-                            ));
-                        }
-                    }
-                    Err(e) => {
-                        self.toast_msg = format!("遍历远端目录失败 ({}): {e}", task.remote_path);
-                    }
-                }
+                dir_tasks.push(task);
             }
         }
 
-        if queue_items.is_empty() {
-            self.toast_msg = "所选远端目录中没有可下载的文件".to_string();
-            self.update_status_bar();
-            return;
+        let immediate_count = queue_items.len();
+        if !queue_items.is_empty() {
+            if let Some(p) = self.pane_by_id_mut(pid) {
+                p.sftp.queue.enqueue(queue_items);
+            }
+            self.kick_sftp_queue(pid);
         }
 
-        let enqueued = queue_items.len();
-        if let Some(p) = self.pane_by_id_mut(pid) {
-            p.sftp.queue.enqueue(queue_items);
+        // M12: Move recursive remote directory walking off the UI thread!
+        if !dir_tasks.is_empty() {
+            if let Some(p) = self.pane_by_id_mut(pid) {
+                p.sftp.busy = true;
+                p.sftp.status_line = "正在后台遍历远端目录...".to_string();
+            }
+            let wake = self.wake_callback();
+            self.rt.spawn(async move {
+                let mut walked_items = Vec::new();
+                let mut errors = Vec::new();
+                for task in dir_tasks {
+                    match client.walk_remote_dir(&task.remote_path).await {
+                        Ok(files) => {
+                            let base_local = PathBuf::from(&task.local_path);
+                            for (rel_posix, size) in files {
+                                let remote_file = join_remote_path(&task.remote_path, &rel_posix);
+                                let mut local_file = base_local.clone();
+                                for part in rel_posix.split('/').filter(|s| !s.is_empty()) {
+                                    local_file.push(part);
+                                }
+                                let fname = local_file
+                                    .file_name()
+                                    .map(|n| n.to_string_lossy().into_owned())
+                                    .unwrap_or(rel_posix);
+                                walked_items.push(QueueItem::new(
+                                    TransferDirection::Download,
+                                    fname,
+                                    local_file,
+                                    remote_file,
+                                    task.allow_overwrite,
+                                    Some(size),
+                                ));
+                            }
+                        }
+                        Err(e) => {
+                            errors.push(format!("遍历远端目录失败 ({}): {e}", task.remote_path));
+                        }
+                    }
+                }
+                let _ = tx.send(SftpAsyncMsg::DownloadWalkReady {
+                    items: walked_items,
+                    errors,
+                });
+                wake();
+            });
+            self.toast_msg = if immediate_count > 0 {
+                format!("已加入 {immediate_count} 个文件，正在后台扫描远端目录...")
+            } else {
+                "正在后台扫描远端目录...".to_string()
+            };
+        } else if immediate_count > 0 {
+            self.toast_msg = format!("已加入 SFTP 下载队列（共 {immediate_count} 个文件）");
+        } else {
+            self.toast_msg = "所选远端目录中没有可下载的文件".to_string();
         }
-        self.kick_sftp_queue(pid);
-        self.toast_msg = format!("已加入 SFTP 下载队列（共 {enqueued} 个文件）");
+
         self.refresh_sftp_list_ui();
         self.sync_action_states();
         self.relayout();
