@@ -3,13 +3,17 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// Supported terminal transport protocols in FOSTerm Stage 1.
+/// Supported terminal and remote session protocols in FOSTerm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Protocol {
     Ssh,
     Serial,
     LocalShell,
+    Telnet,
+    RLogin,
+    Rdp,
+    Web,
 }
 
 impl Protocol {
@@ -18,6 +22,10 @@ impl Protocol {
             Protocol::Ssh => "SSH",
             Protocol::Serial => "Serial",
             Protocol::LocalShell => "Local",
+            Protocol::Telnet => "Telnet",
+            Protocol::RLogin => "RLogin",
+            Protocol::Rdp => "RDP",
+            Protocol::Web => "Web",
         }
     }
 }
@@ -124,7 +132,136 @@ impl Default for LocalShellConfig {
     }
 }
 
-/// A saved connection session (SSH, Serial, or Local Shell).
+/// SSH local port forwarding rule (`-L local_host:local_port:remote_host:remote_port`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SshTunnelRule {
+    pub local_host: String,
+    pub local_port: u16,
+    pub remote_host: String,
+    pub remote_port: u16,
+}
+
+impl SshTunnelRule {
+    pub fn format_spec(&self) -> String {
+        format!(
+            "{}:{}->{}:{}",
+            self.local_host, self.local_port, self.remote_host, self.remote_port
+        )
+    }
+}
+
+/// Parse comma/semicolon/newline-separated SSH local tunnel rules.
+/// Accepts `127.0.0.1:8080->10.0.0.2:80`, `8080->10.0.0.2:80`, or `8080:10.0.0.2:80`.
+pub fn parse_tunnel_rules(raw: &str) -> Result<Vec<SshTunnelRule>, String> {
+    let mut out = Vec::new();
+    for piece in raw.split([',', ';', '\n', '\r']) {
+        let s = piece.trim();
+        if s.is_empty() {
+            continue;
+        }
+        let (left, right) = if let Some((l, r)) = s.split_once("->") {
+            (l.trim(), r.trim())
+        } else {
+            let parts: Vec<&str> = s.split(':').collect();
+            match parts.as_slice() {
+                [lp, rh, rp] => {
+                    let local_port = parse_valid_port(lp)?;
+                    let remote_port = parse_valid_port(rp)?;
+                    let remote_host = rh.trim();
+                    if remote_host.is_empty() {
+                        return Err(format!("隧道目标主机不能为空: '{s}'"));
+                    }
+                    out.push(SshTunnelRule {
+                        local_host: "127.0.0.1".to_string(),
+                        local_port,
+                        remote_host: remote_host.to_string(),
+                        remote_port,
+                    });
+                    continue;
+                }
+                [lh, lp, rh, rp] => {
+                    let local_port = parse_valid_port(lp)?;
+                    let remote_port = parse_valid_port(rp)?;
+                    let local_host = if lh.trim().is_empty() { "127.0.0.1" } else { lh.trim() };
+                    let remote_host = rh.trim();
+                    if remote_host.is_empty() {
+                        return Err(format!("隧道目标主机不能为空: '{s}'"));
+                    }
+                    out.push(SshTunnelRule {
+                        local_host: local_host.to_string(),
+                        local_port,
+                        remote_host: remote_host.to_string(),
+                        remote_port,
+                    });
+                    continue;
+                }
+                _ => {
+                    return Err(format!(
+                        "隧道格式无效: '{s}'（示例：127.0.0.1:8080->10.0.0.2:80 或 8080:10.0.0.2:80）"
+                    ));
+                }
+            }
+        };
+
+        let (local_host, local_port) = match left.rsplit_once(':') {
+            Some((h, p)) => (
+                if h.trim().is_empty() { "127.0.0.1" } else { h.trim() }.to_string(),
+                parse_valid_port(p)?,
+            ),
+            None => ("127.0.0.1".to_string(), parse_valid_port(left)?),
+        };
+        let Some((rh, rp)) = right.rsplit_once(':') else {
+            return Err(format!("隧道目标缺少端口: '{right}'"));
+        };
+        let remote_host = rh.trim().trim_matches(|c| c == '[' || c == ']').to_string();
+        if remote_host.is_empty() {
+            return Err(format!("隧道目标主机不能为空: '{s}'"));
+        }
+        let remote_port = parse_valid_port(rp)?;
+        out.push(SshTunnelRule {
+            local_host,
+            local_port,
+            remote_host,
+            remote_port,
+        });
+    }
+    Ok(out)
+}
+
+pub fn format_tunnel_rules(rules: &[SshTunnelRule]) -> String {
+    rules
+        .iter()
+        .map(SshTunnelRule::format_spec)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Unified RDP parameters shared across settings UI and launcher (zero mismatch!).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RdpConfig {
+    pub color_depth: u8,
+    pub smart_sizing: bool,
+    pub font_smoothing: bool,
+    pub fullscreen: bool,
+    pub width: u16,
+    pub height: u16,
+}
+
+impl Default for RdpConfig {
+    fn default() -> Self {
+        Self {
+            color_depth: 32,
+            smart_sizing: true,
+            font_smoothing: true,
+            fullscreen: false,
+            width: 1440,
+            height: 900,
+        }
+    }
+}
+
+/// A saved connection session (SSH, Telnet, RLogin, Serial, Local Shell, RDP, or Web).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionConfig {
     pub id: String,
@@ -150,6 +287,15 @@ pub struct SessionConfig {
     pub serial: SerialConfig,
     /// Optional local shell parameters when `protocol == Protocol::LocalShell`.
     pub local_shell: LocalShellConfig,
+    /// Optional SSH ProxyJump bastion session ID (Task 5.1).
+    #[serde(default)]
+    pub jump_session_id: Option<String>,
+    /// Optional SSH local port forwarding rules (`-L`, Task 5.1).
+    #[serde(default)]
+    pub local_forwards: Vec<SshTunnelRule>,
+    /// Unified RDP parameters when `protocol == Protocol::Rdp` (Task 5.2).
+    #[serde(default)]
+    pub rdp: RdpConfig,
     /// Remembered quick-command group name for this session.
     pub quick_cmd_group: Option<String>,
     /// Per-session terminal input overrides (None fields inherit global AppSettings::input).
@@ -178,6 +324,9 @@ impl SessionConfig {
             encoding: "UTF-8".to_string(),
             serial: SerialConfig::default(),
             local_shell: LocalShellConfig::default(),
+            jump_session_id: None,
+            local_forwards: Vec::new(),
+            rdp: RdpConfig::default(),
             quick_cmd_group: None,
             input_overrides: SessionInputOverrides::default(),
             description: String::new(),
@@ -196,6 +345,40 @@ impl SessionConfig {
     pub fn new_local(name: impl Into<String>) -> Self {
         let mut s = Self::new_ssh(name, "localhost", 0, "");
         s.protocol = Protocol::LocalShell;
+        s
+    }
+
+    pub fn new_telnet(name: impl Into<String>, host: impl Into<String>, port: u16) -> Self {
+        let mut s = Self::new_ssh(name, host, if port == 0 { 23 } else { port }, "");
+        s.protocol = Protocol::Telnet;
+        s
+    }
+
+    pub fn new_rlogin(
+        name: impl Into<String>,
+        host: impl Into<String>,
+        port: u16,
+        username: impl Into<String>,
+    ) -> Self {
+        let mut s = Self::new_ssh(name, host, if port == 0 { 513 } else { port }, username);
+        s.protocol = Protocol::RLogin;
+        s
+    }
+
+    pub fn new_rdp(
+        name: impl Into<String>,
+        host: impl Into<String>,
+        port: u16,
+        username: impl Into<String>,
+    ) -> Self {
+        let mut s = Self::new_ssh(name, host, if port == 0 { 3389 } else { port }, username);
+        s.protocol = Protocol::Rdp;
+        s
+    }
+
+    pub fn new_web(name: impl Into<String>, url: impl Into<String>) -> Self {
+        let mut s = Self::new_ssh(name, url, 0, "");
+        s.protocol = Protocol::Web;
         s
     }
 }
@@ -415,33 +598,70 @@ pub fn parse_quick_connect_checked(input: &str) -> Result<QuickConnectTarget, St
         }
     }
 
-    // 3. Reject unsupported URI schemes cleanly instead of falling back to SSH
-    if let Some((scheme, _)) = trimmed.split_once("://") {
-        if !scheme.eq_ignore_ascii_case("ssh") {
-            return Err(format!(
-                "快速连接暂不支持 '{scheme}://' 协议（支持 ssh://、COM 串口、cmd、pwsh、powershell、gitbash、wsl:<发行版>）"
-            ));
+    // 3. Recognize explicit protocol URI schemes (`ssh://`, `telnet://`, `rlogin://`, `rdp://`, `http(s)://`)
+    let mut proto = Protocol::Ssh;
+    let mut default_port = 22u16;
+    let mut default_user = "root";
+    let mut stripped = trimmed;
+
+    if let Some((scheme, rest)) = trimmed.split_once("://") {
+        let sch = scheme.to_ascii_lowercase();
+        match sch.as_str() {
+            "ssh" => {
+                stripped = rest;
+            }
+            "telnet" => {
+                proto = Protocol::Telnet;
+                default_port = 23;
+                default_user = "";
+                stripped = rest;
+            }
+            "rlogin" => {
+                proto = Protocol::RLogin;
+                default_port = 513;
+                default_user = "root";
+                stripped = rest;
+            }
+            "rdp" => {
+                proto = Protocol::Rdp;
+                default_port = 3389;
+                default_user = "";
+                stripped = rest;
+            }
+            "http" | "https" => {
+                if rest.trim().is_empty() {
+                    return Err("Web URL 不能为空".to_string());
+                }
+                return Ok(QuickConnectTarget {
+                    protocol: Protocol::Web,
+                    host: trimmed.to_string(),
+                    port: 0,
+                    username: String::new(),
+                    local_kind: None,
+                    serial_baud: None,
+                });
+            }
+            _ => {
+                return Err(format!(
+                    "快速连接暂不支持 '{scheme}://' 协议（支持 ssh://、telnet://、rlogin://、rdp://、https://、COM 串口、cmd、pwsh、wsl:<发行版>）"
+                ));
+            }
         }
     }
-
-    let stripped = trimmed
-        .strip_prefix("ssh://")
-        .or_else(|| trimmed.strip_prefix("SSH://"))
-        .unwrap_or(trimmed);
 
     let (username, host_port) = match stripped.rsplit_once('@') {
         Some((u, hp)) => {
             let u = u.trim();
             if u.is_empty() {
-                return Err("SSH 用户名不能为空".to_string());
+                return Err("用户名不能为空".to_string());
             }
             (u.to_string(), hp.trim())
         }
-        None => ("root".to_string(), stripped),
+        None => (default_user.to_string(), stripped),
     };
 
     if host_port.is_empty() {
-        return Err("SSH 主机地址不能为空".to_string());
+        return Err("主机地址不能为空".to_string());
     }
 
     // Handle bracketed IPv6 like `[2001:db8::1]:2222`.
@@ -450,7 +670,7 @@ pub fn parse_quick_connect_checked(input: &str) -> Result<QuickConnectTarget, St
             return Err("IPv6 地址缺少右括号 ']'".to_string());
         };
         let port = if tail.is_empty() {
-            22
+            default_port
         } else if let Some(p_str) = tail.strip_prefix(':') {
             parse_valid_port(p_str)?
         } else {
@@ -463,9 +683,9 @@ pub fn parse_quick_connect_checked(input: &str) -> Result<QuickConnectTarget, St
         (h.trim().to_string(), port)
     } else if host_port.matches(':').count() > 1 {
         // Unbracketed IPv6 address without port.
-        (host_port.to_string(), 22)
+        (host_port.to_string(), default_port)
     } else {
-        (host_port.to_string(), 22)
+        (host_port.to_string(), default_port)
     };
 
     if host.is_empty() || host.contains(char::is_whitespace) {
@@ -473,7 +693,7 @@ pub fn parse_quick_connect_checked(input: &str) -> Result<QuickConnectTarget, St
     }
 
     Ok(QuickConnectTarget {
-        protocol: Protocol::Ssh,
+        protocol: proto,
         host,
         port,
         username,
@@ -533,12 +753,42 @@ mod tests {
             Some(LocalShellKind::Wsl(Some("Ubuntu-22.04".into())))
         );
 
-        // Invalid ports & unsupported URIs must return Err instead of silently falling back to SSH!
+        let tl = parse_quick_connect("telnet://10.0.0.5:2323").unwrap();
+        assert_eq!(tl.protocol, Protocol::Telnet);
+        assert_eq!(tl.host, "10.0.0.5");
+        assert_eq!(tl.port, 2323);
+
+        let rl = parse_quick_connect("rlogin://netops@10.0.0.6").unwrap();
+        assert_eq!(rl.protocol, Protocol::RLogin);
+        assert_eq!(rl.username, "netops");
+        assert_eq!(rl.port, 513);
+
+        let rdp = parse_quick_connect("rdp://Administrator@10.0.0.7").unwrap();
+        assert_eq!(rdp.protocol, Protocol::Rdp);
+        assert_eq!(rdp.port, 3389);
+
+        let web = parse_quick_connect("https://10.0.0.8:8443/login").unwrap();
+        assert_eq!(web.protocol, Protocol::Web);
+        assert_eq!(web.host, "https://10.0.0.8:8443/login");
+
+        // Invalid ports & truly unsupported URIs must return Err!
         assert!(parse_quick_connect_checked("root@10.0.0.1:0").is_err());
         assert!(parse_quick_connect_checked("root@10.0.0.1:99999").is_err());
         assert!(parse_quick_connect_checked("root@10.0.0.1:abc").is_err());
-        assert!(parse_quick_connect_checked("http://example.com").is_err());
-        assert!(parse_quick_connect_checked("rdp://10.0.0.2").is_err());
+        assert!(parse_quick_connect_checked("ftp://example.com").is_err());
+    }
+
+    #[test]
+    fn tunnel_rules_parse_and_roundtrip() {
+        let rules = parse_tunnel_rules("127.0.0.1:8080->10.0.0.2:80, 9090:10.0.0.3:443").unwrap();
+        assert_eq!(rules.len(), 2);
+        assert_eq!(rules[0].local_port, 8080);
+        assert_eq!(rules[0].remote_host, "10.0.0.2");
+        assert_eq!(rules[0].remote_port, 80);
+        assert_eq!(rules[1].local_host, "127.0.0.1");
+        assert_eq!(rules[1].local_port, 9090);
+        assert_eq!(rules[1].remote_port, 443);
+        assert!(parse_tunnel_rules("bad:rule").is_err());
     }
 
     #[test]

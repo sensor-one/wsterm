@@ -15,12 +15,14 @@ use fosterm_core::sftp_policy::{
     format_byte_size, ConflictAction, ConflictChoice, TransferDirection,
 };
 use fosterm_core::{
-    normalize_term_type, AppSettings, AppTheme, AuthMethod, InputSettings, Protocol, QuickCommand,
+    format_tunnel_rules, normalize_term_type, parse_tunnel_rules, AppSettings, AppTheme,
+    AuthMethod, InputSettings, Protocol, QuickCommand, SerialFlowControl, SerialParity,
     SessionConfig, TuiRightClickMode, SUPPORTED_TERM_TYPES,
 };
 use fosterm_import::legacy::{DuplicatePolicy, LegacyImportPreview};
 use fosterm_net::serial::list_serial_ports;
 use fosterm_net::{AuthPromptQuestion, HostKeyDecision};
+use fosterm_storage::KnownHostRecord;
 use fosterm_vault::{protect_secret, unprotect_secret};
 use std::ptr;
 use windows_sys::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
@@ -31,7 +33,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
     GetWindowLongPtrW, IsDialogMessageW, LoadCursorW, RegisterClassW, SendMessageW,
     SetWindowLongPtrW, ShowWindow, TranslateMessage, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX,
-    BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL,
+    BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT,
+    CB_SETCURSEL,
     ES_AUTOHSCROLL, ES_MULTILINE, ES_PASSWORD, ES_READONLY, ES_WANTRETURN, GWLP_USERDATA,
     IDC_ARROW, LBS_NOINTEGRALHEIGHT, LBS_NOTIFY, LB_ADDSTRING, LB_GETCURSEL, LB_RESETCONTENT,
     LB_SETCURSEL, MSG, SW_SHOW, WM_CLOSE, WM_COMMAND, WM_KEYDOWN, WM_SETFONT, WNDCLASSW, WS_BORDER,
@@ -351,16 +354,18 @@ pub fn show_sftp_conflict_dialog(
     }
 }
 
-/// Native Win32 Session Editor Dialog (SSH / Serial / Local Shell).
+/// Native Win32 Session Editor Dialog (SSH / Telnet / RLogin / Serial / Local / RDP / Web).
 pub fn show_session_editor_dialog(
     hinst: HINSTANCE,
     owner: HWND,
     initial: &SessionConfig,
     is_new: bool,
+    all_sessions: &[SessionConfig],
 ) -> Option<SessionConfig> {
     const ID_OK: u16 = 201;
     const ID_CANCEL: u16 = 202;
     const ID_BROWSE_KEY: u16 = 203;
+    const ID_REFRESH_COM: u16 = 204;
     const ID_PROTO: u16 = 210;
     const ID_NAME: u16 = 211;
     const ID_GROUP: u16 = 212;
@@ -380,23 +385,54 @@ pub fn show_session_editor_dialog(
         .and_then(|c| unprotect_secret(c).ok())
         .unwrap_or_default();
 
-    let ports = list_serial_ports();
-    let mut com_labels: Vec<String> = ports.iter().map(|p| p.port_name.clone()).collect();
-    if !initial.serial.port_name.is_empty() && !com_labels.contains(&initial.serial.port_name) {
-        com_labels.insert(0, initial.serial.port_name.clone());
-    }
-    if com_labels.is_empty() {
-        com_labels.push("COM1".to_string());
-    }
-    let bauds = ["9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600"];
+    let collect_ports = |preferred: &str| -> Vec<String> {
+        let mut list: Vec<String> = list_serial_ports()
+            .into_iter()
+            .map(|p| p.port_name)
+            .collect();
+        if !preferred.is_empty() && !list.iter().any(|p| p.eq_ignore_ascii_case(preferred)) {
+            list.insert(0, preferred.to_ascii_uppercase());
+        }
+        if list.is_empty() {
+            list.push("COM1".to_string());
+        }
+        list
+    };
+    let com_labels = std::rc::Rc::new(std::cell::RefCell::new(collect_ports(
+        &initial.serial.port_name,
+    )));
+    let com_labels_build = com_labels.clone();
+    let com_labels_cmd = com_labels.clone();
 
-    let ctrls = std::rc::Rc::new(std::cell::RefCell::new([ptr::null_mut::<std::ffi::c_void>(); 14]));
+    let bauds = ["9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600"];
+    let data_bits_opts = ["8", "7", "6", "5"];
+    let stop_bits_opts = ["1", "2"];
+    let parity_opts = ["无校验", "奇校验", "偶校验"];
+    let flow_opts = ["无流控", "XON/XOFF", "RTS/CTS"];
+
+    let mut jump_ids: Vec<Option<String>> = vec![None];
+    let mut jump_labels: Vec<String> = vec!["(直连 / 不使用跳板机)".to_string()];
+    for s in all_sessions {
+        if s.protocol == Protocol::Ssh && s.id != initial.id {
+            jump_ids.push(Some(s.id.clone()));
+            jump_labels.push(format!("{} ({}@{}:{})", s.name, s.username, s.host, s.port));
+        }
+    }
+    let jump_idx = initial
+        .jump_session_id
+        .as_ref()
+        .and_then(|jid| jump_ids.iter().position(|x| x.as_deref() == Some(jid.as_str())))
+        .unwrap_or(0);
+    let tunnel_init = format_tunnel_rules(&initial.local_forwards);
+
+    let ctrls = std::rc::Rc::new(std::cell::RefCell::new(
+        [ptr::null_mut::<std::ffi::c_void>(); 20],
+    ));
     let ctrls_build = ctrls.clone();
     let ctrls_cmd = ctrls.clone();
 
     let result_slot = std::rc::Rc::new(std::cell::RefCell::new(None::<SessionConfig>));
     let result_cmd = result_slot.clone();
-    let com_labels_cmd = com_labels.clone();
 
     let title = if is_new { "新建会话" } else { "编辑会话" };
     let cmd = run_modal_window(
@@ -404,77 +440,135 @@ pub fn show_session_editor_dialog(
         owner,
         owner,
         title,
-        440,
-        505,
+        460,
+        610,
         |dlg, font, dpi| {
             let s = |v| scale_px(v, dpi);
-            let mut y = 12;
+            let mut y = 10;
             let row = |y: &mut i32, lbl: &str| {
-                mk_ctrl(hinst, dlg, font, "STATIC", lbl, 0, s(14), s(*y + 3), s(106), s(20), 0);
+                mk_ctrl(hinst, dlg, font, "STATIC", lbl, 0, s(14), s(*y + 3), s(110), s(20), 0);
                 let cur = *y;
-                *y += 30;
+                *y += 28;
                 cur
             };
 
             let y0 = row(&mut y, "协议:");
-            let h_proto = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(124), s(y0), s(286), s(120), ID_PROTO);
+            let h_proto = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(128), s(y0), s(300), s(180), ID_PROTO);
             add_combo_items(
                 h_proto,
-                &["SSH", "Serial (串口)", "Local Shell (本地终端)"],
+                &[
+                    "SSH",
+                    "Telnet",
+                    "RLogin",
+                    "Serial (串口)",
+                    "Local Shell (本地终端)",
+                    "RDP (远程桌面)",
+                    "Web (浏览器 URL)",
+                ],
                 match initial.protocol {
                     Protocol::Ssh => 0,
-                    Protocol::Serial => 1,
-                    Protocol::LocalShell => 2,
+                    Protocol::Telnet => 1,
+                    Protocol::RLogin => 2,
+                    Protocol::Serial => 3,
+                    Protocol::LocalShell => 4,
+                    Protocol::Rdp => 5,
+                    Protocol::Web => 6,
                 },
             );
 
             let y1 = row(&mut y, "会话名称:");
-            let h_name = mk_ctrl(hinst, dlg, font, "EDIT", &initial.name, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(124), s(y1), s(286), s(22), ID_NAME);
+            let h_name = mk_ctrl(hinst, dlg, font, "EDIT", &initial.name, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(128), s(y1), s(300), s(22), ID_NAME);
 
             let y2 = row(&mut y, "分组 (支持 A/B):");
-            let h_group = mk_ctrl(hinst, dlg, font, "EDIT", &initial.group, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(124), s(y2), s(286), s(22), ID_GROUP);
+            let h_group = mk_ctrl(hinst, dlg, font, "EDIT", &initial.group, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(128), s(y2), s(300), s(22), ID_GROUP);
 
-            let y3 = row(&mut y, "主机 / IP:");
-            let h_host = mk_ctrl(hinst, dlg, font, "EDIT", &initial.host, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(124), s(y3), s(206), s(22), ID_HOST);
-            let port_str = if initial.port == 0 { "22".to_string() } else { initial.port.to_string() };
-            let h_port = mk_ctrl(hinst, dlg, font, "EDIT", &port_str, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(338), s(y3), s(72), s(22), ID_PORT);
+            let y3 = row(&mut y, "主机 / URL / 端口:");
+            let h_host = mk_ctrl(hinst, dlg, font, "EDIT", &initial.host, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(128), s(y3), s(220), s(22), ID_HOST);
+            let def_port = match initial.protocol {
+                Protocol::Telnet => 23,
+                Protocol::RLogin => 513,
+                Protocol::Rdp => 3389,
+                _ => 22,
+            };
+            let port_str = if initial.port == 0 { def_port.to_string() } else { initial.port.to_string() };
+            let h_port = mk_ctrl(hinst, dlg, font, "EDIT", &port_str, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(354), s(y3), s(74), s(22), ID_PORT);
 
             let y4 = row(&mut y, "用户名:");
-            let h_user = mk_ctrl(hinst, dlg, font, "EDIT", &initial.username, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(124), s(y4), s(286), s(22), ID_USER);
+            let h_user = mk_ctrl(hinst, dlg, font, "EDIT", &initial.username, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(128), s(y4), s(300), s(22), ID_USER);
 
             let y5 = row(&mut y, "密码:");
-            let h_pwd = mk_ctrl(hinst, dlg, font, "EDIT", &plain_pwd, WS_BORDER | ES_PASSWORD as u32 | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(124), s(y5), s(286), s(22), ID_PWD);
+            let h_pwd = mk_ctrl(hinst, dlg, font, "EDIT", &plain_pwd, WS_BORDER | ES_PASSWORD as u32 | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(128), s(y5), s(300), s(22), ID_PWD);
 
             let y6 = row(&mut y, "私钥文件(可选):");
             let key_init = initial.private_key_path.as_deref().unwrap_or("");
-            let h_key = mk_ctrl(hinst, dlg, font, "EDIT", key_init, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(124), s(y6), s(218), s(22), ID_KEY);
-            mk_ctrl(hinst, dlg, font, "BUTTON", "浏览...", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(348), s(y6), s(62), s(22), ID_BROWSE_KEY);
+            let h_key = mk_ctrl(hinst, dlg, font, "EDIT", key_init, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(128), s(y6), s(232), s(22), ID_KEY);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "浏览...", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(366), s(y6), s(62), s(22), ID_BROWSE_KEY);
 
-            let y7 = row(&mut y, "终端类型 ($TERM):");
-            let h_term = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(124), s(y7), s(160), s(200), ID_TERM);
+            let y_jump = row(&mut y, "SSH 跳板机:");
+            let h_jump = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(128), s(y_jump), s(300), s(160), 224);
+            let jump_refs: Vec<&str> = jump_labels.iter().map(|s| s.as_str()).collect();
+            add_combo_items(h_jump, &jump_refs, jump_idx);
+
+            let y_tun = row(&mut y, "本地转发 (-L):");
+            let h_tun = mk_ctrl(hinst, dlg, font, "EDIT", &tunnel_init, WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP, s(128), s(y_tun), s(300), s(22), 225);
+
+            let y7 = row(&mut y, "终端类型 / 编码:");
+            let h_term = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(128), s(y7), s(174), s(200), ID_TERM);
             let term_idx = SUPPORTED_TERM_TYPES
                 .iter()
                 .position(|&t| t.eq_ignore_ascii_case(&initial.term_type))
                 .unwrap_or(0);
             add_combo_items(h_term, SUPPORTED_TERM_TYPES, term_idx);
 
-            let h_enc = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(292), s(y7), s(118), s(100), 221);
+            let h_enc = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(308), s(y7), s(120), s(100), 221);
             let enc_idx = if initial.encoding.eq_ignore_ascii_case("GBK") { 1 } else { 0 };
             add_combo_items(h_enc, &["UTF-8", "GBK"], enc_idx);
 
             let y8 = row(&mut y, "串口 / 波特率:");
-            let h_com = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(124), s(y8), s(140), s(160), ID_COM);
-            let com_refs: Vec<&str> = com_labels.iter().map(|s| s.as_str()).collect();
-            let com_idx = com_labels.iter().position(|p| p == &initial.serial.port_name).unwrap_or(0);
-            add_combo_items(h_com, &com_refs, com_idx);
+            let h_com = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(128), s(y8), s(112), s(160), ID_COM);
+            {
+                let cl = com_labels_build.borrow();
+                let com_refs: Vec<&str> = cl.iter().map(|s| s.as_str()).collect();
+                let com_idx = cl
+                    .iter()
+                    .position(|p| p.eq_ignore_ascii_case(&initial.serial.port_name))
+                    .unwrap_or(0);
+                add_combo_items(h_com, &com_refs, com_idx);
+            }
+            mk_ctrl(hinst, dlg, font, "BUTTON", "刷新", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(244), s(y8), s(46), s(22), ID_REFRESH_COM);
 
-            let h_baud = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(272), s(y8), s(138), s(160), ID_BAUD);
+            let h_baud = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(296), s(y8), s(132), s(160), ID_BAUD);
             let baud_str = initial.serial.baud_rate.to_string();
             let baud_idx = bauds.iter().position(|&b| b == baud_str).unwrap_or(4);
             add_combo_items(h_baud, &bauds, baud_idx);
 
+            let y8b = row(&mut y, "数据/停止/校验/流:");
+            let h_dbits = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(128), s(y8b), s(52), s(120), 226);
+            let db_idx = match initial.serial.data_bits { 7 => 1, 6 => 2, 5 => 3, _ => 0 };
+            add_combo_items(h_dbits, &data_bits_opts, db_idx);
+
+            let h_sbits = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(184), s(y8b), s(48), s(100), 227);
+            let sb_idx = if initial.serial.stop_bits == 2 { 1 } else { 0 };
+            add_combo_items(h_sbits, &stop_bits_opts, sb_idx);
+
+            let h_parity = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(236), s(y8b), s(86), s(100), 228);
+            let par_idx = match initial.serial.parity {
+                SerialParity::None => 0,
+                SerialParity::Odd => 1,
+                SerialParity::Even => 2,
+            };
+            add_combo_items(h_parity, &parity_opts, par_idx);
+
+            let h_flow = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(326), s(y8b), s(102), s(100), 229);
+            let flow_idx = match initial.serial.flow_control {
+                SerialFlowControl::None => 0,
+                SerialFlowControl::Software => 1,
+                SerialFlowControl::Hardware => 2,
+            };
+            add_combo_items(h_flow, &flow_opts, flow_idx);
+
             let y9 = row(&mut y, "TUI 右键策略:");
-            let h_rc = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(124), s(y9), s(286), s(140), 222);
+            let h_rc = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(128), s(y9), s(300), s(140), 222);
             let rc_idx = match initial.input_overrides.tui_right_click_mode {
                 None => 0,
                 Some(TuiRightClickMode::PasteMiddleMenu) => 1,
@@ -493,7 +587,7 @@ pub fn show_session_editor_dialog(
             );
 
             let y10 = row(&mut y, "OSC 52 剪贴板:");
-            let h_osc = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(124), s(y10), s(286), s(120), 223);
+            let h_osc = mk_ctrl(hinst, dlg, font, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP, s(128), s(y10), s(300), s(120), 223);
             let osc_idx = match initial.input_overrides.allow_osc52_write {
                 None => 0,
                 Some(true) => 1,
@@ -501,12 +595,14 @@ pub fn show_session_editor_dialog(
             };
             add_combo_items(h_osc, &["继承全局设置", "允许远端写入", "禁止远端写入"], osc_idx);
 
-            mk_ctrl(hinst, dlg, font, "BUTTON", "保存", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(246), s(y + 14), s(78), s(28), ID_OK);
-            mk_ctrl(hinst, dlg, font, "BUTTON", "取消", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(332), s(y + 14), s(78), s(28), ID_CANCEL);
+            mk_ctrl(hinst, dlg, font, "STATIC", "提示: 本地转发格式如 127.0.0.1:8080->10.0.0.2:80 (多项逗号分隔)", 0, s(14), s(y + 4), s(416), s(18), 0);
+
+            mk_ctrl(hinst, dlg, font, "BUTTON", "保存", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(264), s(y + 30), s(78), s(28), ID_OK);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "取消", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(350), s(y + 30), s(78), s(28), ID_CANCEL);
 
             *ctrls_build.borrow_mut() = [
                 h_proto, h_name, h_group, h_host, h_port, h_user, h_pwd, h_key, h_term, h_com,
-                h_baud, h_enc, h_rc, h_osc,
+                h_baud, h_enc, h_rc, h_osc, h_jump, h_tun, h_dbits, h_sbits, h_parity, h_flow,
             ];
         },
         move |_dlg, cmd| {
@@ -518,11 +614,29 @@ pub fn show_session_editor_dialog(
                     }
                     None
                 }
+                ID_REFRESH_COM => {
+                    let cur_idx = unsafe { SendMessageW(cs[9], CB_GETCURSEL, 0, 0) }.max(0) as usize;
+                    let prev_name = com_labels_cmd.borrow().get(cur_idx).cloned().unwrap_or_default();
+                    let fresh = collect_ports(&prev_name);
+                    let sel = fresh
+                        .iter()
+                        .position(|p| p.eq_ignore_ascii_case(&prev_name))
+                        .unwrap_or(0);
+                    unsafe { SendMessageW(cs[9], CB_RESETCONTENT, 0, 0) };
+                    let refs: Vec<&str> = fresh.iter().map(|s| s.as_str()).collect();
+                    add_combo_items(cs[9], &refs, sel);
+                    *com_labels_cmd.borrow_mut() = fresh;
+                    None
+                }
                 ID_OK => {
                     let proto_sel = unsafe { SendMessageW(cs[0], CB_GETCURSEL, 0, 0) };
                     out_session.protocol = match proto_sel {
-                        1 => Protocol::Serial,
-                        2 => Protocol::LocalShell,
+                        1 => Protocol::Telnet,
+                        2 => Protocol::RLogin,
+                        3 => Protocol::Serial,
+                        4 => Protocol::LocalShell,
+                        5 => Protocol::Rdp,
+                        6 => Protocol::Web,
                         _ => Protocol::Ssh,
                     };
                     let name = get_window_text(cs[1]).trim().to_string();
@@ -533,7 +647,14 @@ pub fn show_session_editor_dialog(
                     let grp = get_window_text(cs[2]).trim().to_string();
                     out_session.group = if grp.is_empty() { "Default".into() } else { grp };
                     out_session.host = get_window_text(cs[3]).trim().to_string();
-                    out_session.port = get_window_text(cs[4]).trim().parse().unwrap_or(22);
+                    let def_p = match out_session.protocol {
+                        Protocol::Telnet => 23,
+                        Protocol::RLogin => 513,
+                        Protocol::Rdp => 3389,
+                        Protocol::Ssh => 22,
+                        _ => 0,
+                    };
+                    out_session.port = get_window_text(cs[4]).trim().parse().unwrap_or(def_p);
                     out_session.username = get_window_text(cs[5]).trim().to_string();
                     let pwd = get_window_text(cs[6]);
                     out_session.encrypted_password = if pwd.is_empty() {
@@ -554,7 +675,7 @@ pub fn show_session_editor_dialog(
                         SUPPORTED_TERM_TYPES.get(term_idx).copied().unwrap_or("xterm-256color"),
                     );
                     let com_idx = unsafe { SendMessageW(cs[9], CB_GETCURSEL, 0, 0) }.max(0) as usize;
-                    if let Some(p) = com_labels_cmd.get(com_idx) {
+                    if let Some(p) = com_labels_cmd.borrow().get(com_idx) {
                         out_session.serial.port_name = p.clone();
                     }
                     let baud_idx = unsafe { SendMessageW(cs[10], CB_GETCURSEL, 0, 0) }.max(0) as usize;
@@ -576,6 +697,32 @@ pub fn show_session_editor_dialog(
                         2 => Some(false),
                         _ => None,
                     };
+                    let j_idx = unsafe { SendMessageW(cs[14], CB_GETCURSEL, 0, 0) }.max(0) as usize;
+                    out_session.jump_session_id = jump_ids.get(j_idx).cloned().flatten();
+
+                    let tun_raw = get_window_text(cs[15]);
+                    match parse_tunnel_rules(&tun_raw) {
+                        Ok(rules) => out_session.local_forwards = rules,
+                        Err(_) => return None,
+                    }
+
+                    let db_i = unsafe { SendMessageW(cs[16], CB_GETCURSEL, 0, 0) };
+                    out_session.serial.data_bits = match db_i { 1 => 7, 2 => 6, 3 => 5, _ => 8 };
+                    let sb_i = unsafe { SendMessageW(cs[17], CB_GETCURSEL, 0, 0) };
+                    out_session.serial.stop_bits = if sb_i == 1 { 2 } else { 1 };
+                    let par_i = unsafe { SendMessageW(cs[18], CB_GETCURSEL, 0, 0) };
+                    out_session.serial.parity = match par_i {
+                        1 => SerialParity::Odd,
+                        2 => SerialParity::Even,
+                        _ => SerialParity::None,
+                    };
+                    let fl_i = unsafe { SendMessageW(cs[19], CB_GETCURSEL, 0, 0) };
+                    out_session.serial.flow_control = match fl_i {
+                        1 => SerialFlowControl::Software,
+                        2 => SerialFlowControl::Hardware,
+                        _ => SerialFlowControl::None,
+                    };
+
                     *result_cmd.borrow_mut() = Some(out_session.clone());
                     Some(ID_OK)
                 }
@@ -590,6 +737,139 @@ pub fn show_session_editor_dialog(
     } else {
         None
     }
+}
+
+/// SSH Known Hosts & Ed25519 Key Generator Manager dialog (Task 5.1).
+/// Returns `(host, port)` records deleted by the user.
+pub fn show_known_hosts_dialog(
+    hinst: HINSTANCE,
+    owner: HWND,
+    initial: &[KnownHostRecord],
+) -> Vec<(String, u16)> {
+    const ID_DEL: u16 = 631;
+    const ID_GEN_KEY: u16 = 632;
+    const ID_CLOSE: u16 = 633;
+
+    let records = std::rc::Rc::new(std::cell::RefCell::new(initial.to_vec()));
+    let deleted = std::rc::Rc::new(std::cell::RefCell::new(Vec::<(String, u16)>::new()));
+    let list_cell = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+    let status_cell = std::rc::Rc::new(std::cell::Cell::new(ptr::null_mut::<std::ffi::c_void>()));
+
+    let fill_list = |lb: HWND, vec: &[KnownHostRecord]| unsafe {
+        SendMessageW(lb, LB_RESETCONTENT, 0, 0);
+        for rec in vec {
+            let line = format!("{}:{}  [{}]  {}", rec.host, rec.port, rec.key_type, rec.fingerprint);
+            let w = to_wide(&line);
+            SendMessageW(lb, LB_ADDSTRING, 0, w.as_ptr() as isize);
+        }
+        if !vec.is_empty() {
+            SendMessageW(lb, LB_SETCURSEL, 0, 0);
+        }
+    };
+
+    let rec_build = records.clone();
+    let lb_build = list_cell.clone();
+    let st_build = status_cell.clone();
+    let rec_cmd = records.clone();
+    let del_cmd = deleted.clone();
+    let lb_cmd = list_cell.clone();
+    let st_cmd = status_cell.clone();
+
+    let _ = run_modal_window(
+        hinst,
+        owner,
+        owner,
+        "SSH 主机指纹 (known_hosts) 与密钥管理",
+        560,
+        360,
+        |dlg, font, dpi| {
+            let s = |v| scale_px(v, dpi);
+            mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "STATIC",
+                "已信任 SSH 主机指纹（设备重装后可删除旧记录再重新确认）：",
+                0,
+                s(14),
+                s(10),
+                s(516),
+                s(18),
+                0,
+            );
+            let lb = mk_ctrl(
+                hinst,
+                dlg,
+                font,
+                "LISTBOX",
+                "",
+                WS_BORDER | WS_VSCROLL | LBS_NOTIFY as u32 | LBS_NOINTEGRALHEIGHT as u32 | WS_TABSTOP,
+                s(14),
+                s(32),
+                s(516),
+                s(220),
+                630,
+            );
+            lb_build.set(lb);
+            fill_list(lb, &rec_build.borrow());
+
+            let st = mk_ctrl(hinst, dlg, font, "STATIC", "", 0, s(14), s(258), s(516), s(18), 0);
+            st_build.set(st);
+
+            mk_ctrl(hinst, dlg, font, "BUTTON", "删除选中指纹", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(14), s(284), s(106), s(28), ID_DEL);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "生成 Ed25519 密钥对...", BS_PUSHBUTTON as u32 | WS_TABSTOP, s(128), s(284), s(156), s(28), ID_GEN_KEY);
+            mk_ctrl(hinst, dlg, font, "BUTTON", "关闭", BS_DEFPUSHBUTTON as u32 | WS_TABSTOP, s(446), s(284), s(84), s(28), ID_CLOSE);
+        },
+        move |_dlg, cmd| match cmd {
+            ID_DEL => {
+                let lb = lb_cmd.get();
+                let sel = unsafe { SendMessageW(lb, LB_GETCURSEL, 0, 0) };
+                if sel >= 0 {
+                    let mut v = rec_cmd.borrow_mut();
+                    let idx = sel as usize;
+                    if idx < v.len() {
+                        let rem = v.remove(idx);
+                        del_cmd.borrow_mut().push((rem.host.clone(), rem.port));
+                        fill_list(lb, &v);
+                        set_window_text(st_cmd.get(), &format!("已移除 {}:{}", rem.host, rem.port));
+                    }
+                }
+                None
+            }
+            ID_GEN_KEY => {
+                if let Some(save_path) = rfd::FileDialog::new()
+                    .set_file_name("id_ed25519_fosterm")
+                    .save_file()
+                {
+                    let out = std::process::Command::new("ssh-keygen.exe")
+                        .args(["-t", "ed25519", "-N", "", "-f"])
+                        .arg(&save_path)
+                        .output();
+                    match out {
+                        Ok(o) if o.status.success() => {
+                            set_window_text(
+                                st_cmd.get(),
+                                &format!("已生成密钥对: {} (+ .pub)", save_path.display()),
+                            );
+                        }
+                        Ok(o) => {
+                            let err = String::from_utf8_lossy(&o.stderr);
+                            set_window_text(st_cmd.get(), &format!("ssh-keygen 失败: {}", err.trim()));
+                        }
+                        Err(e) => {
+                            set_window_text(st_cmd.get(), &format!("未找到系统 ssh-keygen.exe: {e}"));
+                        }
+                    }
+                }
+                None
+            }
+            ID_CLOSE => Some(ID_CLOSE),
+            _ => None,
+        },
+    );
+
+    let out = deleted.borrow().clone();
+    out
 }
 
 /// Native Win32 Quick Command Editor Dialog (supports both Add and Edit).

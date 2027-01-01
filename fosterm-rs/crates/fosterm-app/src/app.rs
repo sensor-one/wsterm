@@ -14,11 +14,12 @@ use crate::autocomplete::{AutoCompletePopup, WM_AUTOCOMPLETE_ACCEPT};
 use crate::broadcast::{build_broadcast_steps, select_broadcast_targets, BroadcastScope};
 use crate::dialogs::{
     show_auth_prompt_dialog, show_host_key_dialog, show_import_preview_dialog,
-    show_multiline_paste_dialog, show_quick_cmd_dialog, show_quick_cmd_manager_dialog,
-    show_session_editor_dialog, show_settings_dialog, show_sftp_conflict_dialog,
-    show_storage_error_dialog, show_text_input_dialog, show_transfer_queue_dialog,
-    StorageFailureAction, TransferQueueAction,
+    show_known_hosts_dialog, show_multiline_paste_dialog, show_quick_cmd_dialog,
+    show_quick_cmd_manager_dialog, show_session_editor_dialog, show_settings_dialog,
+    show_sftp_conflict_dialog, show_storage_error_dialog, show_text_input_dialog,
+    show_transfer_queue_dialog, StorageFailureAction, TransferQueueAction,
 };
+use crate::ext_launch::{launch_rdp_session, launch_web_session};
 use crate::logger::SessionLogger;
 use crate::pane::{
     ConnectionEpoch, PaneId, PaneSelection, PendingPasteTimer, SftpAsyncMsg, TabSftpState,
@@ -52,8 +53,10 @@ use fosterm_import::{
     import_securecrt_sessions_dir, parse_securecrt_buttonbar_ini, parse_windterm_sessions_json,
 };
 use fosterm_net::local_pty::spawn_local_shell;
-use fosterm_net::serial::spawn_serial;
+use fosterm_net::rlogin::{spawn_rlogin, RLoginConnectParams};
+use fosterm_net::serial::{list_serial_ports, spawn_serial};
 use fosterm_net::ssh::{spawn_ssh, SshConnectParams};
+use fosterm_net::telnet::{spawn_telnet, TelnetConnectParams};
 use fosterm_net::{HostKeyDecision, TransportEvent};
 use fosterm_storage::Storage;
 use fosterm_term::{
@@ -124,10 +127,18 @@ pub const WM_APP_SHORTCUT: u32 = WM_APP + 11;
 const TIMER_ID_SYNC_FLUSH: usize = 9001;
 const TIMER_ID_RIGHT_CLICK_PASTE: usize = 9002;
 
+/// Win32 device hotplug notification (for live USB-to-Serial COM port detection, Task 5.1).
+const WM_DEVICECHANGE: u32 = 0x0219;
+const DBT_DEVNODES_CHANGED: usize = 0x0007;
+
 // Menu command IDs
 const IDM_NEW_SSH: u16 = 1001;
 const IDM_NEW_SERIAL: u16 = 1002;
 const IDM_NEW_LOCAL: u16 = 1003;
+const IDM_NEW_TELNET: u16 = 1010;
+const IDM_NEW_RLOGIN: u16 = 1011;
+const IDM_NEW_RDP: u16 = 1012;
+const IDM_NEW_WEB: u16 = 1013;
 const IDM_IMPORT_LEGACY_DB: u16 = 1008;
 const IDM_IMPORT_CRT_SESSIONS: u16 = 1004;
 const IDM_IMPORT_CRT_BUTTONS: u16 = 1005;
@@ -171,6 +182,7 @@ const IDM_LOCATE_SFTP_CWD: u16 = 1202;
 const IDM_SETTINGS: u16 = 1203;
 const IDM_QCMD_MANAGE: u16 = 1204;
 const IDM_OPEN_STANDALONE_SFTP: u16 = 1205;
+const IDM_KNOWN_HOSTS_MGR: u16 = 1206;
 const IDM_ABOUT: u16 = 1301;
 
 // Context menu IDs
@@ -274,6 +286,7 @@ struct MainApp {
     hmenu: windows_sys::Win32::UI::WindowsAndMessaging::HMENU,
     recent_menu: windows_sys::Win32::UI::WindowsAndMessaging::HMENU,
     discovered_shells: Vec<DiscoveredShell>,
+    known_serial_ports: Vec<String>,
     recent_session_ids: Vec<String>,
     rt: tokio::runtime::Runtime,
     storage: Storage,
@@ -447,6 +460,10 @@ impl MainApp {
         };
         let quick_commands = storage.list_quick_commands().unwrap_or_default();
         let discovered_shells = discover_available_shells();
+        let known_serial_ports: Vec<String> = list_serial_ports()
+            .into_iter()
+            .map(|p| p.port_name)
+            .collect();
         let recent_session_ids = storage.list_recent_session_ids(8).unwrap_or_default();
         let dark_mode = !matches!(settings.theme, AppTheme::Light);
 
@@ -463,6 +480,7 @@ impl MainApp {
             hmenu: ptr::null_mut(),
             recent_menu: ptr::null_mut(),
             discovered_shells,
+            known_serial_ports,
             recent_session_ids,
             rt,
             storage,
@@ -591,7 +609,11 @@ impl MainApp {
 
             let file_menu = CreatePopupMenu();
             append_menu_item(file_menu, IDM_NEW_SSH, "新建 SSH 会话(&S)...");
+            append_menu_item(file_menu, IDM_NEW_TELNET, "新建 Telnet 会话...");
+            append_menu_item(file_menu, IDM_NEW_RLOGIN, "新建 RLogin 会话...");
             append_menu_item(file_menu, IDM_NEW_SERIAL, "新建串口会话(&R)...");
+            append_menu_item(file_menu, IDM_NEW_RDP, "新建 RDP 远程桌面...");
+            append_menu_item(file_menu, IDM_NEW_WEB, "新建 Web 收藏...");
             append_menu_item(file_menu, IDM_NEW_LOCAL, "新建默认本地终端(&L)\tCtrl+Shift+T");
 
             // Discovered local shells & WSL distributions submenu (Task 1.3)
@@ -656,6 +678,7 @@ impl MainApp {
             append_menu_item(tools_menu, IDM_OPEN_STANDALONE_SFTP, "打开当前主机独立 SFTP 标签页");
             AppendMenuW(tools_menu, MF_SEPARATOR, 0, ptr::null());
             append_menu_item(tools_menu, IDM_QCMD_MANAGE, "管理快捷命令...");
+            append_menu_item(tools_menu, IDM_KNOWN_HOSTS_MGR, "SSH 主机指纹与密钥管理...");
             AppendMenuW(tools_menu, MF_SEPARATOR, 0, ptr::null());
             append_menu_item(tools_menu, IDM_TAB_RECONNECT, "重新连接当前窗格");
             append_menu_item(tools_menu, IDM_TAB_RECONNECT_ALL, "重新连接全部窗格");
@@ -2430,8 +2453,12 @@ impl MainApp {
             for s in list {
                 let tag = match s.protocol {
                     Protocol::Ssh => "[SSH]",
+                    Protocol::Telnet => "[TLN]",
+                    Protocol::RLogin => "[RLG]",
                     Protocol::Serial => "[COM]",
                     Protocol::LocalShell => "[LOC]",
+                    Protocol::Rdp => "[RDP]",
+                    Protocol::Web => "[WEB]",
                 };
                 let label = format!("{tag} {}", s.name);
                 let h_item = tv_insert_item(self.sess_tree, parent, &label);
@@ -2552,6 +2579,76 @@ impl MainApp {
 
     // ==================== Pane / Tab / Split Workspace Lifecycle ====================
 
+    fn build_ssh_connect_params(
+        &self,
+        session: &SessionConfig,
+        override_password: Option<String>,
+        cols: u16,
+        rows: u16,
+        force_auto_sftp: bool,
+        visited: &mut HashSet<String>,
+    ) -> SshConnectParams {
+        visited.insert(session.id.clone());
+        let port = if session.port == 0 { 22 } else { session.port };
+        let expected_host_fingerprint = self
+            .storage
+            .get_known_host(&session.host, port)
+            .ok()
+            .flatten()
+            .map(|r| r.fingerprint);
+
+        let password = override_password.or_else(|| {
+            session
+                .encrypted_password
+                .as_deref()
+                .and_then(|ct| unprotect_secret(ct).ok())
+                .filter(|p| !p.is_empty())
+        });
+        let passphrase = session
+            .encrypted_passphrase
+            .as_deref()
+            .and_then(|ct| unprotect_secret(ct).ok())
+            .filter(|p| !p.is_empty());
+
+        let jump_host = session
+            .jump_session_id
+            .as_deref()
+            .filter(|jid| !visited.contains(*jid))
+            .and_then(|jid| self.sessions.iter().find(|s| s.id == jid && s.protocol == Protocol::Ssh))
+            .map(|jump_sess| {
+                Box::new(self.build_ssh_connect_params(
+                    jump_sess,
+                    None,
+                    cols,
+                    rows,
+                    false,
+                    visited,
+                ))
+            });
+
+        SshConnectParams {
+            host: session.host.clone(),
+            port,
+            username: if session.username.is_empty() {
+                "root".to_string()
+            } else {
+                session.username.clone()
+            },
+            auth_method: session.auth_method,
+            password,
+            private_key_path: session.private_key_path.clone(),
+            passphrase,
+            expected_host_fingerprint,
+            term_type: normalize_term_type(&session.term_type),
+            keepalive_secs: self.settings.ssh_keepalive_secs,
+            cols,
+            rows,
+            auto_open_sftp: force_auto_sftp || self.settings.auto_connect_sftp,
+            jump_host,
+            local_forwards: session.local_forwards.clone(),
+        }
+    }
+
     fn spawn_transport_for_session(
         &self,
         session: &SessionConfig,
@@ -2592,55 +2689,71 @@ impl MainApp {
                 ),
                 Err(e) => (None, None, TabStatus::Disconnected, format!("串口打开失败: {e}")),
             },
-            Protocol::Ssh => {
-                let port = if session.port == 0 { 22 } else { session.port };
-                let expected_host_fingerprint = self
-                    .storage
-                    .get_known_host(&session.host, port)
-                    .ok()
-                    .flatten()
-                    .map(|r| r.fingerprint);
-
-                let password = override_password.or_else(|| {
-                    session
-                        .encrypted_password
-                        .as_deref()
-                        .and_then(|ct| unprotect_secret(ct).ok())
-                        .filter(|p| !p.is_empty())
-                });
-                let passphrase = session
-                    .encrypted_passphrase
-                    .as_deref()
-                    .and_then(|ct| unprotect_secret(ct).ok())
-                    .filter(|p| !p.is_empty());
-
-                let params = SshConnectParams {
+            Protocol::Telnet => {
+                let port = if session.port == 0 { 23 } else { session.port };
+                let params = TelnetConnectParams {
                     host: session.host.clone(),
                     port,
-                    username: if session.username.is_empty() {
-                        "root".to_string()
-                    } else {
-                        session.username.clone()
-                    },
-                    auth_method: session.auth_method,
-                    password,
-                    private_key_path: session.private_key_path.clone(),
-                    passphrase,
-                    expected_host_fingerprint,
                     term_type,
-                    keepalive_secs: self.settings.ssh_keepalive_secs,
                     cols,
                     rows,
-                    auto_open_sftp: force_auto_sftp || self.settings.auto_connect_sftp,
                 };
-                let (h, rx) = spawn_ssh(self.rt.handle(), params, wake);
+                let (h, rx) = spawn_telnet(self.rt.handle(), params, wake);
                 (
                     Some(h),
                     Some(rx),
                     TabStatus::Connecting,
-                    format!("正在连接 {}@{}:{port}...", session.username, session.host),
+                    format!("正在连接 Telnet {}:{}...", session.host, port),
                 )
             }
+            Protocol::RLogin => {
+                let port = if session.port == 0 { 513 } else { session.port };
+                let user = if session.username.is_empty() {
+                    "root".to_string()
+                } else {
+                    session.username.clone()
+                };
+                let params = RLoginConnectParams {
+                    host: session.host.clone(),
+                    port,
+                    local_user: user.clone(),
+                    remote_user: user.clone(),
+                    term_type,
+                    cols,
+                    rows,
+                };
+                let (h, rx) = spawn_rlogin(self.rt.handle(), params, wake);
+                (
+                    Some(h),
+                    Some(rx),
+                    TabStatus::Connecting,
+                    format!("正在连接 RLogin {}@{}:{}...", user, session.host, port),
+                )
+            }
+            Protocol::Ssh => {
+                let mut visited = HashSet::new();
+                let params = self.build_ssh_connect_params(
+                    session,
+                    override_password,
+                    cols,
+                    rows,
+                    force_auto_sftp,
+                    &mut visited,
+                );
+                let via = if params.jump_host.is_some() { " (经跳板机)" } else { "" };
+                let status_line = format!(
+                    "正在连接 {}@{}:{}{via}...",
+                    params.username, params.host, params.port
+                );
+                let (h, rx) = spawn_ssh(self.rt.handle(), params, wake);
+                (Some(h), Some(rx), TabStatus::Connecting, status_line)
+            }
+            Protocol::Rdp | Protocol::Web => (
+                None,
+                None,
+                TabStatus::Disconnected,
+                "外部远程桌面/Web 会话".to_string(),
+            ),
         }
     }
 
@@ -2759,6 +2872,46 @@ impl MainApp {
         override_password: Option<String>,
         insert_idx: usize,
     ) {
+        match session.protocol {
+            Protocol::Rdp => {
+                match launch_rdp_session(session) {
+                    Ok(_) => {
+                        if self.sessions.iter().any(|s| s.id == session.id) {
+                            let _ = self.storage.mark_session_connected(&session.id);
+                            self.refresh_recent_menu();
+                        }
+                        self.toast_msg = format!(
+                            "已使用统一 RDP 参数启动远程桌面: {}:{}",
+                            session.host,
+                            if session.port == 0 { 3389 } else { session.port }
+                        );
+                    }
+                    Err(e) => {
+                        self.toast_msg = e;
+                    }
+                }
+                self.update_status_bar();
+                return;
+            }
+            Protocol::Web => {
+                match launch_web_session(&session.host) {
+                    Ok(msg) => {
+                        if self.sessions.iter().any(|s| s.id == session.id) {
+                            let _ = self.storage.mark_session_connected(&session.id);
+                            self.refresh_recent_menu();
+                        }
+                        self.toast_msg = msg;
+                    }
+                    Err(e) => {
+                        self.toast_msg = e;
+                    }
+                }
+                self.update_status_bar();
+                return;
+            }
+            _ => {}
+        }
+
         let rc = self.center_canvas_rc;
         let pane_id = self.create_pane(session, override_password, rc, false);
         let pos = insert_idx.min(self.workspaces.len());
@@ -2988,7 +3141,9 @@ impl MainApp {
             return;
         };
         draft.id = Uuid::new_v4().to_string();
-        if let Some(saved) = show_session_editor_dialog(self.hinst, self.hwnd, &draft, true) {
+        if let Some(saved) =
+            show_session_editor_dialog(self.hinst, self.hwnd, &draft, true, &self.sessions)
+        {
             if let Err(e) = self.storage.upsert_session(&saved) {
                 self.toast_msg = format!("另存为会话失败: {e}");
             } else {
@@ -4187,6 +4342,23 @@ impl MainApp {
                 s.term_type = self.settings.default_term_type.clone();
                 s
             }
+            Protocol::Telnet => {
+                let label = format!("telnet://{}", parsed.host);
+                let mut s = SessionConfig::new_telnet(label, parsed.host, parsed.port);
+                s.term_type = self.settings.default_term_type.clone();
+                s
+            }
+            Protocol::RLogin => {
+                let label = format!("rlogin://{}@{}", parsed.username, parsed.host);
+                let mut s = SessionConfig::new_rlogin(label, parsed.host, parsed.port, parsed.username);
+                s.term_type = self.settings.default_term_type.clone();
+                s
+            }
+            Protocol::Rdp => {
+                let label = format!("rdp://{}", parsed.host);
+                SessionConfig::new_rdp(label, parsed.host, parsed.port, parsed.username)
+            }
+            Protocol::Web => SessionConfig::new_web(&parsed.host, &parsed.host),
             Protocol::Ssh => {
                 let label = format!("{}@{}", parsed.username, parsed.host);
                 let mut s = SessionConfig::new_ssh(label, parsed.host, parsed.port, parsed.username);
@@ -4366,7 +4538,9 @@ impl MainApp {
             IDM_NEW_SSH | IDC_SESS_NEW => {
                 let mut draft = SessionConfig::new_ssh("新建 SSH", "", 22, "root");
                 draft.term_type = self.settings.default_term_type.clone();
-                if let Some(saved) = show_session_editor_dialog(self.hinst, self.hwnd, &draft, true) {
+                if let Some(saved) =
+                    show_session_editor_dialog(self.hinst, self.hwnd, &draft, true, &self.sessions)
+                {
                     if let Err(e) = self.storage.upsert_session(&saved) {
                         self.toast_msg = format!("保存会话失败: {e}");
                     } else {
@@ -4381,10 +4555,33 @@ impl MainApp {
                     self.update_status_bar();
                 }
             }
+            IDM_NEW_TELNET | IDM_NEW_RLOGIN | IDM_NEW_RDP | IDM_NEW_WEB => {
+                let mut draft = match id {
+                    IDM_NEW_TELNET => SessionConfig::new_telnet("新建 Telnet", "", 23),
+                    IDM_NEW_RLOGIN => SessionConfig::new_rlogin("新建 RLogin", "", 513, "root"),
+                    IDM_NEW_RDP => SessionConfig::new_rdp("新建 RDP", "", 3389, "Administrator"),
+                    _ => SessionConfig::new_web("新建 Web", "https://"),
+                };
+                draft.term_type = self.settings.default_term_type.clone();
+                if let Some(saved) =
+                    show_session_editor_dialog(self.hinst, self.hwnd, &draft, true, &self.sessions)
+                {
+                    if let Err(e) = self.storage.upsert_session(&saved) {
+                        self.toast_msg = format!("保存会话失败: {e}");
+                    } else {
+                        self.sessions = self.storage.list_sessions().unwrap_or_default();
+                        self.refresh_session_tree();
+                        self.toast_msg = format!("已保存会话「{}」", saved.name);
+                    }
+                    self.update_status_bar();
+                }
+            }
             IDM_NEW_SERIAL => {
                 let mut draft = SessionConfig::new_serial("新建串口", "COM1", 115200);
                 draft.term_type = self.settings.default_term_type.clone();
-                if let Some(saved) = show_session_editor_dialog(self.hinst, self.hwnd, &draft, true) {
+                if let Some(saved) =
+                    show_session_editor_dialog(self.hinst, self.hwnd, &draft, true, &self.sessions)
+                {
                     if let Err(e) = self.storage.upsert_session(&saved) {
                         self.toast_msg = format!("保存串口会话失败: {e}");
                     } else {
@@ -4793,6 +4990,17 @@ impl MainApp {
                     self.update_status_bar();
                 }
             }
+            IDM_KNOWN_HOSTS_MGR => {
+                let hosts = self.storage.list_known_hosts().unwrap_or_default();
+                let deleted = show_known_hosts_dialog(self.hinst, self.hwnd, &hosts);
+                if !deleted.is_empty() {
+                    for (host, port) in &deleted {
+                        let _ = self.storage.delete_known_host(host, *port);
+                    }
+                    self.toast_msg = format!("已移除 {} 条 SSH 主机指纹记录", deleted.len());
+                    self.update_status_bar();
+                }
+            }
             IDC_QCMD_OVERFLOW => {
                 let mut pt = POINT { x: 0, y: 0 };
                 unsafe {
@@ -4939,7 +5147,13 @@ impl MainApp {
                             }
                             IDM_CTX_SESS_EDIT => {
                                 if let Some(s) = self.sessions.iter().find(|s| s.id == sid).cloned() {
-                                    if let Some(updated) = show_session_editor_dialog(self.hinst, self.hwnd, &s, false) {
+                                    if let Some(updated) = show_session_editor_dialog(
+                                        self.hinst,
+                                        self.hwnd,
+                                        &s,
+                                        false,
+                                        &self.sessions,
+                                    ) {
                                         if let Err(e) = self.storage.upsert_session(&updated) {
                                             self.toast_msg = format!("更新会话失败: {e}");
                                         } else {
@@ -5444,6 +5658,24 @@ unsafe extern "system" fn main_wnd_proc(
         }
         WM_DROPFILES => {
             app.handle_drop_files(wparam as HDROP);
+            0
+        }
+        WM_DEVICECHANGE => {
+            if wparam == DBT_DEVNODES_CHANGED {
+                let fresh: Vec<String> = list_serial_ports()
+                    .into_iter()
+                    .map(|p| p.port_name)
+                    .collect();
+                if fresh != app.known_serial_ports {
+                    app.known_serial_ports = fresh.clone();
+                    app.toast_msg = if fresh.is_empty() {
+                        "串口设备变动：当前无可用 COM 端口".to_string()
+                    } else {
+                        format!("检测到串口设备变动：{}", fresh.join(", "))
+                    };
+                    app.update_status_bar();
+                }
+            }
             0
         }
         WM_APP_NET_WAKE => {

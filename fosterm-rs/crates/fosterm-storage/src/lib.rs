@@ -4,10 +4,21 @@
 //! group memory, sanitized command history, and global settings in `%LOCALAPPDATA%\FOSTerm\fosterm.db`.
 
 use chrono::{DateTime, Utc};
-use fosterm_core::{AppSettings, AuthMethod, Protocol, QuickCommand, SessionConfig};
+use fosterm_core::{AppSettings, AuthMethod, Protocol, QuickCommand, RdpConfig, SessionConfig, SshTunnelRule};
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct SessionExtJson {
+    #[serde(default)]
+    jump_session_id: Option<String>,
+    #[serde(default)]
+    local_forwards: Vec<SshTunnelRule>,
+    #[serde(default)]
+    rdp: RdpConfig,
+}
 
 #[derive(Debug, Error)]
 pub enum StorageError {
@@ -173,6 +184,10 @@ impl Storage {
             "ALTER TABLE sessions ADD COLUMN last_connected_at TEXT",
             [],
         );
+        let _ = self.conn.execute(
+            "ALTER TABLE sessions ADD COLUMN ext_json TEXT NOT NULL DEFAULT '{}'",
+            [],
+        );
         Ok(())
     }
 
@@ -183,7 +198,7 @@ impl Storage {
             "SELECT id, name, group_path, protocol, host, port, username, auth_method,
                     encrypted_password, private_key_path, encrypted_passphrase, term_type,
                     encoding, serial_json, local_shell_json, quick_cmd_group,
-                    input_overrides_json, description, updated_at
+                    input_overrides_json, description, updated_at, COALESCE(ext_json, '{}')
              FROM sessions
              ORDER BY group_path COLLATE NOCASE ASC, name COLLATE NOCASE ASC",
         )?;
@@ -194,6 +209,8 @@ impl Storage {
             let local_json: String = row.get(14)?;
             let input_json: String = row.get(16)?;
             let updated_str: String = row.get(18)?;
+            let ext_str: String = row.get(19)?;
+            let ext: SessionExtJson = serde_json::from_str(&ext_str).unwrap_or_default();
             Ok(SessionConfig {
                 id: row.get(0)?,
                 name: row.get(1)?,
@@ -212,6 +229,9 @@ impl Storage {
                 encoding: row.get(12)?,
                 serial: serde_json::from_str(&serial_json).unwrap_or_default(),
                 local_shell: serde_json::from_str(&local_json).unwrap_or_default(),
+                jump_session_id: ext.jump_session_id,
+                local_forwards: ext.local_forwards,
+                rdp: ext.rdp,
                 quick_cmd_group: row.get(15)?,
                 input_overrides: serde_json::from_str(&input_json).unwrap_or_default(),
                 description: row.get(17)?,
@@ -238,6 +258,11 @@ impl Storage {
         let serial_json = serde_json::to_string(&session.serial)?;
         let local_json = serde_json::to_string(&session.local_shell)?;
         let input_json = serde_json::to_string(&session.input_overrides)?;
+        let ext_json = serde_json::to_string(&SessionExtJson {
+            jump_session_id: session.jump_session_id.clone(),
+            local_forwards: session.local_forwards.clone(),
+            rdp: session.rdp.clone(),
+        })?;
         let updated_at = Utc::now().to_rfc3339();
 
         let existing_by_name: Option<String> = self
@@ -259,8 +284,8 @@ impl Storage {
                 id, name, group_path, protocol, host, port, username, auth_method,
                 encrypted_password, private_key_path, encrypted_passphrase, term_type,
                 encoding, serial_json, local_shell_json, quick_cmd_group,
-                input_overrides_json, description, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
+                input_overrides_json, description, updated_at, ext_json
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
              ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 group_path = excluded.group_path,
@@ -279,7 +304,8 @@ impl Storage {
                 quick_cmd_group = excluded.quick_cmd_group,
                 input_overrides_json = excluded.input_overrides_json,
                 description = excluded.description,
-                updated_at = excluded.updated_at",
+                updated_at = excluded.updated_at,
+                ext_json = excluded.ext_json",
             params![
                 session.id,
                 session.name,
@@ -300,6 +326,7 @@ impl Storage {
                 input_json,
                 session.description,
                 updated_at,
+                ext_json,
             ],
         )?;
         Ok(())
@@ -409,6 +436,29 @@ impl Storage {
             ],
         )?;
         Ok(())
+    }
+
+    pub fn list_known_hosts(&self) -> Result<Vec<KnownHostRecord>, StorageError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT host, port, key_type, fingerprint, public_key_b64, updated_at
+             FROM known_hosts
+             ORDER BY host COLLATE NOCASE ASC, port ASC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(KnownHostRecord {
+                host: r.get(0)?,
+                port: r.get::<_, i64>(1)? as u16,
+                key_type: r.get(2)?,
+                fingerprint: r.get(3)?,
+                public_key_b64: r.get(4)?,
+                updated_at: r.get(5)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
     }
 
     pub fn delete_known_host(&self, host: &str, port: u16) -> Result<(), StorageError> {

@@ -10,6 +10,7 @@ mod app;
 mod autocomplete;
 mod broadcast;
 mod dialogs;
+mod ext_launch;
 mod logger;
 mod pane;
 mod shells;

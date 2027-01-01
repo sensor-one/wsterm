@@ -5,9 +5,11 @@
 //! - Local shell ConPTY/PTY (`portable-pty`)
 
 pub mod local_pty;
+pub mod rlogin;
 pub mod serial;
 pub mod sftp;
 pub mod ssh;
+pub mod telnet;
 
 use chrono::{DateTime, Utc};
 use fosterm_core::TransferDirection;

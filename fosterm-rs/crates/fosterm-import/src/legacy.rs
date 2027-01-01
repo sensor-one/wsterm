@@ -234,6 +234,26 @@ fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImp
                 }
                 preview.sessions.push(sess);
             }
+            // 4 = Telnet
+            4 => {
+                let p = if (1..=65535).contains(&port) { port as u16 } else { 23 };
+                let mut sess = SessionConfig::new_telnet(clean_name, host.trim(), p);
+                sess.group = clean_group;
+                sess.term_type = term_type;
+                sess.quick_cmd_group = quick_group;
+                sess.description = memo.trim().to_string();
+                preview.sessions.push(sess);
+            }
+            // 5 = RLogin
+            5 => {
+                let p = if (1..=65535).contains(&port) { port as u16 } else { 513 };
+                let mut sess = SessionConfig::new_rlogin(clean_name, host.trim(), p, login_name.trim());
+                sess.group = clean_group;
+                sess.term_type = term_type;
+                sess.quick_cmd_group = quick_group;
+                sess.description = memo.trim().to_string();
+                preview.sessions.push(sess);
+            }
             // 6 = SerialPort
             6 => {
                 let baud: u32 = baud_rate.trim().parse().unwrap_or(115200);
@@ -256,13 +276,27 @@ fn read_legacy_db_copy(copy_path: &Path, source_label: &str) -> Result<LegacyImp
                 };
                 preview.sessions.push(sess);
             }
+            // 7 = RDP
+            7 => {
+                let p = if (1..=65535).contains(&port) { port as u16 } else { 3389 };
+                let mut sess = SessionConfig::new_rdp(clean_name.clone(), host.trim(), p, login_name.trim());
+                sess.group = clean_group;
+                sess.description = memo.trim().to_string();
+                if !login_password.trim().is_empty() {
+                    preview.credentials_needing_reentry.push(clean_name);
+                }
+                preview.sessions.push(sess);
+            }
+            // 9 = Web
+            9 => {
+                let mut sess = SessionConfig::new_web(clean_name, host.trim());
+                sess.group = clean_group;
+                sess.description = memo.trim().to_string();
+                preview.sessions.push(sess);
+            }
             other => {
                 let proto = match other {
-                    4 => "Telnet (计划于 M5 支持)",
-                    5 => "RLogin (计划于 M5 支持)",
-                    7 => "RDP 远程桌面 (计划于 M5 支持)",
-                    8 => "VNC (计划于 M5 支持)",
-                    9 => "内置 Web 浏览器 (计划于 M5 支持)",
+                    8 => "VNC (暂未内置，保留旧版)",
                     _ => "未知协议",
                 };
                 preview.unsupported_items.push(UnsupportedLegacyItem {
@@ -350,6 +384,8 @@ mod tests {
                 INSERT INTO servers (type, name, host, port, groupName, delFlag)
                 VALUES (7, 'win-rdp-01', '10.0.2.20', 3389, 'Windows', 0);
                 INSERT INTO servers (type, name, host, port, groupName, delFlag)
+                VALUES (8, 'legacy-vnc-01', '10.0.2.21', 5900, 'VNC', 0);
+                INSERT INTO servers (type, name, host, port, groupName, delFlag)
                 VALUES (1, 'deleted-host', '10.0.9.9', 22, 'Default', 1);
                 "#,
             )
@@ -359,10 +395,14 @@ mod tests {
         let preview = preview_legacy_server_db(&tmp).unwrap();
         let _ = std::fs::remove_file(&tmp);
 
-        assert_eq!(preview.sessions.len(), 2);
+        assert_eq!(preview.sessions.len(), 3);
         assert_eq!(preview.unsupported_items.len(), 1);
-        assert_eq!(preview.unsupported_items[0].name, "win-rdp-01");
+        assert_eq!(preview.unsupported_items[0].name, "legacy-vnc-01");
         assert_eq!(preview.credentials_needing_reentry, vec!["prod-web-01".to_string()]);
+
+        let rdp = preview.sessions.iter().find(|s| s.name == "win-rdp-01").unwrap();
+        assert_eq!(rdp.protocol, Protocol::Rdp);
+        assert_eq!(rdp.port, 3389);
 
         let ssh = preview.sessions.iter().find(|s| s.name == "prod-web-01").unwrap();
         assert_eq!(ssh.protocol, Protocol::Ssh);
@@ -380,12 +420,12 @@ mod tests {
         let mut existing = HashSet::new();
         existing.insert("prod-web-01".to_string());
         let skip_plan = resolve_import_duplicates(&preview.sessions, &existing, DuplicatePolicy::Skip);
-        assert_eq!(skip_plan.to_insert.len(), 1);
+        assert_eq!(skip_plan.to_insert.len(), 2);
         assert_eq!(skip_plan.skipped_duplicates, vec!["prod-web-01".to_string()]);
 
         let rename_plan =
             resolve_import_duplicates(&preview.sessions, &existing, DuplicatePolicy::Rename);
-        assert_eq!(rename_plan.to_insert.len(), 2);
+        assert_eq!(rename_plan.to_insert.len(), 3);
         assert_eq!(
             rename_plan.renamed_duplicates,
             vec![("prod-web-01".to_string(), "prod-web-01 (2)".to_string())]
