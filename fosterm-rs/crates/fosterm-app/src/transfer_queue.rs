@@ -50,6 +50,33 @@ pub struct QueueItem {
 }
 
 impl QueueItem {
+    pub fn expand_upload(task: &fosterm_core::sftp_policy::PlannedTransfer) -> std::io::Result<Vec<Self>> {
+        let files = expand_local_upload_entry(Path::new(&task.local_path), &task.remote_path)?;
+        Ok(files.into_iter().map(|(local, remote, size)| {
+            let name = local.file_name().map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| remote.clone());
+            Self::new(TransferDirection::Upload, name, local, remote, task.allow_overwrite, Some(size))
+        }).collect())
+    }
+
+    // Some failures (open, stat, preflight cancellation) precede the first progress event.
+    pub fn failure(&self, error: String) -> TransferProgressUpdate {
+        TransferProgressUpdate {
+            task_id: self.id.clone(),
+            direction: self.direction,
+            file_name: self.file_name.clone(),
+            local_path: self.local_path.display().to_string(),
+            remote_path: self.remote_path.clone(),
+            percent: self.percent,
+            transferred: self.transferred,
+            total: self.total,
+            speed_bps: None,
+            eta_secs: None,
+            finished: true,
+            error: Some(error),
+        }
+    }
+
     pub fn new(
         direction: TransferDirection,
         file_name: String,
@@ -396,6 +423,20 @@ mod tests {
         std::fs::create_dir_all(&sub).unwrap();
         std::fs::write(root.join("root.txt"), b"123").unwrap();
         std::fs::write(sub.join("leaf.cfg"), b"hello").unwrap();
+
+        let task = fosterm_core::sftp_policy::PlannedTransfer {
+            direction: TransferDirection::Upload, local_path: root.display().to_string(),
+            remote_path: "/remote/pkg".into(), is_dir: true, allow_overwrite: false,
+        };
+        let items = QueueItem::expand_upload(&task).unwrap();
+        assert_eq!(items.len(), 2);
+        assert!(items.iter().all(|i| !i.allow_overwrite));
+        let mut queue = SftpTransferQueue::new();
+        queue.enqueue(items);
+        let first = queue.take_next_pending().unwrap();
+        queue.apply_progress(&first.failure("open failed".into()));
+        assert!(!queue.worker_running);
+        assert_ne!(queue.take_next_pending().unwrap().id, first.id);
 
         let files = expand_local_upload_entry(&root, "/remote/pkg").unwrap();
         assert_eq!(files.len(), 2);

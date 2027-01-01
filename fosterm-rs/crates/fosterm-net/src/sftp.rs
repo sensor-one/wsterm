@@ -78,6 +78,35 @@ pub fn make_local_download_part_path(final_local: &Path, token: &str) -> PathBuf
     }
 }
 
+#[cfg(windows)]
+fn publish_exclusive(part: &Path, dest: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::MoveFileW;
+
+    fn wide(path: &Path) -> std::io::Result<Vec<u16>> {
+        let mut units: Vec<_> = path.as_os_str().encode_wide().collect();
+        if units.contains(&0) {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        }
+        units.push(0);
+        Ok(units)
+    }
+    let src = wide(part)?;
+    let dst = wide(dest)?;
+    // Same directory, no replace flag. Also works on volumes without hard links.
+    if unsafe { MoveFileW(src.as_ptr(), dst.as_ptr()) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn publish_exclusive(part: &Path, dest: &Path) -> std::io::Result<()> {
+    std::fs::hard_link(part, dest)?;
+    let _ = std::fs::remove_file(part);
+    Ok(())
+}
+
 /// Atomically promote a completed `.part` local download file to `final_local`.
 /// When `allow_overwrite == false`, fails cleanly if `final_local` appeared during transfer.
 pub fn commit_local_staged_download(
@@ -86,50 +115,16 @@ pub fn commit_local_staged_download(
     allow_overwrite: bool,
 ) -> Result<()> {
     if !allow_overwrite {
-        if final_local.exists() {
+        // Exclusive publication. A check followed by rename would race another writer.
+        let result = publish_exclusive(part_path, final_local).with_context(|| {
+            format!("cannot publish '{}'; preserving existing file", final_local.display())
+        });
+        if result.is_err() {
             let _ = std::fs::remove_file(part_path);
-            return Err(anyhow!(
-                "local destination '{}' appeared during download; preserving existing file",
-                final_local.display()
-            ));
         }
-        // Try hard_link + remove_file first for atomic no-overwrite creation on Windows/NTFS,
-        // falling back to rename if hard links are unsupported on the target filesystem.
-        if std::fs::hard_link(part_path, final_local).is_ok() {
-            let _ = std::fs::remove_file(part_path);
-            return Ok(());
-        }
-        if final_local.exists() {
-            let _ = std::fs::remove_file(part_path);
-            return Err(anyhow!(
-                "local destination '{}' already exists; preserving existing file",
-                final_local.display()
-            ));
-        }
-        std::fs::rename(part_path, final_local).with_context(|| {
-            format!(
-                "failed to commit downloaded file to '{}'",
-                final_local.display()
-            )
-        })?;
-        return Ok(());
+        return result;
     }
-
-    if final_local.is_dir() {
-        let _ = std::fs::remove_file(part_path);
-        return Err(anyhow!(
-            "local destination '{}' is a directory; refusing to overwrite",
-            final_local.display()
-        ));
-    }
-    if final_local.exists() {
-        std::fs::remove_file(final_local).with_context(|| {
-            format!(
-                "failed to replace existing local file '{}'",
-                final_local.display()
-            )
-        })?;
-    }
+    // Both paths are in the same directory. Never unlink the destination first.
     std::fs::rename(part_path, final_local).with_context(|| {
         format!(
             "failed to commit downloaded file to '{}'",
@@ -454,7 +449,7 @@ impl SftpClientHandle {
             .session
             .open_with_flags(
                 staged_path.as_str(),
-                OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::TRUNCATE,
+                OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE,
             )
             .await
             .with_context(|| format!("failed to create staging file '{staged_path}'"))?;
@@ -830,6 +825,10 @@ mod tests {
         assert_eq!(std::fs::read(&target).unwrap(), b"ORIGINAL");
         assert!(!part.exists());
 
+        std::fs::write(&part, b"fresh").unwrap();
+        commit_local_staged_download(&part, &dir.join("fresh"), false).unwrap();
+        assert!(!part.exists());
+
         // When overwrite is true, commit replaces atomically and removes .part!
         std::fs::write(&part, b"UPDATED").unwrap();
         commit_local_staged_download(&part, &target, true).unwrap();
@@ -837,6 +836,26 @@ mod tests {
         assert!(!part.exists());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_replace_preserves_original() {
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        std::fs::create_dir(&dir).unwrap();
+        let target = dir.join("saved");
+        let part = dir.join("missing.part");
+        std::fs::write(&target, b"original").unwrap();
+        assert!(commit_local_staged_download(&part, &target, true).is_err());
+        assert_eq!(std::fs::read(&target).unwrap(), b"original");
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            std::fs::write(&part, b"new").unwrap();
+            let _lock = std::fs::OpenOptions::new().read(true).share_mode(0).open(&part).unwrap();
+            assert!(commit_local_staged_download(&part, &target, true).is_err());
+            assert_eq!(std::fs::read(&target).unwrap(), b"original");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]

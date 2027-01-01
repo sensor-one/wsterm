@@ -36,7 +36,7 @@ use crate::term_canvas::{
     canvas_state_mut, create_canvas_window, invalidate_canvas, CanvasEvent, CanvasState,
     WM_CANVAS_EVENT,
 };
-use crate::transfer_queue::{expand_local_upload_entry, QueueItem};
+use crate::transfer_queue::QueueItem;
 use crate::win_util::{
     apply_dark_titlebar, clipboard_get_text, clipboard_set_text, create_ui_font, get_window_text,
     rgb, scale_px, set_window_text, to_wide, window_dpi,
@@ -3853,20 +3853,23 @@ impl MainApp {
 
         let (client, item, control, tx) = job;
         self.rt.spawn(async move {
-            let (ptx, mut prx) = mpsc::unbounded_channel();
+            let (ptx, mut prx) = mpsc::unbounded_channel::<fosterm_net::TransferProgressUpdate>();
             let fwd_tx = tx.clone();
             let fwd_wake = wake.clone();
             let fwd = tokio::spawn(async move {
+                let mut finished = false;
                 while let Some(u) = prx.recv().await {
+                    finished |= u.finished;
                     let _ = fwd_tx.send(SftpAsyncMsg::Progress(u));
                     fwd_wake();
                 }
+                finished
             });
-            match item.direction {
+            let result = match item.direction {
                 TransferDirection::Upload => {
-                    let _ = client
+                    client
                         .upload_file(
-                            item.id,
+                            item.id.clone(),
                             &item.local_path,
                             &item.remote_path,
                             item.allow_overwrite,
@@ -3874,12 +3877,12 @@ impl MainApp {
                             ptx,
                             wake.clone(),
                         )
-                        .await;
+                        .await
                 }
                 TransferDirection::Download => {
-                    let _ = client
+                    client
                         .download_file(
-                            item.id,
+                            item.id.clone(),
                             &item.remote_path,
                             &item.local_path,
                             item.allow_overwrite,
@@ -3887,10 +3890,14 @@ impl MainApp {
                             ptx,
                             wake.clone(),
                         )
-                        .await;
+                        .await
                 }
+            };
+            if !fwd.await.unwrap_or(false) {
+                let message = result.err().map(|e| format!("{e:#}"))
+                    .unwrap_or_else(|| "transfer ended without completion".into());
+                let _ = tx.send(SftpAsyncMsg::Progress(item.failure(message)));
             }
-            let _ = fwd.await;
             wake();
         });
     }
@@ -4084,24 +4091,8 @@ impl MainApp {
         // Expand files AND recursive directories into flat ordered queue items!
         let mut queue_items = Vec::new();
         for task in batch.tasks {
-            let local_root = PathBuf::from(&task.local_path);
-            match expand_local_upload_entry(&local_root, &task.remote_path) {
-                Ok(expanded) => {
-                    for (local_file, remote_file, size) in expanded {
-                        let fname = local_file
-                            .file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| remote_file.clone());
-                        queue_items.push(QueueItem::new(
-                            TransferDirection::Upload,
-                            fname,
-                            local_file,
-                            remote_file,
-                            task.allow_overwrite || task.is_dir,
-                            Some(size),
-                        ));
-                    }
-                }
+            match QueueItem::expand_upload(&task) {
+                Ok(expanded) => queue_items.extend(expanded),
                 Err(e) => {
                     self.toast_msg = format!("扫描本地路径失败 ({}): {e}", task.local_path);
                 }
